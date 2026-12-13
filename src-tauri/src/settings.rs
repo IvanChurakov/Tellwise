@@ -148,12 +148,25 @@ pub struct ScreenshotSettings {
     pub default_mode: crate::screenshot::CaptureMode,
 }
 
+/// Colour theme of all windows; `System` follows the Windows app theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub window: Option<WindowGeometry>,
     pub opacity: f64,
     pub capture_protection: bool,
+    pub theme: ThemeMode,
+    /// Interface language code ("uk", "en", …); `None` follows Windows.
+    pub language: Option<String>,
     pub show_tray: bool,
     /// Save transcripts and answers to `sessions\*.md` (off by default).
     pub save_history: bool,
@@ -170,6 +183,8 @@ impl Default for Settings {
             window: None,
             opacity: DEFAULT_OPACITY,
             capture_protection: true,
+            theme: ThemeMode::System,
+            language: None,
             show_tray: false,
             save_history: false,
             hotkeys: HotkeyMap::default(),
@@ -199,6 +214,22 @@ pub fn load(path: &Path) -> Settings {
     let mut s: Settings = jsonfile::load(path, "settings").unwrap_or_default();
     s.opacity = clamp_opacity(s.opacity);
     s
+}
+
+/// The saved interface language (`None` = follow Windows). Settings written before languages
+/// existed have no `language` key: those users have been using Ukrainian, so it is saved once.
+pub fn load_language_choice(path: &Path) -> Option<String> {
+    let raw: Option<serde_json::Value> = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let mut settings = load(path);
+    if let Some(obj) = raw.as_ref().and_then(|v| v.as_object())
+        && !obj.contains_key("language")
+    {
+        settings.language = Some("uk".into());
+        if let Err(e) = save(path, &settings) {
+            log::warn!("settings: {e}");
+        }
+    }
+    settings.language
 }
 
 /// Writes settings atomically (temp file + rename).
@@ -322,6 +353,45 @@ mod tests {
         let path = dir.path().join("settings.json");
         write(&path, r#"{"screenshot":{"default_mode":"region"}}"#);
         assert_eq!(load(&path).screenshot.default_mode, CaptureMode::Region);
+    }
+
+    #[test]
+    fn theme_defaults_to_system_and_parses() {
+        assert_eq!(Settings::default().theme, ThemeMode::System);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"theme":"light"}"#);
+        assert_eq!(load(&path).theme, ThemeMode::Light);
+        write(&path, r#"{"theme":"dark"}"#);
+        assert_eq!(load(&path).theme, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn language_defaults_to_windows_and_parses() {
+        assert_eq!(Settings::default().language, None);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"language":"en"}"#);
+        assert_eq!(load(&path).language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn existing_users_keep_ukrainian_new_installs_follow_windows() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // No file yet: a new install follows Windows.
+        assert_eq!(load_language_choice(&path), None);
+        assert!(!path.exists());
+        // Settings from before languages existed: Ukrainian is kept, once.
+        write(&path, r#"{"opacity":0.8}"#);
+        assert_eq!(load_language_choice(&path).as_deref(), Some("uk"));
+        assert_eq!(load(&path).language.as_deref(), Some("uk"));
+        assert!((load(&path).opacity - 0.8).abs() < 1e-9);
+        // An explicit "follow Windows" choice (null) is respected.
+        write(&path, r#"{"language":null}"#);
+        assert_eq!(load_language_choice(&path), None);
+        write(&path, r#"{"language":"en"}"#);
+        assert_eq!(load_language_choice(&path).as_deref(), Some("en"));
     }
 
     #[test]

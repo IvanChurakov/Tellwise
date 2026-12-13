@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { currentLang, t } from '../i18n/index.svelte'
   import { onMount, tick } from 'svelte'
-  import 'highlight.js/styles/github-dark.css'
+  import Icon from '../Icon.svelte'
   import {
     answerNow,
+    setActivePreset,
+    type PresetsSnapshot,
     onAnswerDelta,
     onAnswerDone,
     onAnswerError,
@@ -12,7 +15,22 @@
   } from '../ipc'
   import { renderBlock, splitBlocks } from '../markdown'
 
-  let { onError }: { onError: (msg: string) => void } = $props()
+  let {
+    presets,
+    onEditPresets,
+    onError,
+  }: { presets: PresetsSnapshot | null; onEditPresets: () => void; onError: (msg: string) => void } = $props()
+
+  let startedAt = 0
+  let elapsedSecs = $state(0)
+  const elapsed = $derived(
+    new Intl.NumberFormat(currentLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(elapsedSecs),
+  )
+  $effect(() => {
+    if (answer?.status !== 'streaming') return
+    const id = setInterval(() => (elapsedSecs = (performance.now() - startedAt) / 1000), 100)
+    return () => clearInterval(id)
+  })
 
   type Status = 'streaming' | 'done' | 'stopped' | 'error'
   interface Current {
@@ -32,12 +50,7 @@
   let copied = $state(false)
 
   const blocks = $derived(answer ? splitBlocks(answer.text) : [])
-  const triggerLabel: Record<Trigger, string> = {
-    auto: 'Авто',
-    manual: 'Вручну',
-    selection: 'Виділене',
-    screenshot: 'Скріншот',
-  }
+  const triggerLabel = (tr: Trigger) => t(`answer.trigger.${tr}`)
 
   function onScroll() {
     if (!container) return
@@ -83,6 +96,8 @@
       onAnswerStart((e) => {
         flush()
         pinnedToBottom = true
+        startedAt = performance.now()
+        elapsedSecs = 0
         answer = { ...e, text: '', status: 'streaming', note: null }
       }),
       onAnswerDelta((e) => {
@@ -95,8 +110,8 @@
         if (!answer || e.id !== answer.id) return
         flush()
         answer.status = e.stopped ? 'stopped' : 'done'
-        if (e.stop_reason === 'refusal') answer.note = 'Модель відмовилась відповідати на це.'
-        else if (e.stop_reason === 'max_tokens') answer.note = 'Відповідь обрізано лімітом токенів пресету.'
+        if (e.stop_reason === 'refusal') answer.note = t('answer.refusal')
+        else if (e.stop_reason === 'max_tokens') answer.note = t('answer.max_tokens')
       }),
       onAnswerError((e) => {
         if (!answer || e.id !== answer.id) return
@@ -117,47 +132,68 @@
 </script>
 
 <div class="answer">
-  <div class="bar">
+  <div class="head">
+    <span class="spark"><Icon name="spark" size={14} /></span>
+    <span class="label-caps">{t('answer.title')}</span>
     {#if answer}
-      <span class="meta" title={answer.question ?? ''}>
-        {triggerLabel[answer.trigger]} · {answer.preset}
-      </span>
-      <span class="state" class:live={answer.status === 'streaming'}>
-        {#if answer.status === 'streaming'}генерую…{:else if answer.status === 'stopped'}зупинено{:else if answer.status === 'error'}помилка{/if}
-      </span>
-    {:else}
-      <span class="meta">Відповідь Claude</span>
+      <span class="meta" title={answer.question ?? ''}>{triggerLabel(answer.trigger)}</span>
     {/if}
     <span class="spacer"></span>
-    {#if answer?.status === 'streaming'}
-      <button class="btn" title="Зупинити (Esc, Ctrl+Alt+Backspace)" onclick={() => run(stopAnswer)}>⏹</button>
+    {#if presets}
+      <label class="preset" title={t('answer.preset_tip')}>
+        <select
+          value={presets.active_id}
+          onchange={(e) => run(() => setActivePreset(e.currentTarget.value))}
+          aria-label={t('answer.preset')}>
+          {#each presets.presets as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+        </select>
+        <Icon name="chevron" size={12} />
+      </label>
+      <button class="icon" title={t('answer.edit_presets')} aria-label={t('answer.edit_presets')} onclick={onEditPresets}>
+        <Icon name="pencil" size={13} />
+      </button>
     {/if}
-    {#if answer?.text}
-      <button class="btn" title="Копіювати відповідь" onclick={copy}>{copied ? '✓' : '⧉'}</button>
-    {/if}
-    <button class="btn primary" title="Відповісти зараз (Ctrl+Alt+Enter)" onclick={() => run(() => answerNow(null))}>
-      Відповісти
-    </button>
   </div>
 
   <div class="body" bind:this={container} onscroll={onScroll}>
     {#if !answer}
       <p class="placeholder">
-        Відповідь з'явиться, коли співрозмовник поставить питання, або натисніть «Відповісти» (Ctrl+Alt+Enter).
+        {t('answer.placeholder')}
       </p>
     {:else}
       {#if answer.question && answer.trigger !== 'manual'}
         <p class="question">«{answer.question}»</p>
       {/if}
-      <div class="md">
+      <div class="md" class:streaming={answer.status === 'streaming'}>
         {#each blocks as block, i (i)}
           {@html renderBlock(block)}
         {/each}
-        {#if answer.status === 'streaming'}<span class="caret"></span>{/if}
+        {#if answer.status === 'streaming' && !answer.text}<span class="caret"></span>{/if}
       </div>
       {#if answer.note}
         <p class="note" class:error={answer.status === 'error'}>{answer.note}</p>
       {/if}
+    {/if}
+  </div>
+
+  <div class="actions">
+    <span class="state" class:live={answer?.status === 'streaming'}>
+      {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{answer.preset}{/if}
+    </span>
+    <span class="spacer"></span>
+    {#if answer?.text}
+      <button class="btn" title={t('answer.copy_tip')} onclick={copy}>
+        <Icon name={copied ? 'check' : 'copy'} size={13} />{copied ? t('answer.copied') : t('answer.copy')}
+      </button>
+    {/if}
+    {#if answer?.status === 'streaming'}
+      <button class="btn primary" title={t('answer.stop_tip')} onclick={() => run(stopAnswer)}>
+        <Icon name="stop" size={13} />{t('answer.stop')}
+      </button>
+    {:else}
+      <button class="btn primary" title={t('answer.answer_tip')} onclick={() => run(() => answerNow(null))}>
+        <Icon name="send" size={13} />{t('answer.answer')}
+      </button>
     {/if}
   </div>
 </div>
@@ -169,61 +205,82 @@
     flex-direction: column;
     min-height: 0;
   }
-  .bar {
+  .head {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 8px 0 12px;
-    font-size: 11px;
-    color: var(--muted);
+    gap: 8px;
+    height: 38px;
+    padding: 0 10px 0 14px;
+    flex: none;
+  }
+  .spark {
+    color: var(--accent);
   }
   .meta {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .state.live {
-    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--faint);
   }
   .spacer {
     flex: 1;
   }
-  .btn {
-    height: 22px;
-    padding: 0 8px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: transparent;
+  .preset {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 190px;
+    padding: 2px 6px 2px 8px;
+    border-radius: var(--radius);
+    background: var(--hover);
     color: var(--muted);
-    font: inherit;
+  }
+  .preset select {
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 500;
+    appearance: none;
     cursor: pointer;
   }
-  .btn:hover {
-    background: var(--hover);
+  .preset select option {
+    background: var(--raised);
     color: var(--text);
   }
-  .btn.primary {
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon:hover {
+    background: var(--hover);
     color: var(--text);
-    border-color: rgba(110, 168, 254, 0.5);
   }
   .body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px 12px 12px;
+    padding: 0 14px 8px;
     user-select: text;
   }
   .placeholder {
-    margin: 4px 0 0;
+    margin: 0;
     color: var(--muted);
-    font-size: 13px;
   }
   .question {
-    margin: 0 0 6px;
+    margin: 0 0 8px;
     color: var(--muted);
     font-size: 12px;
-    font-style: italic;
   }
   .note {
     margin: 8px 0 0;
@@ -231,12 +288,58 @@
     color: var(--muted);
   }
   .note.error {
-    color: var(--warn);
+    color: var(--danger-text);
   }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px 10px 14px;
+    flex: none;
+  }
+  .state {
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--faint);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border: none;
+    border-radius: var(--radius);
+    background: var(--hover);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .btn:hover {
+    background: var(--border);
+  }
+  .btn.primary {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .btn.primary:hover {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  /* The streaming caret sits at the end of the last paragraph or list item. */
+  .md.streaming > :global(p:last-child)::after,
+  .md.streaming > :global(ul:last-child > li:last-child)::after,
+  .md.streaming > :global(ol:last-child > li:last-child)::after,
   .caret {
+    content: '';
     display: inline-block;
     width: 7px;
-    height: 14px;
+    height: 15px;
     margin-left: 2px;
     vertical-align: text-bottom;
     background: var(--accent);
@@ -248,51 +351,75 @@
     }
   }
   .md {
-    font-size: 13.5px;
-    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
   .md :global(p) {
-    margin: 0 0 8px;
+    margin: 0 0 9px;
+  }
+  .md :global(strong) {
+    font-weight: 600;
   }
   .md :global(ul),
   .md :global(ol) {
-    margin: 0 0 8px;
-    padding-left: 20px;
+    margin: 0 0 9px;
+    padding-left: 18px;
+  }
+  .md :global(ul) {
+    list-style: none;
+    padding-left: 16px;
+  }
+  .md :global(ul > li)::before {
+    content: '–';
+    display: inline-block;
+    width: 16px;
+    margin-left: -16px;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .md :global(ol > li)::marker {
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
   .md :global(li) {
-    margin: 2px 0;
+    margin: 3px 0;
   }
   .md :global(h1),
   .md :global(h2),
   .md :global(h3) {
-    margin: 10px 0 6px;
-    font-size: 14px;
+    margin: 12px 0 6px;
+    font-size: 13.5px;
+    font-weight: 600;
   }
   .md :global(code) {
     padding: 1px 4px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.08);
-    font-family: 'Cascadia Code', Consolas, monospace;
-    font-size: 12.5px;
+    border-radius: var(--radius);
+    background: var(--inline-code-bg);
+    font-family: var(--font-mono);
+    font-size: 12px;
   }
   .md :global(pre.code) {
     position: relative;
-    margin: 0 0 8px;
-    padding: 8px 10px;
-    border-radius: 6px;
-    background: #0d1117;
+    margin: 0 0 9px;
+    padding: 10px 12px;
+    border: 1px solid var(--code-border);
+    border-radius: var(--radius);
+    background: var(--code-bg);
     overflow-x: auto;
+    line-height: 1.55;
   }
   .md :global(pre.code code) {
     padding: 0;
     background: none;
+    font-size: 11.5px;
   }
   .md :global(.code-lang) {
     position: absolute;
-    top: 3px;
+    top: 4px;
     right: 8px;
+    font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--muted);
+    color: var(--faint);
   }
   .md :global(.md-link) {
     color: var(--accent);
@@ -300,8 +427,8 @@
   }
   .md :global(table) {
     border-collapse: collapse;
-    margin: 0 0 8px;
-    font-size: 12.5px;
+    margin: 0 0 9px;
+    font-size: 12px;
   }
   .md :global(th),
   .md :global(td) {
@@ -309,9 +436,9 @@
     border: 1px solid var(--border);
   }
   .md :global(blockquote) {
-    margin: 0 0 8px;
+    margin: 0 0 9px;
     padding-left: 10px;
-    border-left: 3px solid var(--border);
+    border-left: 2px solid var(--accent);
     color: var(--muted);
   }
 </style>

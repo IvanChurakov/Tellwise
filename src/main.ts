@@ -1,13 +1,26 @@
 import { mount } from 'svelte'
+// Fonts ship with the app (no network): IBM Plex Sans 400/500/600 and Plex Mono 400.
+import '@fontsource/ibm-plex-sans/400.css'
+import '@fontsource/ibm-plex-sans/500.css'
+import '@fontsource/ibm-plex-sans/600.css'
+import '@fontsource/ibm-plex-mono/400.css'
 import './app.css'
+import { initTheme } from './lib/theme'
+import { initI18n } from './lib/i18n/index.svelte'
 import App from './App.svelte'
 import Region from './lib/region/Region.svelte'
 import Settings from './lib/settings/Settings.svelte'
 
-// The region-selection window loads the same bundle with ?view=region.
-const view = new URLSearchParams(window.location.search).get('view')
-const app = mount(view === 'region' ? Region : view === 'settings' ? Settings : App, {
-  target: document.getElementById('app')!,
-})
+async function start() {
+  // Design preview in a plain browser (dev server only): sample data instead of the native app.
+  if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) await import('./dev/mockTauri')
+  initTheme()
+  await initI18n()
+  // The region-selection and settings windows load the same bundle with ?view=region / ?view=settings.
+  const view = new URLSearchParams(window.location.search).get('view')
+  mount(view === 'region' ? Region : view === 'settings' ? Settings : App, {
+    target: document.getElementById('app')!,
+  })
+}
 
-export default app
+start()

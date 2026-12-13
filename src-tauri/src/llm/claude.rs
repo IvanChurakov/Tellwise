@@ -34,21 +34,33 @@ pub struct StreamOutcome {
     pub usage: Usage,
 }
 
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LlmError {
-    #[error("Невірний ключ Anthropic")]
     Unauthorized,
-    #[error("Перевищено ліміт запитів Anthropic{}", .retry_after.map(|s| format!(", спробуйте через {s} с")).unwrap_or_default())]
     RateLimited { retry_after: Option<u64> },
-    #[error("Сервери Anthropic перевантажені, спробуйте ще раз")]
     Overloaded,
-    #[error("Помилка Anthropic ({status}): {message}")]
     Http { status: u16, message: String },
-    #[error("Немає зв'язку з Anthropic: {0}")]
     Network(String),
-    #[error("Відповідь обірвалася: {0}")]
     Stream(String),
 }
+
+impl std::fmt::Display for LlmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::i18n::{t, tf};
+        let text = match self {
+            Self::Unauthorized => t("claude.err_unauthorized"),
+            Self::RateLimited { retry_after: Some(s) } => tf("claude.err_rate_limited_retry", &[("s", s)]),
+            Self::RateLimited { retry_after: None } => t("claude.err_rate_limited"),
+            Self::Overloaded => t("claude.err_overloaded"),
+            Self::Http { status, message } => tf("claude.err_api", &[("status", status), ("message", message)]),
+            Self::Network(e) => tf("claude.err_network", &[("e", e)]),
+            Self::Stream(e) => tf("claude.err_stream", &[("e", e)]),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for LlmError {}
 
 /// What one SSE payload means for the stream.
 #[derive(Debug, Clone, PartialEq)]
@@ -160,7 +172,7 @@ impl ClaudeClient {
         if outcome.stop_reason.is_some() {
             Ok(outcome)
         } else {
-            Err(LlmError::Stream("з'єднання закрилося до кінця відповіді".into()))
+            Err(LlmError::Stream(crate::i18n::t("claude.err_closed")))
         }
     }
 

@@ -39,7 +39,7 @@ pub struct SharedWhisper {
 impl SharedWhisper {
     /// Blocking (allocates GPU buffers).
     pub fn new(ctx: Arc<WhisperContext>) -> Result<Arc<Self>, String> {
-        let state = ctx.create_state().map_err(|e| format!("Whisper не запустився: {e}"))?;
+        let state = ctx.create_state().map_err(|e| crate::i18n::tf("whisper.err_start", &[("e", &e)]))?;
         Ok(Arc::new(Self { _ctx: ctx, state: Mutex::new(state) }))
     }
 }

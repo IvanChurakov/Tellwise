@@ -22,14 +22,15 @@ pub fn file_name(at: DateTime<Local>) -> String {
 }
 
 pub fn format_header(at: DateTime<Local>) -> String {
-    format!("# Interview Helper — сесія {}\n\n", at.format("%Y-%m-%d %H:%M"))
+    let date = at.format("%Y-%m-%d %H:%M").to_string();
+    format!("{}\n\n", crate::i18n::tf("history.header", &[("date", &date)]))
 }
 
 pub fn format_segment(speaker: Speaker, text: &str, at: DateTime<Local>) -> String {
-    let who = match speaker {
-        Speaker::Me => "Я",
-        Speaker::Them => "Співрозмовник",
-    };
+    let who = crate::i18n::t(match speaker {
+        Speaker::Me => "speaker.me",
+        Speaker::Them => "speaker.them",
+    });
     format!("**{} {who}:** {}\n\n", at.format("%H:%M:%S"), text.trim())
 }
 
@@ -95,7 +96,7 @@ fn write(app: &AppHandle, text: String) {
         return;
     }
     if let Err(e) = app.state::<HistoryWriter>().append(&text, Local::now()) {
-        crate::overlay::warn(app, format!("Не вдалося записати історію сесії: {e}"));
+        crate::overlay::warn(app, crate::i18n::tf("history.err_write", &[("e", &e)]));
     }
 }
 

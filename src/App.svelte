@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from './lib/i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
     answerNow,
@@ -95,13 +96,14 @@
     </div>
   {/if}
 
-  <section class="zone transcript" aria-label="Транскрипт">
+  <section class="zone transcript" aria-label={t('transcript.title')}>
+    <div class="zone-head"><span class="label-caps">{t('transcript.title')}</span></div>
     <Transcript bind:this={transcript} {segments} listening={session.listening} onError={toast} />
   </section>
 
-  <section class="zone answer" aria-label="Відповідь Claude">
+  <section class="zone answer" aria-label={t('answer.title')}>
     <PendingShot onError={toast} />
-    <Answer onError={toast} />
+    <Answer {presets} onEditPresets={() => (editingPresets = !editingPresets)} onError={toast} />
   </section>
 
   <StatusBar
@@ -109,9 +111,7 @@
     {presets}
     micLevel={levels.me}
     systemLevel={levels.them}
-    clickThrough={overlay.click_through}
-    onEditPresets={() => (editingPresets = !editingPresets)}
-    onError={toast} />
+    clickThrough={overlay.click_through} />
 
   {#if editingPresets && presets}
     <PresetEditor snapshot={presets} onClose={() => (editingPresets = false)} onError={toast} />
@@ -129,7 +129,7 @@
     flex-direction: column;
     height: 100vh;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--panel);
     overflow: hidden;
   }
@@ -137,8 +137,21 @@
     min-height: 0;
   }
   .transcript {
+    display: flex;
     flex: 2;
-    border-bottom: 1px solid var(--border);
+    flex-direction: column;
+    border-bottom: 1px solid var(--divider);
+  }
+  .transcript > :global(.transcript) {
+    flex: 1;
+    min-height: 0;
+  }
+  .zone-head {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    flex: none;
   }
   .answer {
     display: flex;
@@ -149,11 +162,12 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 6px 8px 0;
+    padding: 8px 10px 0;
   }
   .toast {
     padding: 6px 10px;
-    border-radius: 6px;
+    border: 1px solid var(--warn-bg);
+    border-radius: var(--radius);
     background: var(--warn-bg);
     color: var(--warn);
     font-size: 12px;

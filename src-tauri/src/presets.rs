@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::jsonfile;
+use crate::{i18n, jsonfile};
 
 /// Models offered in presets (id, label).
 pub const MODELS: &[(&str, &str)] = &[
@@ -74,21 +74,36 @@ struct PresetFile {
     presets: Vec<Preset>,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum PresetError {
-    #[error("пресет не знайдено")]
     NotFound,
-    #[error("не можна видалити останній пресет")]
     LastPreset,
-    #[error("некоректний пресет: {0}")]
     Invalid(String),
 }
 
+impl std::fmt::Display for PresetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self {
+            Self::NotFound => i18n::t("presets.err_not_found"),
+            Self::LastPreset => i18n::t("presets.err_last"),
+            Self::Invalid(reason) => i18n::tf("presets.err_invalid", &[("reason", reason)]),
+        })
+    }
+}
+
+impl std::error::Error for PresetError {}
+
+/// Label of a model for the interface language.
+pub fn model_label(id: &str, label: &'static str) -> String {
+    if id == "claude-haiku-5-5" { i18n::t("model.haiku") } else { label.to_string() }
+}
+
+/// Starter presets, named and written in the current interface language.
 pub fn default_presets() -> Vec<Preset> {
-    let p = |id: &str, name: &str, prompt: &str, length: Length, effort: Effort, max_tokens: u32| Preset {
+    let p = |id: &str, length: Length, effort: Effort, max_tokens: u32| Preset {
         id: id.into(),
-        name: name.into(),
-        prompt: prompt.into(),
+        name: i18n::t(&format!("preset.{id}.name")),
+        prompt: i18n::t(&format!("preset.{id}.prompt")),
         model: DEFAULT_MODEL.into(),
         max_tokens,
         effort,
@@ -96,60 +111,11 @@ pub fn default_presets() -> Vec<Preset> {
         language: AnswerLanguage::Auto,
     };
     vec![
-        p(
-            "tech-interview",
-            "Технічна співбесіда (коротко, по суті)",
-            "Ти — непомітний помічник кандидата на технічній співбесіді. Співрозмовник ставить \
-             питання, а ти даєш кандидату готову відповідь, яку він скаже своїми словами: суть — \
-             у першому реченні, далі 2–4 ключові пункти. Код — лише якщо питання про код, і \
-             тоді мінімальний робочий приклад. Без вступів, без повторення питання, без \
-             застережень.",
-            Length::Concise,
-            Effort::Low,
-            1024,
-        ),
-        p(
-            "behavioral-star",
-            "Behavioral (STAR)",
-            "Допоможи відповісти на поведінкове питання за методом STAR: Ситуація, Завдання, \
-             Дії, Результат — по одному-два речення на кожен пункт, з конкретикою і вимірюваним \
-             результатом. Якщо в транскрипті є факти про досвід кандидата (репліки «Я»), \
-             спирайся на них; інакше дай правдоподібний шаблон і познач [у дужках] місця, які \
-             кандидат має підставити.",
-            Length::Concise,
-            Effort::Low,
-            1024,
-        ),
-        p(
-            "translate-uk-en",
-            "Переклад UA↔EN",
-            "Перекладай останню репліку співрозмовника: з англійської — українською, з \
-             української — англійською. Видай лише переклад природною мовою, без пояснень. Якщо \
-             репліка — питання до кандидата, після перекладу додай один рядок із короткою \
-             відповіддю мовою оригіналу.",
-            Length::Concise,
-            Effort::Low,
-            768,
-        ),
-        p(
-            "call-summary",
-            "Підсумок дзвінка / action items",
-            "Зроби підсумок розмови за транскриптом: ключові теми, домовленості, відкриті \
-             питання та action items (хто, що, до коли). Формат — короткі списки під \
-             заголовками. Не вигадуй того, чого немає в транскрипті.",
-            Length::Detailed,
-            Effort::Medium,
-            2048,
-        ),
-        p(
-            "general",
-            "Загальний асистент",
-            "Ти — корисний асистент, що слухає розмову. Відповідай на останнє питання або \
-             прохання по суті, коротко і чітко.",
-            Length::Concise,
-            Effort::Low,
-            1024,
-        ),
+        p("tech-interview", Length::Concise, Effort::Low, 1024),
+        p("behavioral-star", Length::Concise, Effort::Low, 1024),
+        p("translate-uk-en", Length::Concise, Effort::Low, 768),
+        p("call-summary", Length::Detailed, Effort::Medium, 2048),
+        p("general", Length::Concise, Effort::Low, 1024),
     ]
 }
 
@@ -160,22 +126,21 @@ fn starter_file() -> PresetFile {
 
 fn validate(p: &Preset) -> Result<(), PresetError> {
     if p.id.trim().is_empty() {
-        return Err(PresetError::Invalid("порожній id".into()));
+        return Err(PresetError::Invalid(i18n::t("presets.err_empty_id")));
     }
     if p.name.trim().is_empty() {
-        return Err(PresetError::Invalid("назва не може бути порожньою".into()));
+        return Err(PresetError::Invalid(i18n::t("presets.err_empty_name")));
     }
     if p.prompt.trim().is_empty() {
-        return Err(PresetError::Invalid("текст промпта не може бути порожнім".into()));
+        return Err(PresetError::Invalid(i18n::t("presets.err_empty_prompt")));
     }
     if !MODELS.iter().any(|(m, _)| *m == p.model) {
-        return Err(PresetError::Invalid(format!("невідома модель {}", p.model)));
+        return Err(PresetError::Invalid(i18n::tf("presets.err_unknown_model", &[("model", &p.model)])));
     }
     if !MAX_TOKENS_RANGE.contains(&p.max_tokens) {
-        return Err(PresetError::Invalid(format!(
-            "max_tokens має бути від {} до {}",
-            MAX_TOKENS_RANGE.start(),
-            MAX_TOKENS_RANGE.end()
+        return Err(PresetError::Invalid(i18n::tf(
+            "presets.err_max_tokens",
+            &[("min", MAX_TOKENS_RANGE.start()), ("max", MAX_TOKENS_RANGE.end())],
         )));
     }
     Ok(())
@@ -251,7 +216,7 @@ impl PresetStore {
         let i = self.index(id)?;
         let mut copy = self.file.presets[i].clone();
         copy.id = new_id();
-        copy.name = format!("{} (копія)", copy.name);
+        copy.name = i18n::tf("presets.copy_name", &[("name", &copy.name)]);
         self.file.presets.insert(i + 1, copy.clone());
         Ok(copy)
     }
@@ -273,6 +238,28 @@ impl PresetStore {
 
     pub fn reset(&mut self) {
         self.file = starter_file();
+    }
+
+    /// Starter presets the user never edited switch to `lang`; edited ones stay as they are.
+    /// Returns whether anything changed.
+    pub fn relocalize_starters(&mut self, lang: &str) -> bool {
+        let mut changed = false;
+        for p in &mut self.file.presets {
+            let (name_key, prompt_key) = (format!("preset.{}.name", p.id), format!("preset.{}.prompt", p.id));
+            let untouched = i18n::languages().iter().any(|(code, _)| {
+                p.name == i18n::t_in(code, &name_key) && p.prompt == i18n::t_in(code, &prompt_key)
+            });
+            if !untouched {
+                continue; // not a starter, or edited by the user
+            }
+            let (name, prompt) = (i18n::t_in(lang, &name_key), i18n::t_in(lang, &prompt_key));
+            if p.name != name || p.prompt != prompt {
+                p.name = name;
+                p.prompt = prompt;
+                changed = true;
+            }
+        }
+        changed
     }
 }
 
@@ -297,6 +284,28 @@ mod tests {
         let dir = tempdir().unwrap();
         let s = PresetStore::load(&dir.path().join("presets.json"));
         (dir, s)
+    }
+
+    #[test]
+    fn untouched_starters_follow_the_interface_language_edited_ones_stay() {
+        let (_dir, mut s) = store();
+        let edited = s.list()[1].id.clone();
+        let mut p = s.list()[1].clone();
+        p.prompt = "Мій власний промпт".into();
+        s.upsert(p).unwrap();
+
+        assert!(s.relocalize_starters("en"));
+        let tech = s.list().iter().find(|p| p.id == "tech-interview").unwrap();
+        assert_eq!(tech.name, i18n::t_in("en", "preset.tech-interview.name"));
+        assert_eq!(tech.prompt, i18n::t_in("en", "preset.tech-interview.prompt"));
+        let kept = s.list().iter().find(|p| p.id == edited).unwrap();
+        assert_eq!(kept.prompt, "Мій власний промпт");
+        assert_eq!(kept.name, i18n::t_in("uk", &format!("preset.{edited}.name")));
+
+        assert!(s.relocalize_starters("uk"));
+        let tech = s.list().iter().find(|p| p.id == "tech-interview").unwrap();
+        assert_eq!(tech.name, i18n::t_in("uk", "preset.tech-interview.name"));
+        assert!(!s.relocalize_starters("uk"), "nothing left to change");
     }
 
     #[test]

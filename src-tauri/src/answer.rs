@@ -5,6 +5,7 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
+use crate::i18n;
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
 
 use crate::{
@@ -78,7 +79,7 @@ pub struct PresetsSnapshot {
 #[derive(Debug, Clone, Serialize)]
 struct ModelOption {
     id: &'static str,
-    label: &'static str,
+    label: String,
 }
 
 /// Whether a finished interviewer utterance should start an automatic answer.
@@ -117,9 +118,20 @@ impl AnswerManager {
                 window: ContextWindow::default(),
                 summarising: false,
             }),
-            presets: Mutex::new(PresetStore::load(&crate::presets::default_path())),
+            presets: Mutex::new(load_presets()),
         }
     }
+}
+
+/// Loads presets; untouched starters follow the interface language (it may have changed).
+fn load_presets() -> PresetStore {
+    let mut store = PresetStore::load(&crate::presets::default_path());
+    if store.relocalize_starters(i18n::current())
+        && let Err(e) = store.save()
+    {
+        log::warn!("presets: {e}");
+    }
+    store
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -179,11 +191,11 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let api_key = match secrets::get(SecretName::Anthropic) {
         Ok(Some(k)) => k,
         Ok(None) => {
-            warn(app, "Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.");
+            warn(app, i18n::t("answer.err_no_key"));
             return;
         }
         Err(e) => {
-            warn(app, format!("Не вдалося прочитати ключ Anthropic: {e}"));
+            warn(app, i18n::tf("answer.err_read_key", &[("e", &e)]));
             return;
         }
     };
@@ -261,8 +273,8 @@ fn history_question(task: &Task) -> Option<String> {
         Task::Question { question } => Some(question.clone()),
         Task::Selection { text } => Some(text.clone()),
         Task::Screenshot { note } => Some(match note {
-            Some(n) => format!("скріншот: {n}"),
-            None => "скріншот".into(),
+            Some(n) => i18n::tf("history.screenshot_note", &[("note", n)]),
+            None => i18n::t("history.screenshot"),
         }),
         Task::Recent { .. } => None,
     }
@@ -341,7 +353,7 @@ fn snapshot(store: &PresetStore) -> PresetsSnapshot {
     PresetsSnapshot {
         presets: store.list().to_vec(),
         active_id: store.active().id.clone(),
-        models: MODELS.iter().map(|(id, label)| ModelOption { id, label }).collect(),
+        models: MODELS.iter().map(|(id, label)| ModelOption { id, label: crate::presets::model_label(id, label) }).collect(),
     }
 }
 
@@ -354,10 +366,18 @@ fn change_presets<T>(
     let mut store = lock(&m.presets);
     let out = f(&mut store).map_err(|e| e.to_string())?;
     if let Err(e) = store.save() {
-        warn(app, format!("Не вдалося зберегти пресети: {e}"));
+        warn(app, i18n::tf("answer.err_save_presets", &[("e", &e)]));
     }
     emit(app, EVT_PRESETS, snapshot(&store));
     Ok(out)
+}
+
+/// Interface language changed: starter presets the user never edited switch with it.
+pub fn relocalize_presets(app: &AppHandle) {
+    let _ = change_presets(app, |s| {
+        s.relocalize_starters(i18n::current());
+        Ok(())
+    });
 }
 
 pub fn cycle_preset(app: &AppHandle, delta: i32) {
@@ -379,7 +399,7 @@ pub fn send_pending_screenshot(app: &AppHandle, note: Option<String>) -> bool {
 
 #[tauri::command]
 pub fn send_screenshot(app: AppHandle, note: Option<String>) -> Result<(), String> {
-    if send_pending_screenshot(&app, note) { Ok(()) } else { Err("Немає скріншота для надсилання".into()) }
+    if send_pending_screenshot(&app, note) { Ok(()) } else { Err(i18n::t("shot.err_nothing_to_send")) }
 }
 
 /// Manual answer: a pending screenshot first, then the selected transcript text, else the

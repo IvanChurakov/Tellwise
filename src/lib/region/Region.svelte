@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import { finishRegion, regionBackground, type Selection } from '../ipc'
 
@@ -84,7 +85,7 @@
     </div>
   {/if}
   <div class="hint">
-    {#if error}{error}{:else}Виділіть область мишею · Esc або права кнопка — скасувати{/if}
+    {#if error}{error}{:else}{t('region.hint')}{/if}
   </div>
 </div>
 
@@ -111,7 +112,7 @@
   }
   .box {
     position: absolute;
-    outline: 2px solid #6ea8fe;
+    outline: 1px solid var(--accent);
     /* Darkens everything outside the selection. */
     box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
   }
@@ -121,9 +122,10 @@
     left: 50%;
     transform: translateX(-50%);
     padding: 6px 12px;
-    border-radius: 6px;
-    background: rgba(18, 18, 22, 0.9);
-    color: #e8e8ee;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--text);
     font-size: 13px;
     pointer-events: none;
   }

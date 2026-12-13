@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
-use crate::settings::HotkeyMap;
+use crate::{
+    i18n::{t, tf},
+    settings::HotkeyMap,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,22 +29,27 @@ pub enum HotkeyAction {
 }
 
 impl HotkeyAction {
-    /// Name shown to the user in warnings.
-    pub fn label(self) -> &'static str {
+    /// Catalog key of the action's name ("action.toggle_visibility", …).
+    fn key(self) -> &'static str {
         match self {
-            Self::ToggleVisibility => "«Показати / сховати оверлей»",
-            Self::AnswerNow => "«Відповісти зараз»",
-            Self::Screenshot => "«Скріншот»",
-            Self::ScreenshotRegion => "«Скріншот області»",
-            Self::StopGeneration => "«Зупинити відповідь»",
-            Self::ToggleClickThrough => "«Click-through»",
-            Self::OpacityUp => "«Прозорість +»",
-            Self::OpacityDown => "«Прозорість −»",
-            Self::NextPreset => "«Наступний пресет»",
-            Self::PrevPreset => "«Попередній пресет»",
-            Self::TogglePause => "«Слухати / пауза»",
-            Self::ClearSession => "«Очистити сесію»",
+            Self::ToggleVisibility => "action.toggle_visibility",
+            Self::AnswerNow => "action.answer_now",
+            Self::Screenshot => "action.screenshot",
+            Self::ScreenshotRegion => "action.screenshot_region",
+            Self::StopGeneration => "action.stop_generation",
+            Self::ToggleClickThrough => "action.toggle_click_through",
+            Self::OpacityUp => "action.opacity_up",
+            Self::OpacityDown => "action.opacity_down",
+            Self::NextPreset => "action.next_preset",
+            Self::PrevPreset => "action.prev_preset",
+            Self::TogglePause => "action.toggle_pause",
+            Self::ClearSession => "action.clear_session",
         }
+    }
+
+    /// Quoted name shown to the user in warnings, in the interface language.
+    pub fn label(self) -> String {
+        tf("hotkeys.quoted", &[("label", &t(self.key()))])
     }
 }
 
@@ -81,14 +89,13 @@ pub fn plan_registration(map: &HotkeyMap) -> RegistrationPlan {
             continue;
         }
         let Some(shortcut) = parse(accel) else {
-            plan.warnings.push(format!("Некоректна гаряча клавіша «{accel}» для {}", action.label()));
+            plan.warnings.push(tf("hotkeys.err_invalid", &[("accel", &accel), ("action", &action.label())]));
             continue;
         };
         if let Some(first) = owner.get(&shortcut.id()) {
-            plan.warnings.push(format!(
-                "«{accel}» вже призначено для {}; для {} пропущено",
-                first.label(),
-                action.label()
+            plan.warnings.push(tf(
+                "hotkeys.err_duplicate",
+                &[("accel", &accel), ("first", &first.label()), ("action", &action.label())],
             ));
             continue;
         }
@@ -109,7 +116,7 @@ pub fn register_all<R: Runtime>(app: &AppHandle<R>, map: &HotkeyMap) -> Vec<Stri
     let mut warnings = plan.warnings;
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
-        warnings.push(format!("Не вдалося зняти попередні гарячі клавіші: {e}"));
+        warnings.push(tf("hotkeys.err_unregister", &[("e", &e)]));
     }
     let mut ids = HashMap::new();
     for (action, shortcut) in plan.bindings {
@@ -117,10 +124,9 @@ pub fn register_all<R: Runtime>(app: &AppHandle<R>, map: &HotkeyMap) -> Vec<Stri
             Ok(()) => {
                 ids.insert(shortcut.id(), action);
             }
-            Err(e) => warnings.push(format!(
-                "Гаряча клавіша «{}» для {} недоступна (можливо, зайнята іншою програмою): {e}",
-                shortcut.into_string(),
-                action.label()
+            Err(e) => warnings.push(tf(
+                "hotkeys.err_taken",
+                &[("accel", &shortcut.into_string()), ("action", &action.label()), ("e", &e)],
             )),
         }
     }
@@ -184,7 +190,7 @@ mod tests {
         assert!(!plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ClearSession));
         assert_eq!(plan.warnings.len(), 1);
         assert!(plan.warnings[0].contains("«Click-through»"), "{}", plan.warnings[0]);
-        assert!(plan.warnings[0].contains("«Очистити сесію»"), "{}", plan.warnings[0]);
+        assert!(plan.warnings[0].contains("«Очистити сесію»") || plan.warnings[0].contains("“Clear session”"), "{}", plan.warnings[0]);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
     getAppFlags,
@@ -17,6 +18,8 @@
   import QuickMenu from '../overlay/QuickMenu.svelte'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from './HotkeyEditor.svelte'
+  import WindowTitleBar from '../WindowTitleBar.svelte'
+  import ResizeHandles from '../overlay/ResizeHandles.svelte'
 
   type Tab = 'general' | 'presets' | 'hotkeys'
   let tab = $state<Tab>('general')
@@ -54,14 +57,15 @@
   })
 </script>
 
+<div class="window">
+<WindowTitleBar title={t('window.settings_title')} />
 <div class="settings">
   <nav>
-    <h1>Interview Helper</h1>
-    <button class:active={tab === 'general'} onclick={() => (tab = 'general')}>Загальні</button>
-    <button class:active={tab === 'presets'} onclick={() => (tab = 'presets')}>Пресети</button>
-    <button class:active={tab === 'hotkeys'} onclick={() => (tab = 'hotkeys')}>Гарячі клавіші</button>
+    <button class:active={tab === 'general'} onclick={() => (tab = 'general')}>{t('settings.general')}</button>
+    <button class:active={tab === 'presets'} onclick={() => (tab = 'presets')}>{t('settings.presets')}</button>
+    <button class:active={tab === 'hotkeys'} onclick={() => (tab = 'hotkeys')}>{t('settings.hotkeys')}</button>
     <span class="spacer"></span>
-    <button class="quit" onclick={() => run(quitApp)}>Вийти з програми</button>
+    <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
   <main>
@@ -73,7 +77,7 @@
       {/if}
       {#if flags}
         <section>
-          <h3>Програма</h3>
+          <h3>{t('settings.app')}</h3>
           <label class="row">
             <input
               type="checkbox"
@@ -85,7 +89,7 @@
                   flags!.show_tray = on
                 })
               }} />
-            <span>Іконка в треї (показати/сховати, налаштування, вихід)</span>
+            <span>{t('settings.tray')}</span>
           </label>
           <label class="row">
             <input
@@ -98,9 +102,9 @@
                   flags!.save_history = on
                 })
               }} />
-            <span>Зберігати історію сесій (транскрипт і відповіді, без звуку й скріншотів)</span>
+            <span>{t('settings.history')}</span>
           </label>
-          {#if flags.save_history}<p class="hint">Файли: {flags.history_dir}</p>{/if}
+          {#if flags.save_history}<p class="hint">{t('settings.history_dir', { dir: flags.history_dir })}</p>{/if}
         </section>
       {/if}
     {:else if tab === 'presets'}
@@ -112,34 +116,40 @@
     {/if}
   </main>
 </div>
+</div>
+<ResizeHandles />
 
 <style>
   :global(html.settings-view),
   :global(html.settings-view body) {
-    background: var(--panel-solid);
-    overflow: auto;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
   }
   .settings {
     display: grid;
+    flex: 1;
     grid-template-columns: 180px 1fr;
-    min-height: 100vh;
+    min-height: 0;
+  }
+  main {
+    overflow-y: auto;
   }
   nav {
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: 16px 10px;
-    border-right: 1px solid var(--border);
-  }
-  h1 {
-    margin: 0 6px 12px;
-    font-size: 13px;
-    color: var(--muted);
+    border-right: 1px solid var(--divider);
   }
   nav button {
     padding: 7px 10px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: none;
     color: var(--text);
     font: inherit;
@@ -151,10 +161,16 @@
     background: var(--hover);
   }
   nav button.active {
-    background: rgba(110, 168, 254, 0.16);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
   }
   nav .quit {
-    color: var(--warn);
+    color: var(--danger-text);
+  }
+  nav .quit:hover {
+    background: var(--danger);
+    color: #fff;
   }
   .spacer {
     flex: 1;
@@ -193,7 +209,7 @@
   }
   .toast {
     padding: 6px 10px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: var(--warn-bg);
     color: var(--warn);
     font-size: 12px;

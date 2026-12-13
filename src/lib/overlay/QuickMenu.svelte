@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MsgKey } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
     apiKeyStatus,
@@ -18,6 +19,14 @@
     setAudioConfig,
     setCaptureProtection,
     setOpacity,
+    getTheme,
+    onTheme,
+    setTheme,
+    getLanguage,
+    onLanguage,
+    setLanguage,
+    type LanguageInfo,
+    type ThemeMode,
     type AnswerSettings,
     type CaptureMode,
     type AudioConfig,
@@ -38,6 +47,19 @@
   }: { overlay: OverlayState; onError: (msg: string) => void; page?: boolean } = $props()
 
   const percent = $derived(Math.round(overlay.opacity * 100))
+
+  const themes: ThemeMode[] = ['system', 'light', 'dark']
+  let theme = $state<ThemeMode>('system')
+  let language = $state<LanguageInfo | null>(null)
+  onMount(() => {
+    getTheme().then((m) => (theme = m)).catch(() => {})
+    getLanguage().then((l) => (language = l)).catch(() => {})
+    const un = [
+      onTheme((m) => (theme = m)),
+      onLanguage(() => getLanguage().then((l) => (language = l)).catch(() => {})),
+    ]
+    return () => un.forEach((p) => p.then((f) => f()))
+  })
   let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
   let config = $state<AudioConfig | null>(null)
   let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
@@ -48,12 +70,12 @@
   let progress = $state<DownloadProgress | null>(null)
   const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
 
-  const engines: { value: SttProviderKind; label: string; hint: string }[] = [
-    { value: 'deepgram', label: 'Deepgram', hint: 'хмара, потрібен ключ' },
-    { value: 'whisper', label: 'Whisper', hint: 'локально, безкоштовно' },
+  const engines: { value: SttProviderKind; label: string; hint: MsgKey }[] = [
+    { value: 'deepgram', label: 'Deepgram', hint: 'engine.deepgram_hint' },
+    { value: 'whisper', label: 'Whisper', hint: 'engine.whisper_hint' },
   ]
 
-  const formatMb = (bytes: number) => `${Math.round(bytes / 1_000_000)} МБ`
+  const formatMb = (bytes: number) => t('units.mb', { n: Math.round(bytes / 1_000_000) })
 
   function updateAnswer(patch: Partial<AnswerSettings>) {
     if (!answer) return
@@ -62,11 +84,7 @@
     run(() => setAnswerSettings(next))
   }
 
-  const languages: { value: SttLanguage; label: string }[] = [
-    { value: 'auto', label: 'Авто (uk/en)' },
-    { value: 'uk', label: 'Українська' },
-    { value: 'en', label: 'English' },
-  ]
+  const languages: SttLanguage[] = ['auto', 'uk', 'en']
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -127,11 +145,11 @@
   }
 </script>
 
-<div class="menu" class:page role="dialog" aria-label="Швидкі налаштування">
+<div class="menu" class:page role="dialog" aria-label={t('menu.aria')}>
   <section>
-    <h3>Вікно</h3>
+    <h3>{t('menu.window')}</h3>
     <label class="row">
-      <span class="label">Прозорість</span>
+      <span class="label">{t('menu.opacity')}</span>
       <input
         type="range"
         min="10"
@@ -146,27 +164,53 @@
         type="checkbox"
         checked={overlay.capture_protection}
         onchange={(e) => run(() => setCaptureProtection(e.currentTarget.checked))} />
-      <span>Приховати від захоплення екрана</span>
+      <span>{t('menu.capture_protection')}</span>
     </label>
+    <div class="themes" role="radiogroup" aria-label={t('menu.theme')}>
+      {#each themes as id (id)}
+        <button
+          role="radio"
+          aria-checked={theme === id}
+          class:selected={theme === id}
+          onclick={() => run(async () => {
+            await setTheme(id)
+            theme = id
+          })}>{t(`theme.${id}`)}</button>
+      {/each}
+    </div>
+    {#if language}
+      <label class="field">
+        <span class="label">{t('menu.language')}</span>
+        <select
+          value={language.choice}
+          onchange={(e) => {
+            const choice = e.currentTarget.value
+            run(async () => (language = await setLanguage(choice)))
+          }}>
+          <option value="system">{t('language.system')}</option>
+          {#each language.available as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
+        </select>
+      </label>
+    {/if}
   </section>
 
   {#if config}
     <section>
-      <h3>Розпізнавання мови</h3>
-      <div class="segmented" role="radiogroup" aria-label="Рушій розпізнавання">
+      <h3>{t('menu.stt')}</h3>
+      <div class="segmented" role="radiogroup" aria-label={t('menu.engine_aria')}>
         {#each engines as e (e.value)}
           <button
             role="radio"
             aria-checked={config.provider === e.value}
             class:selected={config.provider === e.value}
             onclick={() => updateConfig({ provider: e.value })}>
-            <span>{e.label}</span><small>{e.hint}</small>
+            <span>{e.label}</span><small>{t(e.hint)}</small>
           </button>
         {/each}
       </div>
       {#if config.provider === 'whisper'}
         <label class="field">
-          <span class="label">Модель Whisper</span>
+          <span class="label">{t('menu.whisper_model')}</span>
           <select
             value={config.whisper_model}
             onchange={(e) => updateConfig({ whisper_model: e.currentTarget.value })}>
@@ -177,41 +221,41 @@
         </label>
         {#if selectedModel && !selectedModel.downloaded}
           {#if progress && progress.id === selectedModel.id}
-            <div class="progress" aria-label="Завантаження моделі">
+            <div class="progress" aria-label={t('menu.download_aria')}>
               <span style:width="{progress.total ? (progress.received / progress.total) * 100 : 0}%"></span>
             </div>
-            <p class="hint">Завантаження… {formatMb(progress.received)} з {formatMb(progress.total)}</p>
+            <p class="hint">{t('menu.downloading', { got: formatMb(progress.received), total: formatMb(progress.total) })}</p>
           {:else}
             <button onclick={() => download(selectedModel.id)} disabled={progress !== null}>
-              Завантажити модель ({formatMb(selectedModel.size_bytes)})
+              {t('menu.download', { size: formatMb(selectedModel.size_bytes) })}
             </button>
-            <p class="hint">Модель завантажується з huggingface.co один раз і працює офлайн.</p>
+            <p class="hint">{t('menu.download_hint')}</p>
           {/if}
         {:else if selectedModel}
-          <p class="hint ok">Модель завантажена. Під час прослуховування Whisper займає ~2,6 ГБ пам'яті; через хвилину паузи вона звільняється.</p>
+          <p class="hint ok">{t('menu.model_ready')}</p>
         {/if}
       {/if}
     </section>
 
     <section>
-      <h3>Аудіо</h3>
+      <h3>{t('menu.audio')}</h3>
       <label class="field">
-        <span class="label">Мікрофон («Я»)</span>
+        <span class="label">{t('menu.mic')}</span>
         <select
           value={config.mic_device ?? ''}
           onchange={(e) => updateConfig({ mic_device: e.currentTarget.value || null })}>
-          <option value="">Системний за замовчуванням</option>
+          <option value="">{t('menu.system_default')}</option>
           {#each devices.inputs as d (d.id)}
             <option value={d.id}>{d.name}{d.is_default ? ' •' : ''}</option>
           {/each}
         </select>
       </label>
       <label class="field">
-        <span class="label">Звук дзвінка («Співрозмовник»)</span>
+        <span class="label">{t('menu.call_audio')}</span>
         <select
           value={config.output_device ?? ''}
           onchange={(e) => updateConfig({ output_device: e.currentTarget.value || null })}>
-          <option value="">Системний за замовчуванням</option>
+          <option value="">{t('menu.system_default')}</option>
           {#each devices.outputs as d (d.id)}
             <option value={d.id}>{d.name}{d.is_default ? ' •' : ''}</option>
           {/each}
@@ -219,20 +263,20 @@
       </label>
       <div class="pair">
         <label class="field">
-          <span class="label">Мова «Я»</span>
+          <span class="label">{t('menu.lang_me')}</span>
           <select
             value={config.language_me}
             onchange={(e) => updateConfig({ language_me: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
+            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
           </select>
         </label>
         <label class="field">
-          <span class="label">Мова співрозмовника</span>
+          <span class="label">{t('menu.lang_them')}</span>
           <select
             value={config.language_them}
             onchange={(e) =>
               updateConfig({ language_them: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
+            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
           </select>
         </label>
       </div>
@@ -241,24 +285,24 @@
 
   {#if answer}
     <section>
-      <h3>Відповіді</h3>
+      <h3>{t('menu.answers')}</h3>
       <label class="row">
         <input type="checkbox" checked={answer.auto} onchange={(e) => updateAnswer({ auto: e.currentTarget.checked })} />
-        <span>Автоматично, коли співрозмовник закінчив</span>
+        <span>{t('menu.auto_answer')}</span>
       </label>
       <div class="pair">
         <label class="field">
-          <span class="label">Реагувати на</span>
+          <span class="label">{t('menu.react_to')}</span>
           <select
             value={answer.sensitivity}
             disabled={!answer.auto}
             onchange={(e) => updateAnswer({ sensitivity: e.currentTarget.value as AnswerSettings['sensitivity'] })}>
-            <option value="questions">лише питання</option>
-            <option value="any">будь-яку фразу</option>
+            <option value="questions">{t('menu.react_questions')}</option>
+            <option value="any">{t('menu.react_any')}</option>
           </select>
         </label>
         <label class="field">
-          <span class="label">Вручну: останні, с</span>
+          <span class="label">{t('menu.manual_window')}</span>
           <input
             type="number"
             min="10"
@@ -273,9 +317,9 @@
 
   {#if shotMode}
     <section>
-      <h3>Скріншоти</h3>
+      <h3>{t('menu.screenshots')}</h3>
       <label class="field">
-        <span class="label">Ctrl+Alt+S знімає (Ctrl+Alt+A — завжди область)</span>
+        <span class="label">{t('menu.shot_hint')}</span>
         <select
           value={shotMode}
           onchange={(e) => {
@@ -283,42 +327,42 @@
             shotMode = mode
             run(() => setScreenshotMode(mode))
           }}>
-          <option value="monitor">Монітор під курсором</option>
-          <option value="window">Активне вікно</option>
-          <option value="region">Виділену область</option>
+          <option value="monitor">{t('shot_mode.monitor')}</option>
+          <option value="window">{t('shot_mode.window')}</option>
+          <option value="region">{t('shot_mode.region')}</option>
         </select>
       </label>
     </section>
   {/if}
 
   <section>
-    <h3>Ключі API</h3>
+    <h3>{t('menu.keys')}</h3>
     {#each [['deepgram', 'Deepgram'], ['anthropic', 'Anthropic']] as [name, label] (name)}
       {@const key = name as SecretName}
       <div class="key">
         <span class="label">{label}</span>
         {#if keys[key]}
-          <span class="ok">збережено ✓</span>
-          <button class="link" onclick={() => removeKey(key)}>видалити</button>
+          <span class="ok">{t('common.saved')}</span>
+          <button class="link" onclick={() => removeKey(key)}>{t('menu.key_delete')}</button>
         {:else}
           <input
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="вставте ключ"
+            placeholder={t('menu.key_placeholder')}
             bind:value={keyDraft[key]}
             onkeydown={(e) => e.key === 'Enter' && saveKey(key)} />
-          <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>Зберегти</button>
+          <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>{t('common.save')}</button>
         {/if}
       </div>
     {/each}
-    <p class="hint">Ключі зберігаються в Диспетчері облікових даних Windows.</p>
+    <p class="hint">{t('menu.keys_hint')}</p>
   </section>
 
   {#if !page}
     <div class="menu-foot">
-      <button onclick={() => run(openSettings)}>Усі налаштування…</button>
-      <button class="link" onclick={() => run(quitApp)}>Вийти з програми</button>
+      <button onclick={() => run(openSettings)}>{t('menu.all_settings')}</button>
+      <button class="link" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
     </div>
   {/if}
 </div>
@@ -353,8 +397,8 @@
     overflow-y: auto;
     padding: 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--panel-solid);
+    border-radius: var(--radius);
+    background: var(--raised);
     cursor: default;
     font-size: 12px;
   }
@@ -406,7 +450,7 @@
     min-width: 0;
     padding: 4px 6px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -420,7 +464,7 @@
   button {
     padding: 4px 8px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -466,7 +510,17 @@
   }
   .segmented button.selected {
     border-color: var(--accent);
-    background: rgba(110, 168, 254, 0.14);
+    background: var(--accent-soft);
+  }
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .themes button.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .progress {
     height: 4px;

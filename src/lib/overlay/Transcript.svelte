@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte'
   import { tick } from 'svelte'
   import { answerNow, type Segment } from '../ipc'
 
@@ -38,6 +39,10 @@
     return sel.toString().trim() || null
   }
 
+  function clock(ms: number) {
+    return ms ? new Date(ms).toLocaleTimeString('uk-UA', { hour12: false }) : ''
+  }
+
   function onMouseUp() {
     const text = selectedText()
     if (!text || !container) {
@@ -71,17 +76,20 @@
 <div class="transcript" bind:this={container} onscroll={onScroll} onmouseup={onMouseUp} role="log">
   {#if segments.length === 0}
     <p class="placeholder">
-      {listening ? 'Слухаю… Текст з’явиться, щойно хтось заговорить.' : 'Натисніть ▶ (Ctrl+Alt+P), щоб почати слухати.'}
+      {listening ? t('transcript.placeholder_listening') : t('transcript.placeholder_idle')}
     </p>
   {/if}
   {#each segments as s (s.id)}
-    <p class="line {s.speaker}">
-      <span class="who">{s.speaker === 'me' ? 'Я' : 'Співрозмовник'}</span>
-      <span class="text"
+    <div class="line {s.speaker}">
+      <div class="meta">
+        <span class="time">{clock(s.at_ms)}</span>
+        <span class="who">{s.speaker === 'me' ? t('transcript.me') : t('transcript.them')}</span>
+      </div>
+      <p class="text"
         >{s.final_text}{#if s.interim_text}{s.final_text ? ' ' : ''}<span class="interim"
             >{s.interim_text}</span
-          >{/if}</span>
-    </p>
+          >{/if}</p>
+    </div>
   {/each}
   {#if selection}
     <button
@@ -89,7 +97,7 @@
       style:left="{Math.max(0, selection.x)}px"
       style:top="{selection.y}px"
       onmousedown={(e) => e.preventDefault()}
-      onclick={answerSelection}>Відповісти на виділене</button>
+      onclick={answerSelection}>{t('transcript.answer_selection')}</button>
   {/if}
 </div>
 
@@ -98,20 +106,34 @@
     position: relative;
     height: 100%;
     overflow-y: auto;
-    padding: 8px 12px;
-    font-size: 13px;
+    padding: 4px 14px 12px;
     user-select: text;
   }
   .line {
-    margin: 0 0 6px;
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 2px;
+    user-select: none;
+  }
+  .time {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.3;
+    color: var(--faint);
   }
   .who {
-    margin-right: 6px;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
-    user-select: none;
   }
   .me .who {
     color: var(--me);
@@ -119,9 +141,13 @@
   .them .who {
     color: var(--them);
   }
+  .text {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .interim {
-    color: var(--muted);
-    font-style: italic;
+    opacity: 0.55;
   }
   .placeholder {
     margin: 0;
@@ -131,12 +157,12 @@
     position: absolute;
     z-index: 5;
     padding: 3px 8px;
-    border: 1px solid rgba(110, 168, 254, 0.6);
-    border-radius: 5px;
-    background: var(--panel-solid);
-    color: var(--text);
-    font: inherit;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--accent);
     font-size: 11px;
+    font-weight: 500;
     cursor: pointer;
   }
 </style>

@@ -5,6 +5,7 @@ mod audio;
 mod conversation;
 mod geometry;
 mod history;
+mod i18n;
 mod hotkeys;
 mod tray;
 mod jsonfile;
@@ -21,6 +22,10 @@ mod transcript;
 mod win32;
 
 pub fn run() {
+    // Before anything builds user-visible text (starter presets, tray, warnings).
+    let saved_language = settings::load_language_choice(&settings::default_path());
+    i18n::set_current(i18n::resolve(saved_language.as_deref(), &i18n::system_locale()));
+
     tauri::Builder::default()
         // Must come first: a second launch just brings the running overlay forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -60,6 +65,10 @@ pub fn run() {
             overlay::set_save_history,
             overlay::open_settings,
             overlay::quit_app,
+            overlay::get_theme,
+            overlay::get_language,
+            overlay::set_language,
+            overlay::set_theme,
             overlay::get_hotkeys,
             overlay::default_hotkeys,
             overlay::set_hotkeys,

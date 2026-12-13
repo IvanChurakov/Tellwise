@@ -1,21 +1,86 @@
-:root {
-  --panel: rgba(18, 18, 22, 0.96);
-  --panel-solid: #16161b;
-  --border: rgba(255, 255, 255, 0.08);
-  --hover: rgba(255, 255, 255, 0.08);
-  --text: #e8e8ee;
-  --muted: #8b8b98;
-  --accent: #6ea8fe;
-  --me: #6ea8fe;
-  --them: #6fd39a;
-  --warn: #ffcf70;
-  --warn-bg: rgba(255, 190, 70, 0.14);
+/* Console design: IBM Plex, sharp corners, one green accent. Two themes share every size;
+   only the colours below differ. Text tokens keep >= 4.5:1 contrast on --panel. */
 
+:root,
+:root[data-theme='dark'] {
+  --panel: #0b0e0c;
+  --panel-solid: #0b0e0c;
+  --raised: #121613;
+  --border: rgba(255, 255, 255, 0.11);
+  --divider: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.06);
+  --field: rgba(255, 255, 255, 0.04);
+  --text: #dde5df;
+  --muted: #a3aea6;
+  --faint: #7f8b83;
+  --accent: #4ade80;
+  --accent-soft: rgba(74, 222, 128, 0.14);
+  --on-accent: #06110a;
+  --me: #fbbf24;
+  --them: #4ade80;
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.12);
+  --danger: #dc2626;
+  --danger-text: #f87171;
+  --code-bg: #060807;
+  --code-border: transparent;
+  --code-text: #d1dad4;
+  --inline-code-bg: rgba(255, 255, 255, 0.07);
+  --scroll: rgba(255, 255, 255, 0.14);
+  --hl-keyword: #4ade80;
+  --hl-string: #fcd34d;
+  --hl-number: #93c5fd;
+  --hl-comment: #7f8b83;
+  --hl-title: #a7f3d0;
+  --hl-attr: #93c5fd;
   color-scheme: dark;
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.45;
+}
+
+:root[data-theme='light'] {
+  --panel: #f8f9f7;
+  --panel-solid: #f8f9f7;
+  --raised: #ffffff;
+  --border: rgba(0, 0, 0, 0.14);
+  --divider: rgba(0, 0, 0, 0.09);
+  --hover: rgba(0, 0, 0, 0.05);
+  --field: rgba(0, 0, 0, 0.03);
+  --text: #1a1f1b;
+  --muted: #4f5a52;
+  --faint: #5f6a62;
+  --accent: #13733a;
+  --accent-soft: rgba(19, 115, 58, 0.1);
+  --on-accent: #ffffff;
+  --me: #a84b05;
+  --them: #13733a;
+  --warn: #8a4b00;
+  --warn-bg: rgba(161, 98, 7, 0.1);
+  --danger: #dc2626;
+  --danger-text: #b91c1c;
+  --code-bg: #eef1ed;
+  --code-border: rgba(0, 0, 0, 0.06);
+  --code-text: #222823;
+  --inline-code-bg: rgba(0, 0, 0, 0.05);
+  --scroll: rgba(0, 0, 0, 0.18);
+  --hl-keyword: #13733a;
+  --hl-string: #a84b05;
+  --hl-number: #1d4ed8;
+  --hl-comment: #5f6a62;
+  --hl-title: #0f5132;
+  --hl-attr: #1d4ed8;
+  color-scheme: light;
+}
+
+:root {
+  --radius: 3px;
+  --font-ui: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Code', Consolas, monospace;
+
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--text);
+  accent-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
 }
 
 html,
@@ -32,10 +97,98 @@ body {
   box-sizing: border-box;
 }
 
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
 }
 ::-webkit-scrollbar-thumb {
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--scroll);
+}
+
+/* Section labels: uppercase, tracked, muted. */
+.label-caps {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Syntax highlighting (highlight.js classes) in theme colours. */
+.hljs {
+  color: var(--code-text);
+}
+.hljs-keyword,
+.hljs-built_in,
+.hljs-literal,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword {
+  color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-symbol,
+.hljs-template-tag,
+.hljs-template-variable {
+  color: var(--hl-string);
+}
+.hljs-number,
+.hljs-variable,
+.hljs-attr,
+.hljs-attribute,
+.hljs-property {
+  color: var(--hl-number);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_,
+.hljs-type,
+.hljs-section,
+.hljs-name,
+.hljs-tag {
+  color: var(--hl-title);
+}
+.hljs-params,
+.hljs-punctuation,
+.hljs-operator {
+  color: var(--code-text);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}
+.hljs-addition {
+  color: var(--hl-keyword);
+}
+.hljs-deletion {
+  color: var(--danger-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -37,21 +37,21 @@ pub const VAD_MODEL: ModelSpec = ModelSpec {
 pub const MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: "large-v3-turbo-q5_0",
-        label: "Large v3 Turbo (стиснута, рекомендовано)",
+        label: "whisper.model_turbo_q5",
         file: "ggml-large-v3-turbo-q5_0.bin",
         size: 574_041_195,
         sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
     ModelSpec {
         id: "large-v3-turbo",
-        label: "Large v3 Turbo (повна, найточніша)",
+        label: "whisper.model_turbo",
         file: "ggml-large-v3-turbo.bin",
         size: 1_624_555_275,
         sha256: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
     },
     ModelSpec {
         id: "small",
-        label: "Small (швидка, слабша українська)",
+        label: "whisper.model_small",
         file: "ggml-small.bin",
         size: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
@@ -85,7 +85,7 @@ fn list_in(dir: &Path) -> Vec<ModelInfo> {
         .iter()
         .map(|m| ModelInfo {
             id: m.id.into(),
-            label: m.label.into(),
+            label: crate::i18n::t(m.label),
             size_bytes: m.size + if vad_ready { 0 } else { VAD_MODEL.size },
             downloaded: vad_ready && is_present(dir, m),
         })
@@ -129,7 +129,7 @@ fn hex(bytes: &[u8]) -> String {
 /// if missing, then the Whisper model if missing. Progress reports the Whisper model.
 pub async fn download(spec: &ModelSpec, on_progress: impl FnMut(u64, u64)) -> Result<(), String> {
     let dir = models_dir();
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| format!("Не вдалося створити теку моделей: {e}"))?;
+    tokio::fs::create_dir_all(&dir).await.map_err(|e| crate::i18n::tf("whisper.err_mkdir", &[("e", &e)]))?;
     if !is_present(&dir, &VAD_MODEL) {
         download_file(&dir, &VAD_MODEL, VAD_BASE_URL, |_, _| {}).await?;
     }
@@ -153,7 +153,7 @@ async fn download_file(
     let response = reqwest::get(&url)
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| format!("Не вдалося завантажити модель: {e}"))?;
+        .map_err(|e| crate::i18n::tf("whisper.err_download", &[("e", &e)]))?;
     let total = response.content_length().unwrap_or(spec.size);
     let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
@@ -161,7 +161,7 @@ async fn download_file(
     let mut stream = response.bytes_stream();
     let mut last_report = 0u64;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Обрив завантаження: {e}"))?;
+        let chunk = chunk.map_err(|e| crate::i18n::tf("whisper.err_download_cut", &[("e", &e)]))?;
         hasher.update(&chunk);
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
         received += chunk.len() as u64;
@@ -176,8 +176,9 @@ async fn download_file(
     let digest = hex(&hasher.finalize());
     if received != spec.size || digest != spec.sha256 {
         let _ = tokio::fs::remove_file(&part).await;
-        return Err(format!(
-            "Файл моделі пошкоджений (розмір {received}, SHA-256 {digest}); спробуйте ще раз"
+        return Err(crate::i18n::tf(
+            "whisper.err_corrupt",
+            &[("received", &received), ("digest", &digest)],
         ));
     }
     tokio::fs::rename(&part, dir.join(spec.file)).await.map_err(|e| e.to_string())?;
@@ -190,7 +191,7 @@ static LOADED: Mutex<Option<(String, Arc<WhisperContext>)>> = Mutex::new(None);
 
 /// Loads (or reuses) the model. Blocking: call from a blocking thread.
 pub fn load(id: &str) -> Result<Arc<WhisperContext>, String> {
-    let spec = spec(id).ok_or_else(|| format!("Невідома модель Whisper: {id}"))?;
+    let spec = spec(id).ok_or_else(|| crate::i18n::tf("whisper.err_unknown_model", &[("id", &id)]))?;
     let mut loaded = LOADED.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((loaded_id, ctx)) = loaded.as_ref()
         && loaded_id == id
@@ -199,14 +200,14 @@ pub fn load(id: &str) -> Result<Arc<WhisperContext>, String> {
     }
     let path = models_dir().join(spec.file);
     if !fs::metadata(&path).is_ok_and(|m| m.len() == spec.size) {
-        return Err("Модель Whisper не завантажена. Відкрийте ⚙ → Аудіо → «Завантажити».".into());
+        return Err(crate::i18n::t("whisper.err_not_downloaded"));
     }
     whisper_rs::install_logging_hooks();
     // Free the previous model before loading another one (VRAM).
     *loaded = None;
     let started = std::time::Instant::now();
     let ctx = WhisperContext::new_with_params(&path, WhisperContextParameters::default())
-        .map_err(|e| format!("Не вдалося завантажити модель Whisper: {e}"))?;
+        .map_err(|e| crate::i18n::tf("whisper.err_load", &[("e", &e)]))?;
     log::info!("Whisper model {id} loaded in {:?}", started.elapsed());
     warm_up(&ctx);
     let ctx = Arc::new(ctx);

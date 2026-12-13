@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte'
+  import Icon from '../Icon.svelte'
   import { untrack } from 'svelte'
   import {
     deletePreset,
@@ -61,8 +63,8 @@
     const id = await newPresetId()
     draft = {
       id,
-      name: 'Новий пресет',
-      prompt: 'Опишіть, як Claude має допомагати під час розмови.',
+      name: t('presets.new'),
+      prompt: t('presets.new_prompt'),
       model: snapshot.models[0]?.id ?? 'claude-sonnet-5-5',
       max_tokens: 1024,
       effort: 'low',
@@ -83,7 +85,7 @@
   }
 
   async function remove() {
-    if (!confirm(`Видалити пресет «${draft.name}»?`)) return
+    if (!confirm(t('presets.confirm_delete', { name: draft.name }))) return
     if (await run(() => deletePreset(selectedId))) {
       const next = snapshot.presets.find((p) => p.id !== selectedId)
       if (next) select(next.id)
@@ -91,17 +93,17 @@
   }
 
   async function reset() {
-    if (!confirm('Повернути стандартні пресети? Ваші зміни в пресетах буде втрачено.')) return
+    if (!confirm(t('presets.confirm_reset'))) return
     if (await run(resetPresets)) select(snapshot.presets[0]?.id ?? '')
   }
 
   const isSaved = $derived(snapshot.presets.some((p) => p.id === selectedId))
 </script>
 
-<div class="editor" class:page role="dialog" aria-label="Пресети">
+<div class="editor" class:page role="dialog" aria-label={t('presets.title')}>
   <div class="head">
-    <h3>Пресети</h3>
-    {#if !page}<button class="icon" title="Закрити" onclick={onClose}>✕</button>{/if}
+    <h3>{t('presets.title')}</h3>
+    {#if !page}<button class="icon" title={t('common.close')} aria-label={t('common.close')} onclick={onClose}><Icon name="close" size={14} /></button>{/if}
   </div>
 
   <div class="row">
@@ -109,30 +111,30 @@
       {#each snapshot.presets as p (p.id)}
         <option value={p.id}>{p.name}</option>
       {/each}
-      {#if !isSaved}<option value={selectedId}>{draft.name} (не збережено)</option>{/if}
+      {#if !isSaved}<option value={selectedId}>{t('presets.unsaved', { name: draft.name })}</option>{/if}
     </select>
-    <button onclick={create} title="Новий пресет">＋</button>
-    <button onclick={duplicate} disabled={!isSaved} title="Дублювати">⧉</button>
-    <button onclick={remove} disabled={!isSaved || snapshot.presets.length < 2} title="Видалити">🗑</button>
+    <button onclick={create} title={t('presets.new')} aria-label={t('presets.new')}><Icon name="plus" size={13} /></button>
+    <button onclick={duplicate} disabled={!isSaved} title={t('presets.duplicate')} aria-label={t('presets.duplicate')}><Icon name="copy" size={13} /></button>
+    <button onclick={remove} disabled={!isSaved || snapshot.presets.length < 2} title={t('common.delete')} aria-label={t('common.delete')}><Icon name="trash" size={13} /></button>
   </div>
 
   <label class="field">
-    <span>Назва</span>
+    <span>{t('presets.name')}</span>
     <input value={draft.name} oninput={(e) => edit('name', e.currentTarget.value)} />
   </label>
   <label class="field grow">
-    <span>Системний промпт</span>
+    <span>{t('presets.prompt')}</span>
     <textarea value={draft.prompt} oninput={(e) => edit('prompt', e.currentTarget.value)}></textarea>
   </label>
   <div class="grid">
     <label class="field">
-      <span>Модель</span>
+      <span>{t('presets.model')}</span>
       <select value={draft.model} onchange={(e) => edit('model', e.currentTarget.value)}>
         {#each snapshot.models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
       </select>
     </label>
     <label class="field">
-      <span>Макс. токенів</span>
+      <span>{t('presets.max_tokens')}</span>
       <input
         type="number"
         min="64"
@@ -142,35 +144,35 @@
         oninput={(e) => edit('max_tokens', Number(e.currentTarget.value))} />
     </label>
     <label class="field">
-      <span>Довжина</span>
+      <span>{t('presets.length')}</span>
       <select value={draft.length} onchange={(e) => edit('length', e.currentTarget.value as Preset['length'])}>
-        <option value="concise">Стисло</option>
-        <option value="detailed">Детально</option>
+        <option value="concise">{t('presets.length_concise')}</option>
+        <option value="detailed">{t('presets.length_detailed')}</option>
       </select>
     </label>
     <label class="field">
-      <span>Мова відповіді</span>
+      <span>{t('presets.language')}</span>
       <select value={draft.language} onchange={(e) => edit('language', e.currentTarget.value as Preset['language'])}>
-        <option value="auto">Як у питанні</option>
-        <option value="uk">Українська</option>
-        <option value="en">English</option>
+        <option value="auto">{t('presets.lang_auto')}</option>
+        <option value="uk">{t('presets.lang_uk')}</option>
+        <option value="en">{t('presets.lang_en')}</option>
       </select>
     </label>
-    <label class="field" title="Більша глибина — точніше, але повільніший початок відповіді">
-      <span>Глибина</span>
+    <label class="field" title={t('presets.effort_tip')}>
+      <span>{t('presets.effort')}</span>
       <select value={draft.effort} onchange={(e) => edit('effort', e.currentTarget.value as Preset['effort'])}>
-        <option value="low">Швидко</option>
-        <option value="medium">Середньо</option>
-        <option value="high">Ретельно</option>
+        <option value="low">{t('presets.effort_low')}</option>
+        <option value="medium">{t('presets.effort_medium')}</option>
+        <option value="high">{t('presets.effort_high')}</option>
       </select>
     </label>
   </div>
 
   <div class="foot">
-    <button class="link" onclick={reset}>Стандартні пресети</button>
+    <button class="link" onclick={reset}>{t('presets.reset')}</button>
     <span class="spacer"></span>
-    {#if saved && !dirty}<span class="ok">збережено ✓</span>{/if}
-    <button class="primary" onclick={save} disabled={!dirty}>Зберегти</button>
+    {#if saved && !dirty}<span class="ok">{t('common.saved')}</span>{/if}
+    <button class="primary" onclick={save} disabled={!dirty}>{t('common.save')}</button>
   </div>
 </div>
 
@@ -183,7 +185,7 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    background: var(--panel-solid);
+    background: var(--raised);
     font-size: 12px;
     overflow-y: auto;
   }
@@ -239,7 +241,7 @@
     min-width: 0;
     padding: 4px 6px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -252,7 +254,7 @@
   button {
     padding: 4px 8px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -268,7 +270,7 @@
     color: var(--muted);
   }
   .primary {
-    border-color: rgba(110, 168, 254, 0.5);
+    border-color: var(--accent);
   }
   .link {
     border: none;

@@ -31,15 +31,26 @@ pub struct AudioDevices {
     pub outputs: Vec<AudioDeviceInfo>,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum AudioError {
-    #[error("аудіопристрій не знайдено: {0}")]
     NoDevice(String),
-    #[error("помилка аудіо: {0}")]
     Backend(String),
-    #[error("непідтримуваний формат семплів: {0:?}")]
     UnsupportedFormat(SampleFormat),
 }
+
+impl std::fmt::Display for AudioError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::i18n::tf;
+        let text = match self {
+            Self::NoDevice(d) => tf("audio.err_device_not_found", &[("device", d)]),
+            Self::Backend(e) => tf("audio.err_audio", &[("e", e)]),
+            Self::UnsupportedFormat(fmt) => tf("audio.err_format", &[("format", &format!("{fmt:?}"))]),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for AudioError {}
 
 impl From<cpal::Error> for AudioError {
     fn from(e: cpal::Error) -> Self {
@@ -78,7 +89,7 @@ fn find_device(host: &cpal::Host, source: &Source) -> Result<cpal::Device, Audio
     let fallback = || {
         if is_input { host.default_input_device() } else { host.default_output_device() }
             .ok_or_else(|| {
-                AudioError::NoDevice(if is_input { "мікрофон" } else { "пристрій виводу" }.into())
+                AudioError::NoDevice(crate::i18n::t(if is_input { "audio.kind_mic" } else { "audio.kind_output" }))
             })
     };
     let Some(wanted) = wanted else { return fallback() };

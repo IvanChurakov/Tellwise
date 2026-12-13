@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte'
+  import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
   import {
     discardScreenshot,
@@ -46,19 +48,19 @@
 
 {#if shot}
   <div class="shot">
-    <img src={shot.thumbnail} alt="Скріншот {shot.width}×{shot.height}" title="{shot.width}×{shot.height}" />
+    <img src={shot.thumbnail} alt={t('shot.alt', { w: shot.width, h: shot.height })} title="{shot.width}×{shot.height}" />
     <div class="side">
       <input
         type="text"
-        placeholder="Уточнення (необов'язково)"
+        placeholder={t('shot.note_placeholder')}
         bind:value={note}
         onkeydown={(e) => e.key === 'Enter' && send()} />
       <div class="actions">
         <span class="size">{shot.width}×{shot.height}</span>
         <span class="spacer"></span>
-        <button title="Видалити скріншот" onclick={() => run(discardScreenshot)}>✕</button>
-        <button class="primary" title="Надіслати Claude (Enter, Ctrl+Alt+Enter)" onclick={send} disabled={sending}>
-          Надіслати
+        <button class="icon" title={t('shot.discard')} aria-label={t('shot.discard')} onclick={() => run(discardScreenshot)}><Icon name="close" size={13} /></button>
+        <button class="primary" title={t('shot.send_tip')} onclick={send} disabled={sending}>
+          <Icon name="send" size={13} />{t('shot.send')}
         </button>
       </div>
     </div>
@@ -72,15 +74,15 @@
     margin: 0 8px 6px;
     padding: 6px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.03);
+    border-radius: var(--radius);
+    background: var(--field);
   }
   img {
     width: 96px;
     max-height: 72px;
     object-fit: contain;
     border-radius: 4px;
-    background: #000;
+    background: var(--code-bg);
   }
   .side {
     display: flex;
@@ -94,7 +96,7 @@
     width: 100%;
     padding: 4px 6px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -115,14 +117,29 @@
   button {
     padding: 3px 8px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
     cursor: pointer;
   }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button.icon {
+    padding: 4px;
+  }
   button.primary {
-    border-color: rgba(110, 168, 254, 0.5);
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  button.primary:hover {
+    background: var(--accent);
+    color: var(--on-accent);
   }
   button:disabled {
     opacity: 0.5;

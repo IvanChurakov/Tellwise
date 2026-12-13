@@ -1,0 +1,97 @@
+// Dev-only: lets the UI run in a plain browser (http://localhost:1420/?mock&theme=light) with
+// sample data, for design work without the native app. Never bundled into release builds:
+// main.ts imports it only under import.meta.env.DEV and when Tauri is absent.
+
+type Handler = (msg: { event: string; id: number; payload: unknown }) => void
+
+const params = new URLSearchParams(window.location.search)
+const now = Date.now()
+const callbacks = new Map<number, Handler>()
+const listeners = new Map<string, number[]>()
+let nextId = 1
+
+function emit(event: string, payload: unknown) {
+  for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, id, payload })
+}
+
+const presets = {
+  active_id: 'tech',
+  presets: [
+    { id: 'tech', name: 'Технічна співбесіда', model: 'claude-sonnet-5-5' },
+    { id: 'star', name: 'Behavioral (STAR)', model: 'claude-sonnet-5-5' },
+  ],
+  models: [{ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }],
+}
+
+const responses: Record<string, unknown> = {
+  get_overlay_state: { opacity: 1, click_through: false, capture_protection: true },
+  get_session_state: { listening: true, me: 'live', them: 'live' },
+  get_transcript: [
+    { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
+    { id: 2, speaker: 'me', final_text: 'Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', interim_text: '', closed: true, at_ms: now - 9000 },
+    { id: 3, speaker: 'them', final_text: '', interim_text: 'А якщо інстансів сервісу кілька…', closed: false, at_ms: now },
+  ],
+  get_presets: presets,
+  take_pending_warnings: [],
+  get_pending_screenshot: null,
+  get_theme: params.get('theme') ?? 'system',
+  get_language: {
+    choice: params.get('lang') ?? 'system',
+    resolved: params.get('lang') ?? 'uk',
+    available: [
+      { code: 'uk', name: 'Українська' },
+      { code: 'en', name: 'English' },
+    ],
+  },
+  api_key_status: { deepgram: true, anthropic: false },
+  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions' },
+}
+
+const answer =
+  '**Token bucket у Redis**, ключ — ID клієнта. Так ліміт спільний для всіх інстансів.\n\n' +
+  '- Лічильник і час оновлення в одному ключі; списання атомарне через `Lua`.\n' +
+  '- TTL прибирає неактивних клієнтів.\n\n' +
+  "```lua\nlocal t = tonumber(redis.call('HGET', KEYS[1], 't'))\nif t < 1 then return 0 end\n" +
+  "redis.call('HINCRBYFLOAT', KEYS[1], 't', -1)\n```\n\n" +
+  'Для сплесків задайте ємність bucket більшою за швидкість поповнення'
+
+;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+  metadata: { currentWindow: { label: 'overlay' }, currentWebview: { windowLabel: 'overlay', label: 'overlay' } },
+  transformCallback(cb: Handler) {
+    const id = nextId++
+    callbacks.set(id, cb)
+    return id
+  },
+  unregisterCallback(id: number) {
+    callbacks.delete(id)
+  },
+  async invoke(cmd: string, args: Record<string, unknown> = {}) {
+    if (cmd === 'plugin:event|listen') {
+      const event = args.event as string
+      listeners.set(event, [...(listeners.get(event) ?? []), args.handler as number])
+      return args.handler
+    }
+    if (cmd === 'plugin:event|unlisten') return null
+    if (cmd === 'set_language') {
+      const choice = args.choice as string
+      const resolved = choice === 'system' ? 'uk' : choice
+      emit('language://changed', resolved)
+      return { ...(responses.get_language as object), choice, resolved }
+    }
+    if (cmd === 'set_theme') {
+      emit('theme://changed', args.mode)
+      return null
+    }
+    return cmd in responses ? responses[cmd] : null
+  },
+}
+
+// Stream a sample answer once the UI has subscribed.
+setTimeout(() => {
+  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
+  emit('answer://delta', { id: 1, text: answer })
+  setInterval(() => {
+    emit('audio://level', { speaker: 'me', level: 0.2 + Math.random() * 0.2 })
+    emit('audio://level', { speaker: 'them', level: 0.5 + Math.random() * 0.3 })
+  }, 300)
+}, 400)

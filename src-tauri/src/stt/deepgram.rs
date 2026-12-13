@@ -257,9 +257,9 @@ impl Session {
             .url
             .as_str()
             .into_client_request()
-            .map_err(|e| ConnectError::Fatal(format!("Некоректна адреса Deepgram: {e}")))?;
+            .map_err(|e| ConnectError::Fatal(crate::i18n::tf("deepgram.err_url", &[("e", &e)])))?;
         let auth = HeaderValue::from_str(&format!("Token {}", self.api_key))
-            .map_err(|_| ConnectError::Fatal("Ключ Deepgram містить недопустимі символи".into()))?;
+            .map_err(|_| ConnectError::Fatal(crate::i18n::t("deepgram.err_key_chars")))?;
         request.headers_mut().insert(AUTHORIZATION, auth);
         match connect_async(request).await {
             Ok((ws, _)) => Ok(ws),
@@ -271,13 +271,9 @@ impl Session {
                     .map(|b| String::from_utf8_lossy(b).chars().take(300).collect::<String>())
                     .unwrap_or_default();
                 Err(match status.as_u16() {
-                    401 | 403 => ConnectError::Fatal(
-                        "Deepgram відхилив ключ (невірний або неактивний ключ API)".into(),
-                    ),
-                    400 => ConnectError::Fatal(format!(
-                        "Deepgram відхилив параметри запиту (мова/модель): {body}"
-                    )),
-                    402 => ConnectError::Fatal("Deepgram: недостатньо коштів на рахунку".into()),
+                    401 | 403 => ConnectError::Fatal(crate::i18n::t("deepgram.err_unauthorized")),
+                    400 => ConnectError::Fatal(crate::i18n::tf("deepgram.err_bad_request", &[("body", &body)])),
+                    402 => ConnectError::Fatal(crate::i18n::t("deepgram.err_payment")),
                     _ => ConnectError::Retry(format!("HTTP {status}: {body}")),
                 })
             }
@@ -315,11 +311,11 @@ impl Session {
                 msg = stream.next() => match msg {
                     Some(Ok(Message::Text(text))) => self.handle_text(&text),
                     Some(Ok(Message::Close(frame))) => {
-                        return PumpEnd::Disconnected(format!("сервер закрив з'єднання: {frame:?}"));
+                        return PumpEnd::Disconnected(crate::i18n::tf("deepgram.err_closed_by_server", &[("frame", &format!("{frame:?}"))]));
                     }
                     Some(Ok(_)) => {} // Ping/Pong/Binary: tungstenite answers pings itself.
                     Some(Err(e)) => return PumpEnd::Disconnected(e.to_string()),
-                    None => return PumpEnd::Disconnected("з'єднання закрито".into()),
+                    None => return PumpEnd::Disconnected(crate::i18n::t("deepgram.err_closed")),
                 },
                 () = sleep_until(keepalive_at) => {
                     if let Err(e) = sink.send(Message::text(KEEPALIVE)).await {

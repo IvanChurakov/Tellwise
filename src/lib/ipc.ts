@@ -69,6 +69,8 @@ export interface Segment {
   final_text: string
   interim_text: string
   closed: boolean
+  /** Unix ms of the last change. */
+  at_ms: number
 }
 
 export interface AudioDeviceInfo {
@@ -266,3 +268,23 @@ export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
 export const defaultHotkeys = () => invoke<HotkeyMap>('default_hotkeys')
 export const setHotkeys = (hotkeys: HotkeyMap) => invoke<string[]>('set_hotkeys', { hotkeys })
 export const suspendHotkeys = (suspended: boolean) => invoke<string[]>('suspend_hotkeys', { suspended })
+
+// ---- theme ---------------------------------------------------------------------------------
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+export const getTheme = () => invoke<ThemeMode>('get_theme')
+export const setTheme = (mode: ThemeMode) => invoke<void>('set_theme', { mode })
+export const onTheme = (cb: (mode: ThemeMode) => void) => listen<ThemeMode>('theme://changed', (e) => cb(e.payload))
+
+// ---- interface language ----------------------------------------------------------------------
+
+export interface LanguageInfo {
+  /** "system" or a language code. */
+  choice: string
+  /** The language in effect. */
+  resolved: string
+  available: { code: string; name: string }[]
+}
+export const getLanguage = () => invoke<LanguageInfo>('get_language')
+export const setLanguage = (choice: string) => invoke<LanguageInfo>('set_language', { choice })
+export const onLanguage = (cb: (code: string) => void) => listen<string>('language://changed', (e) => cb(e.payload))

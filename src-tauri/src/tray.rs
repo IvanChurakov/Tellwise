@@ -17,11 +17,11 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
-    let toggle = MenuItem::with_id(app, "toggle", "Показати / сховати оверлей", true, None::<&str>)
+    let toggle = MenuItem::with_id(app, "toggle", crate::i18n::t("tray.toggle"), true, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let settings = MenuItem::with_id(app, "settings", "Налаштування…", true, None::<&str>)
+    let settings = MenuItem::with_id(app, "settings", crate::i18n::t("tray.settings"), true, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let quit = MenuItem::with_id(app, "quit", "Вийти", true, None::<&str>).map_err(|e| e.to_string())?;
+    let quit = MenuItem::with_id(app, "quit", crate::i18n::t("tray.quit"), true, None::<&str>).map_err(|e| e.to_string())?;
     let menu = Menu::with_items(app, &[&toggle, &settings, &quit]).map_err(|e| e.to_string())?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Interview Helper")
@@ -30,7 +30,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "toggle" => crate::overlay::toggle_visibility(app),
             "settings" => crate::overlay::open_settings_window(app),
-            "quit" => app.exit(0),
+            "quit" => crate::overlay::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -45,4 +45,12 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
     }
     builder.build(app).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Recreates the icon so its menu uses the current language.
+pub fn rebuild(app: &AppHandle) {
+    app.remove_tray_by_id(TRAY_ID);
+    if let Err(e) = apply(app, true) {
+        log::warn!("tray icon: {e}");
+    }
 }

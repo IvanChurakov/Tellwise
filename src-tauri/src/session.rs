@@ -130,11 +130,11 @@ fn set_status(app: &AppHandle, speaker: Speaker, status: ChannelStatus) {
     emit_state(app);
 }
 
-fn speaker_label(speaker: Speaker) -> &'static str {
-    match speaker {
-        Speaker::Me => "Я",
-        Speaker::Them => "Співрозмовник",
-    }
+fn speaker_label(speaker: Speaker) -> String {
+    crate::i18n::t(match speaker {
+        Speaker::Me => "speaker.me",
+        Speaker::Them => "speaker.them",
+    })
 }
 
 /// Which recogniser the channels of one listening run use.
@@ -164,8 +164,8 @@ async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
     match stt.provider {
         SttProviderKind::Deepgram => {
             let api_key = secrets::get(SecretName::Deepgram)
-                .map_err(|e| format!("Не вдалося прочитати ключ Deepgram: {e}"))?
-                .ok_or("Немає ключа Deepgram. Додайте його в меню ⚙ → Ключі API або оберіть Whisper.")?;
+                .map_err(|e| crate::i18n::tf("session.err_read_deepgram", &[("e", &e)]))?
+                .ok_or_else(|| crate::i18n::t("session.err_no_deepgram"))?;
             Ok(Engine::Deepgram { api_key })
         }
         SttProviderKind::Whisper => {
@@ -228,14 +228,14 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
                 started += 1;
             }
             Err(e) => {
-                warn(app, format!("Канал «{}» не запущено: {e}", speaker_label(speaker)));
+                warn(app, crate::i18n::tf("session.err_channel", &[("channel", &speaker_label(speaker)), ("e", &e)]));
                 set_status(app, speaker, ChannelStatus::Error);
             }
         }
     }
     if started == 0 {
         stop(app);
-        return Err("Жоден аудіоканал не запустився".into());
+        return Err(crate::i18n::t("session.err_no_channels"));
     }
     emit_state(app);
     Ok(())
@@ -251,7 +251,7 @@ fn start_channel(
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<AudioChunk>(CHANNEL_CAPACITY);
     let error_app = app.clone();
     let capture = capture::start(source, chunk_tx, move |e| {
-        warn(&error_app, format!("Аудіо «{}»: {e}", speaker_label(speaker)));
+        warn(&error_app, crate::i18n::tf("session.err_audio", &[("channel", &speaker_label(speaker)), ("e", &e)]));
         set_status(&error_app, speaker, ChannelStatus::Error);
     })
     .map_err(|e| e.to_string())?;
@@ -298,7 +298,7 @@ fn handle_stt_event(
         SttEvent::Reconnecting { attempt, reason } => {
             set_status(app, speaker, ChannelStatus::Reconnecting);
             if *attempt == 1 {
-                warn(app, format!("STT «{}»: зв'язок втрачено, перепідключаюся…", speaker_label(speaker)));
+                warn(app, crate::i18n::tf("session.reconnecting", &[("channel", &speaker_label(speaker))]));
             }
             log::warn!("STT {speaker:?} reconnecting ({attempt}): {reason}");
         }
@@ -462,7 +462,7 @@ pub fn get_audio_config(state: tauri::State<'_, AppState>) -> AudioConfig {
 #[tauri::command]
 pub fn set_audio_config(app: AppHandle, config: AudioConfig) -> Result<(), String> {
     if whisper_model::spec(&config.whisper_model).is_none() {
-        return Err(format!("Невідома модель Whisper: {}", config.whisper_model));
+        return Err(crate::i18n::tf("whisper.err_unknown_model", &[("id", &config.whisper_model)]));
     }
     {
         let state = app.state::<AppState>();
@@ -502,9 +502,9 @@ pub fn list_whisper_models() -> Vec<whisper_model::ModelInfo> {
 #[tauri::command]
 pub async fn download_whisper_model(app: AppHandle, id: String) -> Result<(), String> {
     use std::sync::atomic::Ordering;
-    let spec = whisper_model::spec(&id).ok_or_else(|| format!("Невідома модель Whisper: {id}"))?;
+    let spec = whisper_model::spec(&id).ok_or_else(|| crate::i18n::tf("whisper.err_unknown_model", &[("id", &id)]))?;
     if DOWNLOADING.swap(true, Ordering::SeqCst) {
-        return Err("Інша модель уже завантажується".into());
+        return Err(crate::i18n::t("session.err_download_busy"));
     }
     let result = whisper_model::download(spec, |received, total| {
         let _ = app.emit(EVT_MODEL_DOWNLOAD, DownloadProgress { id: id.clone(), received, total });

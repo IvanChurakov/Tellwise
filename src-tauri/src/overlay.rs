@@ -102,7 +102,7 @@ pub(crate) fn persist(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = lock(&state.settings).clone();
     if let Err(e) = settings::save(&state.settings_path, &settings) {
-        warn(app, format!("Не вдалося зберегти налаштування: {e}"));
+        warn(app, crate::i18n::tf("settings.err_save", &[("e", &e)]));
     }
 }
 
@@ -133,6 +133,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             })?;
     }
 
+    apply_theme(app, loaded.theme);
     if loaded.show_tray
         && let Err(e) = crate::tray::apply(app, true)
     {
@@ -228,7 +229,7 @@ pub fn toggle_visibility(app: &AppHandle) {
         Err(e) => Err(e),
     };
     if let Err(e) = result {
-        warn(app, format!("Не вдалося показати/сховати оверлей: {e}"));
+        warn(app, crate::i18n::tf("overlay.err_toggle", &[("e", &e)]));
     }
 }
 
@@ -269,7 +270,10 @@ pub fn open_settings_window(app: &AppHandle) {
             SETTINGS_LABEL,
             tauri::WebviewUrl::App("index.html?view=settings".into()),
         )
-        .title("Interview Helper — налаштування")
+        .title(crate::i18n::t("window.settings_title"))
+        // Never native chrome: the page draws its own title bar (WindowTitleBar.svelte).
+        .decorations(false)
+        .shadow(true)
         .inner_size(760.0, 820.0)
         .min_inner_size(560.0, 480.0)
         .center()
@@ -277,6 +281,7 @@ pub fn open_settings_window(app: &AppHandle) {
         .build();
         match built {
             Ok(window) => {
+                let _ = window.set_theme(native_theme(lock(&app.state::<AppState>().settings).theme));
                 // Recording may have suspended the hotkeys; never leave them off.
                 let handle = app.clone();
                 window.on_window_event(move |event| {
@@ -288,7 +293,7 @@ pub fn open_settings_window(app: &AppHandle) {
                     }
                 });
             }
-            Err(e) => warn(&app, format!("Не вдалося відкрити налаштування: {e}")),
+            Err(e) => warn(&app, crate::i18n::tf("overlay.err_open_settings", &[("e", &e)])),
         }
     });
 }
@@ -297,7 +302,7 @@ pub fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String>
     let window = overlay_window(app).ok_or("overlay window missing")?;
     window
         .set_ignore_cursor_events(enabled)
-        .map_err(|e| format!("Не вдалося змінити click-through: {e}"))?;
+        .map_err(|e| crate::i18n::tf("overlay.err_click_through", &[("e", &e)]))?;
     *lock(&app.state::<AppState>().click_through) = enabled;
     emit_state(app);
     Ok(())
@@ -313,7 +318,7 @@ pub fn apply_capture_protection(app: &AppHandle, enabled: bool) -> Result<(), St
     let window = overlay_window(app).ok_or("overlay window missing")?;
     window
         .set_content_protected(enabled)
-        .map_err(|e| format!("Не вдалося змінити захист від захоплення: {e}"))?;
+        .map_err(|e| crate::i18n::tf("overlay.err_capture_protection", &[("e", &e)]))?;
     if let Some(settings) = app.get_webview_window(SETTINGS_LABEL) {
         let _ = settings.set_content_protected(enabled);
     }
@@ -482,6 +487,13 @@ pub fn open_settings(app: AppHandle) {
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
+    quit(&app);
+}
+
+/// Exits the whole process (not hide/minimise): stops listening and the current answer first.
+pub fn quit(app: &AppHandle) {
+    crate::session::stop(app);
+    crate::answer::stop(app);
     app.exit(0);
 }
 
@@ -511,10 +523,97 @@ pub fn suspend_hotkeys(app: AppHandle, suspended: bool) -> Vec<String> {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     if suspended {
         if let Err(e) = app.global_shortcut().unregister_all() {
-            return vec![format!("Не вдалося тимчасово зняти гарячі клавіші: {e}")];
+            return vec![crate::i18n::tf("hotkeys.err_suspend", &[("e", &e)])];
         }
         return Vec::new();
     }
     let map = lock(&app.state::<AppState>().settings).hotkeys.clone();
     hotkeys::register_all(&app, &map)
+}
+
+pub const EVT_THEME: &str = "theme://changed";
+
+fn native_theme(mode: crate::settings::ThemeMode) -> Option<tauri::Theme> {
+    match mode {
+        crate::settings::ThemeMode::System => None,
+        crate::settings::ThemeMode::Light => Some(tauri::Theme::Light),
+        crate::settings::ThemeMode::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+/// Applies the theme to native window chrome (settings title bar, WebView colour scheme).
+pub fn apply_theme(app: &AppHandle, mode: crate::settings::ThemeMode) {
+    for (_, w) in app.webview_windows() {
+        let _ = w.set_theme(native_theme(mode));
+    }
+}
+
+#[tauri::command]
+pub fn get_theme(state: State<'_, AppState>) -> crate::settings::ThemeMode {
+    lock(&state.settings).theme
+}
+
+#[tauri::command]
+pub fn set_theme(app: AppHandle, mode: crate::settings::ThemeMode) {
+    lock(&app.state::<AppState>().settings).theme = mode;
+    persist(&app);
+    apply_theme(&app, mode);
+    let _ = app.emit(EVT_THEME, mode);
+}
+
+pub const EVT_LANGUAGE: &str = "language://changed";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LanguageOption {
+    pub code: &'static str,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LanguageInfo {
+    /// "system" or a language code.
+    pub choice: String,
+    /// The language in effect.
+    pub resolved: &'static str,
+    pub available: Vec<LanguageOption>,
+}
+
+fn language_info(choice: Option<&str>) -> LanguageInfo {
+    LanguageInfo {
+        choice: choice.unwrap_or("system").to_string(),
+        resolved: crate::i18n::current(),
+        available: crate::i18n::languages()
+            .into_iter()
+            .map(|(code, name)| LanguageOption { code, name })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub fn get_language(state: State<'_, AppState>) -> LanguageInfo {
+    language_info(lock(&state.settings).language.as_deref())
+}
+
+/// `choice`: "system" or a bundled language code. Applies to every window, the tray and new text.
+#[tauri::command]
+pub fn set_language(app: AppHandle, choice: String) -> LanguageInfo {
+    let saved = (choice != "system").then(|| choice.clone());
+    let resolved = crate::i18n::resolve(saved.as_deref(), &crate::i18n::system_locale());
+    crate::i18n::set_current(resolved);
+    let show_tray = {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        s.language = saved.clone();
+        s.show_tray
+    };
+    persist(&app);
+    if show_tray {
+        crate::tray::rebuild(&app);
+    }
+    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = w.set_title(&crate::i18n::t("window.settings_title"));
+    }
+    crate::answer::relocalize_presets(&app);
+    let _ = app.emit(EVT_LANGUAGE, resolved);
+    language_info(saved.as_deref())
 }

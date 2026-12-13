@@ -34,17 +34,32 @@ impl SecretName {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum SecretError {
-    #[error("ключ порожній")]
     Empty,
-    #[error("ключ задовгий")]
     TooLong,
-    #[error("Credential Manager: {0}")]
-    Os(#[from] windows::core::Error),
-    #[error("збережений ключ пошкоджений (не UTF-8)")]
+    Os(windows::core::Error),
     NotUtf8,
 }
+
+impl From<windows::core::Error> for SecretError {
+    fn from(e: windows::core::Error) -> Self {
+        Self::Os(e)
+    }
+}
+
+impl std::fmt::Display for SecretError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str(&crate::i18n::t("secrets.err_empty")),
+            Self::TooLong => f.write_str(&crate::i18n::t("secrets.err_too_long")),
+            Self::Os(e) => write!(f, "Credential Manager: {e}"),
+            Self::NotUtf8 => f.write_str(&crate::i18n::t("secrets.err_corrupt")),
+        }
+    }
+}
+
+impl std::error::Error for SecretError {}
 
 pub fn get(name: SecretName) -> Result<Option<String>, SecretError> {
     get_raw(&name.target())

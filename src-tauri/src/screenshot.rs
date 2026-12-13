@@ -49,7 +49,7 @@ fn encode_jpeg(image: &DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality)
         .encode_image(&image.to_rgb8())
-        .map_err(|e| format!("Не вдалося стиснути скріншот: {e}"))?;
+        .map_err(|e| crate::i18n::tf("shot.err_compress", &[("e", &e)]))?;
     Ok(buf)
 }
 
@@ -233,11 +233,11 @@ fn monitor_under_cursor() -> Result<xcap::Monitor, String> {
                 all.into_iter().nth(primary).ok_or(xcap::XCapError::new("no monitors"))
             })
         })
-        .map_err(|e| format!("Не вдалося знайти монітор: {e}"))
+        .map_err(|e| crate::i18n::tf("shot.err_monitor", &[("e", &e)]))
 }
 
 fn capture_monitor() -> Result<RgbaImage, String> {
-    monitor_under_cursor()?.capture_image().map_err(|e| format!("Не вдалося зробити знімок екрана: {e}"))
+    monitor_under_cursor()?.capture_image().map_err(|e| crate::i18n::tf("shot.err_capture", &[("e", &e)]))
 }
 
 /// The foreground window, unless it is ours; then the monitor under the cursor.
@@ -251,7 +251,7 @@ fn capture_active_window() -> Result<RgbaImage, String> {
         })
     });
     match focused {
-        Some(w) => w.capture_image().map_err(|e| format!("Не вдалося зняти вікно: {e}")),
+        Some(w) => w.capture_image().map_err(|e| crate::i18n::tf("shot.err_window", &[("e", &e)])),
         None => capture_monitor(),
     }
 }
@@ -291,7 +291,7 @@ fn start_region(app: &AppHandle) -> Result<(), String> {
     }
     let monitor = monitor_under_cursor()?;
     let frozen = without_overlay(app, || monitor.capture_image())
-        .map_err(|e| format!("Не вдалося зробити знімок екрана: {e}"))?;
+        .map_err(|e| crate::i18n::tf("shot.err_capture", &[("e", &e)]))?;
     let scale = f64::from(monitor.scale_factor().unwrap_or(1.0));
     let (x, y) = (monitor.x().unwrap_or(0), monitor.y().unwrap_or(0));
     let (w, h) = (monitor.width().unwrap_or(frozen.width()), monitor.height().unwrap_or(frozen.height()));
@@ -299,7 +299,7 @@ fn start_region(app: &AppHandle) -> Result<(), String> {
 
     let protected = lock(&app.state::<AppState>().settings).capture_protection;
     let built = WebviewWindowBuilder::new(app, REGION_LABEL, WebviewUrl::App("index.html?view=region".into()))
-        .title("Interview Helper — область")
+        .title(crate::i18n::t("window.region_title"))
         .position(f64::from(x) / scale, f64::from(y) / scale)
         .inner_size(f64::from(w) / scale, f64::from(h) / scale)
         .decorations(false)
@@ -315,7 +315,7 @@ fn start_region(app: &AppHandle) -> Result<(), String> {
         Ok(w) => w,
         Err(e) => {
             *lock(&manager(app).region) = None;
-            return Err(format!("Не вдалося відкрити вибір області: {e}"));
+            return Err(crate::i18n::tf("shot.err_region_open", &[("e", &e)]));
         }
     };
     // Keep the transient selection window out of Alt+Tab, like the overlay. Window
@@ -370,7 +370,7 @@ pub fn take_screenshot(app: AppHandle, mode: Option<CaptureMode>) {
 #[tauri::command]
 pub fn region_background(state: tauri::State<'_, ScreenshotManager>) -> Result<String, String> {
     let region = lock(&state.region);
-    let frozen = &region.as_ref().ok_or("Немає активного вибору області")?.frozen;
+    let frozen = &region.as_ref().ok_or_else(|| crate::i18n::t("shot.err_no_region"))?.frozen;
     let mut buf = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 90)
         .encode_image(&DynamicImage::ImageRgba8(frozen.clone()).to_rgb8())

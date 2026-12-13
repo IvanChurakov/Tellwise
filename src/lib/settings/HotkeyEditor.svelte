@@ -1,23 +1,25 @@
 <script lang="ts">
+  import { t, type MsgKey } from '../i18n/index.svelte'
+  import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
   import { comboFromEvent, formatCombo } from '../hotkeys'
   import { defaultHotkeys, getHotkeys, setHotkeys, suspendHotkeys, type HotkeyMap } from '../ipc'
 
   let { onError }: { onError: (msg: string) => void } = $props()
 
-  const actions: { key: keyof HotkeyMap; label: string }[] = [
-    { key: 'toggle_visibility', label: 'Показати / сховати оверлей' },
-    { key: 'answer_now', label: 'Відповісти зараз' },
-    { key: 'stop_generation', label: 'Зупинити відповідь' },
-    { key: 'screenshot', label: 'Скріншот (режим за замовчуванням)' },
-    { key: 'screenshot_region', label: 'Скріншот області' },
-    { key: 'toggle_pause', label: 'Слухати / пауза' },
-    { key: 'clear_session', label: 'Очистити сесію' },
-    { key: 'toggle_click_through', label: 'Click-through' },
-    { key: 'opacity_up', label: 'Прозорість +' },
-    { key: 'opacity_down', label: 'Прозорість −' },
-    { key: 'next_preset', label: 'Наступний пресет' },
-    { key: 'prev_preset', label: 'Попередній пресет' },
+  const actions: (keyof HotkeyMap)[] = [
+    'toggle_visibility',
+    'answer_now',
+    'stop_generation',
+    'screenshot',
+    'screenshot_region',
+    'toggle_pause',
+    'clear_session',
+    'toggle_click_through',
+    'opacity_up',
+    'opacity_down',
+    'next_preset',
+    'prev_preset',
   ]
 
   let map = $state<HotkeyMap | null>(null)
@@ -81,26 +83,26 @@
 
 <section>
   <div class="head">
-    <h3>Гарячі клавіші</h3>
+    <h3>{t('hotkeys.title')}</h3>
     <span class="spacer"></span>
-    {#if saved}<span class="ok">збережено ✓</span>{/if}
-    <button class="link" onclick={() => run(defaultHotkeys).then((d) => d && apply(d))}>Стандартні</button>
+    {#if saved}<span class="ok">{t('common.saved')}</span>{/if}
+    <button class="link" onclick={() => run(defaultHotkeys).then((d) => d && apply(d))}>{t('common.defaults')}</button>
   </div>
   {#if map}
     <div class="list">
-      {#each actions as a (a.key)}
-        <span class="label">{a.label}</span>
-        <button class="combo" class:recording={recording === a.key} onclick={() => startRecording(a.key)}>
-          {recording === a.key ? 'Натисніть комбінацію… (Esc — скасувати)' : formatCombo(map[a.key])}
+      {#each actions as a (a)}
+        <span class="label">{t(`action.${a}` as MsgKey)}</span>
+        <button class="combo" class:recording={recording === a} onclick={() => startRecording(a)}>
+          {recording === a ? t('hotkeys.recording') : formatCombo(map[a])}
         </button>
         <button
           class="clear"
-          title="Вимкнути"
-          disabled={!map[a.key]}
-          onclick={() => map && apply({ ...map, [a.key]: '' })}>✕</button>
+          title={t('hotkeys.disable')}
+          disabled={!map[a]}
+          onclick={() => map && apply({ ...map, [a]: '' })}><Icon name="close" size={13} /></button>
       {/each}
     </div>
-    <p class="hint">Комбінація має містити Ctrl, Alt або Win. Клавіші діють у всіх програмах.</p>
+    <p class="hint">{t('hotkeys.hint')}</p>
     {#each warnings as w (w)}<p class="warn">{w}</p>{/each}
   {/if}
 </section>
@@ -140,7 +142,7 @@
   button {
     padding: 4px 8px;
     border: 1px solid var(--border);
-    border-radius: 5px;
+    border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
     font: inherit;
@@ -148,7 +150,7 @@
   }
   .combo {
     text-align: left;
-    font-family: 'Cascadia Code', Consolas, monospace;
+    font-family: var(--font-mono);
   }
   .combo.recording {
     border-color: var(--accent);
