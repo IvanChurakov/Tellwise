@@ -1,10 +1,19 @@
 <script lang="ts">
-  import { setCaptureProtection, setOpacity, hideOverlay, type OverlayState } from '../ipc'
+  import {
+    clearTranscript,
+    hideOverlay,
+    startListening,
+    stopListening,
+    type OverlayState,
+  } from '../ipc'
+  import QuickMenu from './QuickMenu.svelte'
 
-  let { overlay, onError }: { overlay: OverlayState; onError: (msg: string) => void } = $props()
+  let {
+    overlay,
+    listening,
+    onError,
+  }: { overlay: OverlayState; listening: boolean; onError: (msg: string) => void } = $props()
   let menuOpen = $state(false)
-
-  const percent = $derived(Math.round(overlay.opacity * 100))
 
   async function run(action: () => Promise<void>) {
     try {
@@ -20,33 +29,23 @@
   <div class="actions">
     <button
       class="icon"
-      title="Прозорість і захист"
+      class:active={listening}
+      title={listening ? 'Пауза (Ctrl+Alt+P)' : 'Слухати (Ctrl+Alt+P)'}
+      onclick={() => run(listening ? stopListening : startListening)}>
+      {listening ? '⏸' : '▶'}
+    </button>
+    <button class="icon" title="Очистити сесію (Ctrl+Alt+K)" onclick={() => run(clearTranscript)}
+      >⌫</button>
+    <button
+      class="icon"
+      title="Налаштування"
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = !menuOpen)}>⚙</button>
     <button class="icon" title="Сховати (Ctrl+Alt+H)" onclick={() => run(hideOverlay)}>—</button>
   </div>
 
   {#if menuOpen}
-    <div class="menu" role="dialog" aria-label="Швидкі налаштування">
-      <label class="row">
-        <span>Прозорість</span>
-        <input
-          type="range"
-          min="10"
-          max="100"
-          step="1"
-          value={percent}
-          oninput={(e) => run(() => setOpacity(Number(e.currentTarget.value) / 100))} />
-        <span class="value">{percent}%</span>
-      </label>
-      <label class="row">
-        <input
-          type="checkbox"
-          checked={overlay.capture_protection}
-          onchange={(e) => run(() => setCaptureProtection(e.currentTarget.checked))} />
-        <span>Приховати від захоплення екрана</span>
-      </label>
-    </div>
+    <QuickMenu {overlay} {onError} />
   {/if}
 </header>
 
@@ -85,34 +84,7 @@
     background: var(--hover);
     color: var(--text);
   }
-  .menu {
-    position: absolute;
-    top: 34px;
-    right: 6px;
-    z-index: 10;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: 260px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--panel-solid);
-    cursor: default;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-  }
-  .row input[type='range'] {
-    flex: 1;
-  }
-  .value {
-    width: 36px;
-    text-align: right;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+  .icon.active {
+    color: var(--them);
   }
 </style>

@@ -8,7 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::hotkeys::HotkeyAction;
+use crate::{hotkeys::HotkeyAction, stt::SttLanguage};
 
 pub const MIN_OPACITY: f64 = 0.1;
 pub const MAX_OPACITY: f64 = 1.0;
@@ -88,6 +88,43 @@ impl HotkeyMap {
     }
 }
 
+/// Capture devices by cpal device id; `None` = follow the system default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    pub mic_device: Option<String>,
+    pub output_device: Option<String>,
+}
+
+/// Speech recognition engine: local Whisper (free, offline) or Deepgram (cloud).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SttProviderKind {
+    Deepgram,
+    #[default]
+    Whisper,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SttSettings {
+    pub provider: SttProviderKind,
+    pub whisper_model: String,
+    pub language_me: SttLanguage,
+    pub language_them: SttLanguage,
+}
+
+impl Default for SttSettings {
+    fn default() -> Self {
+        Self {
+            provider: SttProviderKind::default(),
+            whisper_model: crate::stt::whisper_model::DEFAULT_MODEL.into(),
+            language_me: SttLanguage::default(),
+            language_them: SttLanguage::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -96,6 +133,8 @@ pub struct Settings {
     pub capture_protection: bool,
     pub show_tray: bool,
     pub hotkeys: HotkeyMap,
+    pub audio: AudioSettings,
+    pub stt: SttSettings,
 }
 
 impl Default for Settings {
@@ -106,6 +145,8 @@ impl Default for Settings {
             capture_protection: true,
             show_tray: false,
             hotkeys: HotkeyMap::default(),
+            audio: AudioSettings::default(),
+            stt: SttSettings::default(),
         }
     }
 }
@@ -258,6 +299,42 @@ mod tests {
         assert_eq!(load(&path).opacity, 1.0);
         write(&path, r#"{"opacity":0}"#);
         assert_eq!(load(&path).opacity, 0.1);
+    }
+
+    #[test]
+    fn audio_and_stt_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.audio.mic_device, None);
+        assert_eq!(s.audio.output_device, None);
+        assert_eq!(s.stt.language_me, SttLanguage::Auto);
+        assert_eq!(s.stt.language_them, SttLanguage::Auto);
+        assert_eq!(s.stt.provider, SttProviderKind::Whisper);
+        assert_eq!(s.stt.whisper_model, "large-v3-turbo-q5_0");
+    }
+
+    #[test]
+    fn stt_provider_parses_and_keeps_other_defaults() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"stt":{"provider":"deepgram"}}"#);
+        let s = load(&path);
+        assert_eq!(s.stt.provider, SttProviderKind::Deepgram);
+        assert_eq!(s.stt.whisper_model, "large-v3-turbo-q5_0");
+    }
+
+    #[test]
+    fn audio_and_stt_parse() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(
+            &path,
+            r#"{"audio":{"mic_device":"wasapi:{abc}"},"stt":{"language_them":"en"}}"#,
+        );
+        let s = load(&path);
+        assert_eq!(s.audio.mic_device.as_deref(), Some("wasapi:{abc}"));
+        assert_eq!(s.audio.output_device, None);
+        assert_eq!(s.stt.language_me, SttLanguage::Auto);
+        assert_eq!(s.stt.language_them, SttLanguage::En);
     }
 
     #[test]

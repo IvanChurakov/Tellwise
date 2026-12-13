@@ -83,7 +83,7 @@ fn overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(OVERLAY_LABEL)
 }
 
-fn warn(app: &AppHandle, message: impl Into<String>) {
+pub(crate) fn warn(app: &AppHandle, message: impl Into<String>) {
     let message = message.into();
     log::warn!("{message}");
     if app.emit(EVT_WARNING, &message).is_err() {
@@ -98,7 +98,7 @@ fn emit_state(app: &AppHandle) {
     }
 }
 
-fn persist(app: &AppHandle) {
+pub(crate) fn persist(app: &AppHandle) {
     let state = app.state::<AppState>();
     let settings = lock(&state.settings).clone();
     if let Err(e) = settings::save(&state.settings_path, &settings) {
@@ -281,6 +281,8 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
             let current = lock(&app.state::<AppState>().settings).opacity;
             apply_opacity(app, step_opacity(current, delta));
         }
+        HotkeyAction::TogglePause => crate::session::toggle(app),
+        HotkeyAction::ClearSession => crate::session::clear(app),
         other => {
             if let Err(e) = app.emit(EVT_HOTKEY, other) {
                 log::error!("failed to forward hotkey {other:?}: {e}");

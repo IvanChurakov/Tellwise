@@ -1,0 +1,5 @@
+# whisper.cpp's Vulkan shader build nests very deep CMake/MSBuild paths; MSBuild's FileTracker
+# fails past Windows' 260-char limit under src-tauri\target. A root-level target directory on
+# the current drive keeps them short (here: E:\ih-target).
+[build]
+target-dir = "/ih-target"

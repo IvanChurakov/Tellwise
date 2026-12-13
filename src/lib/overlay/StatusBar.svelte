@@ -1,27 +1,46 @@
 <script lang="ts">
+  import type { ChannelStatus, SessionState } from '../ipc'
+
   let {
     micLevel = 0,
     systemLevel = 0,
+    session,
     preset = '—',
     model = '—',
-    status = 'пауза',
     clickThrough = false,
   }: {
     micLevel?: number
     systemLevel?: number
+    session: SessionState
     preset?: string
     model?: string
-    status?: string
     clickThrough?: boolean
   } = $props()
+
+  const channelText: Record<ChannelStatus, string> = {
+    off: 'вимкнено',
+    connecting: 'підключення…',
+    live: 'слухаю',
+    reconnecting: 'перепідключення…',
+    error: 'помилка',
+  }
+
+  const status = $derived.by(() => {
+    if (!session.listening) return 'пауза'
+    if (session.me === session.them) return channelText[session.me]
+    return `я: ${channelText[session.me]} · співр.: ${channelText[session.them]}`
+  })
+  const problem = $derived(
+    session.listening && [session.me, session.them].some((s) => s === 'error' || s === 'reconnecting'),
+  )
 </script>
 
 <footer class="status">
-  <span class="meter" title="Мікрофон («Я»)">
-    🎙<span class="bar"><span style:width="{Math.round(micLevel * 100)}%"></span></span>
+  <span class="meter" title="Мікрофон («Я»): {channelText[session.me]}">
+    🎙<span class="bar me"><span style:width="{Math.round(micLevel * 100)}%"></span></span>
   </span>
-  <span class="meter" title="Системний звук («Співрозмовник»)">
-    🔊<span class="bar"><span style:width="{Math.round(systemLevel * 100)}%"></span></span>
+  <span class="meter" title="Звук дзвінка («Співрозмовник»): {channelText[session.them]}">
+    🔊<span class="bar them"><span style:width="{Math.round(systemLevel * 100)}%"></span></span>
   </span>
   <span class="sep"></span>
   <span class="item" title="Активний пресет">{preset}</span>
@@ -30,7 +49,7 @@
   {#if clickThrough}
     <span class="badge" title="Клацання проходять крізь вікно. Вимкнути: Ctrl+Alt+T">click-through</span>
   {/if}
-  <span class="item muted">{status}</span>
+  <span class="item" class:muted={!problem} class:warn={problem}>{status}</span>
 </footer>
 
 <style>
@@ -61,8 +80,13 @@
   .bar > span {
     display: block;
     height: 100%;
-    background: var(--accent);
-    transition: width 60ms linear;
+    transition: width 80ms linear;
+  }
+  .bar.me > span {
+    background: var(--me);
+  }
+  .bar.them > span {
+    background: var(--them);
   }
   .sep {
     width: 1px;
@@ -78,6 +102,9 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .warn {
+    color: var(--warn);
   }
   .badge {
     padding: 1px 6px;

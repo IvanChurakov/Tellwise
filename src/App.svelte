@@ -2,46 +2,77 @@
   import { onMount } from 'svelte'
   import {
     getOverlayState,
+    getSessionState,
+    getTranscript,
     onHotkey,
+    onLevel,
     onOverlayState,
+    onSessionState,
+    onTranscript,
+    onTranscriptCleared,
     onWarning,
     takePendingWarnings,
     type OverlayState,
+    type Segment,
+    type SessionState,
   } from './lib/ipc'
   import TopBar from './lib/overlay/TopBar.svelte'
   import StatusBar from './lib/overlay/StatusBar.svelte'
   import ResizeHandles from './lib/overlay/ResizeHandles.svelte'
+  import Transcript from './lib/overlay/Transcript.svelte'
 
   let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true })
+  let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
+  let segments = $state<Segment[]>([])
+  let levels = $state({ me: 0, them: 0 })
   let toasts = $state<{ id: number; text: string }[]>([])
   let lastHotkey = $state<string | null>(null)
   let nextToastId = 0
 
   function toast(text: string) {
+    if (toasts.some((t) => t.text === text)) return
     const id = nextToastId++
     toasts.push({ id, text })
     setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), 6000)
   }
 
+  function upsertSegment(s: Segment) {
+    const i = segments.findIndex((x) => x.id === s.id)
+    const remove = s.closed && !s.final_text
+    if (i === -1) {
+      if (!remove) segments.push(s)
+    } else if (remove) {
+      segments.splice(i, 1)
+    } else {
+      segments[i] = s
+    }
+  }
+
   onMount(() => {
     const unlisten: Promise<() => void>[] = [
       onOverlayState((s) => (overlay = s)),
+      onSessionState((s) => (session = s)),
+      onTranscript(upsertSegment),
+      onTranscriptCleared(() => (segments = [])),
+      onLevel((speaker, level) => (levels[speaker] = level)),
       onWarning(toast),
-      // Stage (a): actions owned by later stages are only acknowledged.
+      // Actions owned by later stages are only acknowledged for now.
       onHotkey((a) => (lastHotkey = a)),
     ]
-    getOverlayState()
-      .then((s) => (overlay = s))
-      .catch((e) => toast(String(e)))
-    takePendingWarnings()
-      .then((ws) => ws.forEach(toast))
+    Promise.all([getOverlayState(), getSessionState(), getTranscript(), takePendingWarnings()])
+      .then(([o, s, t, warnings]) => {
+        overlay = o
+        session = s
+        segments = t
+        warnings.forEach(toast)
+      })
       .catch((e) => toast(String(e)))
     return () => unlisten.forEach((p) => p.then((f) => f()))
   })
 </script>
 
 <main class="panel" style:opacity={overlay.opacity}>
-  <TopBar {overlay} onError={toast} />
+  <TopBar {overlay} listening={session.listening} onError={toast} />
 
   {#if toasts.length}
     <div class="toasts" role="status">
@@ -52,7 +83,7 @@
   {/if}
 
   <section class="zone transcript" aria-label="Транскрипт">
-    <p class="placeholder">Тут з'явиться живий транскрипт («Я» / «Співрозмовник»).</p>
+    <Transcript {segments} />
   </section>
 
   <section class="zone answer" aria-label="Відповідь Claude">
@@ -62,7 +93,11 @@
     {/if}
   </section>
 
-  <StatusBar clickThrough={overlay.click_through} status="етап (a)" />
+  <StatusBar
+    {session}
+    micLevel={levels.me}
+    systemLevel={levels.them}
+    clickThrough={overlay.click_through} />
 </main>
 
 {#if !overlay.click_through}
@@ -80,8 +115,7 @@
     overflow: hidden;
   }
   .zone {
-    padding: 10px 12px;
-    overflow-y: auto;
+    min-height: 0;
   }
   .transcript {
     flex: 2;
@@ -89,6 +123,8 @@
   }
   .answer {
     flex: 3;
+    padding: 10px 12px;
+    overflow-y: auto;
   }
   .placeholder {
     margin: 0;
