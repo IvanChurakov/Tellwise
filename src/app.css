@@ -1,0 +1,39 @@
+:root {
+  --panel: rgba(18, 18, 22, 0.96);
+  --panel-solid: #16161b;
+  --border: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.08);
+  --text: #e8e8ee;
+  --muted: #8b8b98;
+  --accent: #6ea8fe;
+  --warn: #ffcf70;
+  --warn-bg: rgba(255, 190, 70, 0.14);
+
+  color-scheme: dark;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+}

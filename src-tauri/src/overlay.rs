@@ -1,0 +1,373 @@
+//! Overlay window controller: visibility, opacity, click-through, capture protection,
+//! geometry persistence. Rust owns this state and pushes it to the UI as `overlay://state`.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, Window,
+    WindowEvent,
+};
+
+use crate::{
+    geometry::{self, Rect},
+    hotkeys::{self, HotkeyAction, HotkeyBindings},
+    settings::{self, Settings, WindowGeometry, clamp_opacity},
+};
+
+pub const OVERLAY_LABEL: &str = "overlay";
+pub const EVT_STATE: &str = "overlay://state";
+pub const EVT_WARNING: &str = "overlay://warning";
+pub const EVT_HOTKEY: &str = "hotkey://action";
+
+const GEOMETRY_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+const TOPMOST_INTERVAL: Duration = Duration::from_secs(2);
+const DEFAULT_SIZE: (u32, u32) = (460, 620);
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct OverlayState {
+    pub opacity: f64,
+    pub click_through: bool,
+    pub capture_protection: bool,
+}
+
+pub struct AppState {
+    pub settings: Mutex<Settings>,
+    pub settings_path: PathBuf,
+    /// Never persisted: starting in click-through mode would lock the user out of the window.
+    pub click_through: Mutex<bool>,
+    /// Warnings raised before the UI could listen (e.g. hotkeys taken at startup).
+    pub pending_warnings: Mutex<Vec<String>>,
+    geometry_generation: AtomicU64,
+}
+
+impl AppState {
+    pub fn new(settings: Settings, settings_path: PathBuf) -> Self {
+        Self {
+            settings: Mutex::new(settings),
+            settings_path,
+            click_through: Mutex::new(false),
+            pending_warnings: Mutex::new(Vec::new()),
+            geometry_generation: AtomicU64::new(0),
+        }
+    }
+
+    fn snapshot(&self) -> OverlayState {
+        let s = lock(&self.settings);
+        OverlayState {
+            opacity: s.opacity,
+            click_through: *lock(&self.click_through),
+            capture_protection: s.capture_protection,
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Moves opacity by whole 10 % steps, clamped to 10–100 %, without float drift.
+pub fn step_opacity(current: f64, delta_steps: i32) -> f64 {
+    let tenths = if current.is_nan() { 10 } else { (current * 10.0).round() as i32 };
+    f64::from((tenths + delta_steps).clamp(1, 10)) / 10.0
+}
+
+fn overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(OVERLAY_LABEL)
+}
+
+fn warn(app: &AppHandle, message: impl Into<String>) {
+    let message = message.into();
+    log::warn!("{message}");
+    if app.emit(EVT_WARNING, &message).is_err() {
+        lock(&app.state::<AppState>().pending_warnings).push(message);
+    }
+}
+
+fn emit_state(app: &AppHandle) {
+    let snapshot = app.state::<AppState>().snapshot();
+    if let Err(e) = app.emit(EVT_STATE, snapshot) {
+        log::error!("failed to emit overlay state: {e}");
+    }
+}
+
+fn persist(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let settings = lock(&state.settings).clone();
+    if let Err(e) = settings::save(&state.settings_path, &settings) {
+        warn(app, format!("Не вдалося зберегти налаштування: {e}"));
+    }
+}
+
+/// Called once from `Builder::setup` on the main thread.
+pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let path = settings::default_path();
+    let loaded = settings::load(&path);
+    app.manage(AppState::new(loaded.clone(), path));
+    app.manage(HotkeyBindings::default());
+
+    let window = overlay_window(app).ok_or("overlay window is missing from tauri.conf.json")?;
+
+    restore_geometry(&window, loaded.window);
+    window.set_content_protected(loaded.capture_protection)?;
+
+    #[cfg(windows)]
+    {
+        let hwnd = window.hwnd()?;
+        crate::win32::install_tool_window_guard(hwnd)?;
+        let raw = hwnd.0 as isize;
+        std::thread::Builder::new()
+            .name("topmost-keeper".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(TOPMOST_INTERVAL);
+                    crate::win32::reassert_topmost(raw);
+                }
+            })?;
+    }
+
+    let warnings = hotkeys::register_all(app, &loaded.hotkeys);
+    for w in &warnings {
+        log::warn!("{w}");
+    }
+    lock(&app.state::<AppState>().pending_warnings).extend(warnings);
+
+    window.show()?;
+    Ok(())
+}
+
+fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
+    let monitors: Vec<Rect> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Rect {
+            x: m.position().x,
+            y: m.position().y,
+            w: m.size().width,
+            h: m.size().height,
+        })
+        .collect();
+    let primary = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .and_then(|p| monitors.iter().position(|m| m.x == p.position().x && m.y == p.position().y))
+        .unwrap_or(0);
+    let Some(primary_rect) = monitors.get(primary).copied() else {
+        return; // No monitor info: keep Tauri's default placement.
+    };
+
+    let target = match saved {
+        Some(g) => geometry::fit_to_monitors(
+            Rect { x: g.x, y: g.y, w: g.width, h: g.height },
+            &monitors,
+            primary,
+        ),
+        None => geometry::default_rect(primary_rect, DEFAULT_SIZE.0, DEFAULT_SIZE.1),
+    };
+    if let Err(e) = window.set_size(PhysicalSize::new(target.w, target.h)) {
+        log::error!("failed to set overlay size: {e}");
+    }
+    if let Err(e) = window.set_position(PhysicalPosition::new(target.x, target.y)) {
+        log::error!("failed to set overlay position: {e}");
+    }
+}
+
+/// Debounced save of the overlay's position and size.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() != OVERLAY_LABEL {
+        return;
+    }
+    if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+        return;
+    }
+    let app = window.app_handle().clone();
+    let generation = app.state::<AppState>().geometry_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(GEOMETRY_SAVE_DEBOUNCE);
+        let state = app.state::<AppState>();
+        if state.geometry_generation.load(Ordering::SeqCst) != generation {
+            return; // A newer move/resize superseded this one.
+        }
+        let Some(window) = overlay_window(&app) else { return };
+        if window.is_minimized().unwrap_or(false) {
+            return;
+        }
+        let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+            return;
+        };
+        lock(&state.settings).window = Some(WindowGeometry {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        });
+        persist(&app);
+    });
+}
+
+pub fn toggle_visibility(app: &AppHandle) {
+    let Some(window) = overlay_window(app) else { return };
+    let result = match window.is_visible() {
+        Ok(true) => window.hide(),
+        Ok(false) => show_without_stealing_focus(app, &window),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        warn(app, format!("Не вдалося показати/сховати оверлей: {e}"));
+    }
+}
+
+/// Shows the overlay, then hands focus back to whatever window had it (e.g. the call app):
+/// Tao activates the window on every show after the first one.
+fn show_without_stealing_focus(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(windows)]
+    let previous = crate::win32::foreground_window();
+    window.show()?;
+    #[cfg(windows)]
+    app.run_on_main_thread(move || crate::win32::set_foreground(previous))?;
+    #[cfg(not(windows))]
+    let _ = app;
+    Ok(())
+}
+
+pub fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let window = overlay_window(app).ok_or("overlay window missing")?;
+    window
+        .set_ignore_cursor_events(enabled)
+        .map_err(|e| format!("Не вдалося змінити click-through: {e}"))?;
+    *lock(&app.state::<AppState>().click_through) = enabled;
+    emit_state(app);
+    Ok(())
+}
+
+pub fn apply_opacity(app: &AppHandle, opacity: f64) {
+    lock(&app.state::<AppState>().settings).opacity = opacity;
+    emit_state(app);
+    persist(app);
+}
+
+pub fn apply_capture_protection(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let window = overlay_window(app).ok_or("overlay window missing")?;
+    window
+        .set_content_protected(enabled)
+        .map_err(|e| format!("Не вдалося змінити захист від захоплення: {e}"))?;
+    lock(&app.state::<AppState>().settings).capture_protection = enabled;
+    emit_state(app);
+    persist(app);
+    Ok(())
+}
+
+/// Dispatches a global hotkey. Actions owned by later stages are forwarded to the UI.
+pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
+    match action {
+        HotkeyAction::ToggleVisibility => toggle_visibility(app),
+        HotkeyAction::ToggleClickThrough => {
+            let current = *lock(&app.state::<AppState>().click_through);
+            if let Err(e) = apply_click_through(app, !current) {
+                warn(app, e);
+            }
+        }
+        HotkeyAction::OpacityUp | HotkeyAction::OpacityDown => {
+            let delta = if action == HotkeyAction::OpacityUp { 1 } else { -1 };
+            let current = lock(&app.state::<AppState>().settings).opacity;
+            apply_opacity(app, step_opacity(current, delta));
+        }
+        other => {
+            if let Err(e) = app.emit(EVT_HOTKEY, other) {
+                log::error!("failed to forward hotkey {other:?}: {e}");
+            }
+        }
+    }
+}
+
+// ---- Tauri commands -------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_overlay_state(state: State<'_, AppState>) -> OverlayState {
+    state.snapshot()
+}
+
+#[tauri::command]
+pub fn take_pending_warnings(state: State<'_, AppState>) -> Vec<String> {
+    std::mem::take(&mut *lock(&state.pending_warnings))
+}
+
+#[tauri::command]
+pub fn set_opacity(app: AppHandle, value: f64) {
+    apply_opacity(&app, clamp_opacity(value));
+}
+
+#[tauri::command]
+pub fn set_click_through(app: AppHandle, enabled: bool) -> Result<(), String> {
+    apply_click_through(&app, enabled)
+}
+
+#[tauri::command]
+pub fn set_capture_protection(app: AppHandle, enabled: bool) -> Result<(), String> {
+    apply_capture_protection(&app, enabled)
+}
+
+#[tauri::command]
+pub fn hide_overlay(app: AppHandle) -> Result<(), String> {
+    overlay_window(&app)
+        .ok_or("overlay window missing")?
+        .hide()
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{MAX_OPACITY, MIN_OPACITY};
+
+    #[test]
+    fn step_opacity_up_from_09_is_1() {
+        assert_eq!(step_opacity(0.9, 1), 1.0);
+    }
+
+    #[test]
+    fn step_opacity_clamps_high() {
+        assert_eq!(step_opacity(1.0, 5), 1.0);
+    }
+
+    #[test]
+    fn step_opacity_clamps_low() {
+        assert_eq!(step_opacity(0.1, -3), 0.1);
+    }
+
+    #[test]
+    fn step_opacity_no_drift() {
+        let mut o = 0.1;
+        for _ in 0..9 {
+            o = step_opacity(o, 1);
+        }
+        assert_eq!(o, 1.0);
+        for _ in 0..9 {
+            o = step_opacity(o, -1);
+        }
+        assert_eq!(o, 0.1);
+    }
+
+    #[test]
+    fn step_opacity_from_slider_value_snaps_to_grid() {
+        // 0.47 from the slider + one step → 0.6 (rounds to 0.5 first).
+        assert_eq!(step_opacity(0.47, 1), 0.6);
+    }
+
+    #[test]
+    fn clamp_opacity_bounds_and_resolution() {
+        assert_eq!(clamp_opacity(0.0), MIN_OPACITY);
+        assert_eq!(clamp_opacity(7.0), MAX_OPACITY);
+        assert_eq!(clamp_opacity(0.456), 0.46);
+        assert_eq!(clamp_opacity(f64::NAN), MAX_OPACITY);
+    }
+}

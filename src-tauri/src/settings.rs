@@ -1,0 +1,293 @@
+//! Persistent user settings stored as JSON in `%APPDATA%\InterviewHelper\settings.json`.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::hotkeys::HotkeyAction;
+
+pub const MIN_OPACITY: f64 = 0.1;
+pub const MAX_OPACITY: f64 = 1.0;
+pub const DEFAULT_OPACITY: f64 = 0.9;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("settings I/O error: {0}")]
+    Io(#[from] io::Error),
+    #[error("settings serialization error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyMap {
+    pub toggle_visibility: String,
+    pub answer_now: String,
+    pub screenshot: String,
+    pub screenshot_region: String,
+    pub stop_generation: String,
+    pub toggle_click_through: String,
+    pub opacity_up: String,
+    pub opacity_down: String,
+    pub next_preset: String,
+    pub prev_preset: String,
+    pub toggle_pause: String,
+    pub clear_session: String,
+}
+
+impl Default for HotkeyMap {
+    fn default() -> Self {
+        Self {
+            toggle_visibility: "Ctrl+Alt+H".into(),
+            answer_now: "Ctrl+Alt+Enter".into(),
+            screenshot: "Ctrl+Alt+S".into(),
+            screenshot_region: "Ctrl+Alt+A".into(),
+            stop_generation: "Ctrl+Alt+Backspace".into(),
+            toggle_click_through: "Ctrl+Alt+T".into(),
+            opacity_up: "Ctrl+Alt+=".into(),
+            opacity_down: "Ctrl+Alt+-".into(),
+            next_preset: "Ctrl+Alt+]".into(),
+            prev_preset: "Ctrl+Alt+[".into(),
+            toggle_pause: "Ctrl+Alt+P".into(),
+            clear_session: "Ctrl+Alt+K".into(),
+        }
+    }
+}
+
+impl HotkeyMap {
+    /// All bindings in a stable order.
+    pub fn iter(&self) -> impl Iterator<Item = (HotkeyAction, &str)> {
+        use HotkeyAction::*;
+        [
+            (ToggleVisibility, self.toggle_visibility.as_str()),
+            (AnswerNow, self.answer_now.as_str()),
+            (Screenshot, self.screenshot.as_str()),
+            (ScreenshotRegion, self.screenshot_region.as_str()),
+            (StopGeneration, self.stop_generation.as_str()),
+            (ToggleClickThrough, self.toggle_click_through.as_str()),
+            (OpacityUp, self.opacity_up.as_str()),
+            (OpacityDown, self.opacity_down.as_str()),
+            (NextPreset, self.next_preset.as_str()),
+            (PrevPreset, self.prev_preset.as_str()),
+            (TogglePause, self.toggle_pause.as_str()),
+            (ClearSession, self.clear_session.as_str()),
+        ]
+        .into_iter()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub window: Option<WindowGeometry>,
+    pub opacity: f64,
+    pub capture_protection: bool,
+    pub show_tray: bool,
+    pub hotkeys: HotkeyMap,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            window: None,
+            opacity: DEFAULT_OPACITY,
+            capture_protection: true,
+            show_tray: false,
+            hotkeys: HotkeyMap::default(),
+        }
+    }
+}
+
+/// `%APPDATA%\InterviewHelper` (falls back to the current directory if APPDATA is unset).
+pub fn app_data_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("InterviewHelper")
+}
+
+pub fn default_path() -> PathBuf {
+    app_data_dir().join("settings.json")
+}
+
+/// Loads settings; never fails. Missing file → defaults. Unreadable/corrupt file → defaults,
+/// and the bad file is kept as `<name>.bak` so the user's data is not silently lost.
+pub fn load(path: &Path) -> Settings {
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
+        Err(e) => {
+            log::error!("cannot read settings {}: {e}; using defaults", path.display());
+            return Settings::default();
+        }
+    };
+    match serde_json::from_slice::<Settings>(&bytes) {
+        Ok(mut s) => {
+            s.opacity = clamp_opacity(s.opacity);
+            s
+        }
+        Err(e) => {
+            let bak = sibling_with_suffix(path, ".bak");
+            log::warn!(
+                "settings file is corrupt ({e}); using defaults, original kept at {}",
+                bak.display()
+            );
+            if let Err(e) = fs::write(&bak, &bytes) {
+                log::error!("cannot back up corrupt settings: {e}");
+            }
+            Settings::default()
+        }
+    }
+}
+
+/// Writes settings atomically (temp file + rename).
+pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
+    // Saves come from several threads (geometry debounce, hotkeys, commands); they share one
+    // temp file and Windows refuses to rename over a file another rename is touching.
+    static SAVE_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = sibling_with_suffix(path, ".tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+/// Clamps opacity to 10–100 % with 1 % resolution; NaN becomes fully opaque.
+pub fn clamp_opacity(value: f64) -> f64 {
+    if value.is_nan() {
+        return MAX_OPACITY;
+    }
+    (value.clamp(MIN_OPACITY, MAX_OPACITY) * 100.0).round() / 100.0
+}
+
+fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn write(path: &Path, s: &str) {
+        fs::write(path, s).unwrap();
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempdir().unwrap();
+        let s = load(&dir.path().join("settings.json"));
+        assert_eq!(s.opacity, 0.9);
+        assert!(s.capture_protection);
+        assert!(!s.show_tray);
+        assert_eq!(s.hotkeys.answer_now, "Ctrl+Alt+Enter");
+        assert_eq!(s.window, None);
+    }
+
+    #[test]
+    fn roundtrip_preserves_values() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let s = Settings {
+            opacity: 0.4,
+            capture_protection: false,
+            window: Some(WindowGeometry { x: -1200, y: 40, width: 500, height: 700 }),
+            hotkeys: HotkeyMap { answer_now: "Ctrl+Shift+Space".into(), ..Default::default() },
+            ..Default::default()
+        };
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s);
+    }
+
+    #[test]
+    fn save_creates_missing_parent_dir() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("nested").join("settings.json");
+        save(&path, &Settings::default()).unwrap();
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn corrupt_file_gives_defaults_and_backup() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, "{ not json");
+        let s = load(&path);
+        assert_eq!(s, Settings::default());
+        let bak = dir.path().join("settings.json.bak");
+        assert_eq!(fs::read_to_string(bak).unwrap(), "{ not json");
+    }
+
+    #[test]
+    fn partial_json_fills_defaults() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"opacity":0.5,"hotkeys":{"answer_now":"Ctrl+Alt+Q"}}"#);
+        let s = load(&path);
+        assert_eq!(s.opacity, 0.5);
+        assert!(s.capture_protection);
+        assert_eq!(s.hotkeys.answer_now, "Ctrl+Alt+Q");
+        assert_eq!(s.hotkeys.screenshot, "Ctrl+Alt+S");
+    }
+
+    #[test]
+    fn opacity_clamped_on_load() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"opacity":5}"#);
+        assert_eq!(load(&path).opacity, 1.0);
+        write(&path, r#"{"opacity":0}"#);
+        assert_eq!(load(&path).opacity, 0.1);
+    }
+
+    #[test]
+    fn concurrent_saves_all_succeed() {
+        let dir = tempdir().unwrap();
+        let path = std::sync::Arc::new(dir.path().join("settings.json"));
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let s = Settings { opacity: 0.1 * f64::from(i % 10 + 1), ..Default::default() };
+                    (0..25).map(|_| save(&path, &s)).filter(Result::is_err).count()
+                })
+            })
+            .collect();
+        let failures: usize = handles.into_iter().map(|h| h.join().unwrap()).sum();
+        assert_eq!(failures, 0);
+        assert!(serde_json::from_slice::<Settings>(&fs::read(&*path).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn save_is_atomic_no_temp_left() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        save(&path, &Settings::default()).unwrap();
+        save(&path, &Settings::default()).unwrap();
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec!["settings.json".to_string()]);
+    }
+}
