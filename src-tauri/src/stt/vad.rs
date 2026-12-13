@@ -13,7 +13,9 @@ const END_SILENCE_FRAMES: usize = 30; // 600 ms of silence to end
 const PRE_ROLL_FRAMES: usize = 10; // 200 ms kept before the start
 pub const MAX_UTTERANCE_SAMPLES: usize = 16_000 * 15;
 const MARGIN_DB: f32 = 12.0;
-const ABS_MIN_DB: f32 = -55.0;
+/// Absolute floor for speech. Loopback follows the system volume, so a call at a low volume
+/// can arrive around -60 dBFS; real background noise is handled by the relative margin.
+const ABS_MIN_DB: f32 = -72.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum VadEvent {
@@ -246,6 +248,16 @@ mod tests {
         assert!(ended[0].1);
         assert_eq!(ended[0].0, MAX_UTTERANCE_SAMPLES);
         assert!(s.current().is_some(), "speech continues after the split");
+    }
+
+    #[test]
+    fn quiet_loopback_speech_is_detected() {
+        // Loopback follows the system volume; at a low volume speech arrives around -60 dBFS
+        // over digital silence and must still count as speech.
+        let mut s = Segmenter::new();
+        let events = run(&mut s, &[silence(600), tone(1000, 0.0014), silence(1000)]);
+        assert_eq!(events.first(), Some(&VadEvent::Started), "{events:?}");
+        assert!(matches!(events.last(), Some(VadEvent::Ended { forced: false, .. })));
     }
 
     #[test]

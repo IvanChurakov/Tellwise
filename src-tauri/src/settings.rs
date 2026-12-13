@@ -1,26 +1,16 @@
 //! Persistent user settings stored as JSON in `%APPDATA%\InterviewHelper\settings.json`.
 
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{hotkeys::HotkeyAction, stt::SttLanguage};
+use crate::{hotkeys::HotkeyAction, jsonfile, stt::SttLanguage};
 
 pub const MIN_OPACITY: f64 = 0.1;
 pub const MAX_OPACITY: f64 = 1.0;
 pub const DEFAULT_OPACITY: f64 = 0.9;
 
-#[derive(Debug, thiserror::Error)]
-pub enum SettingsError {
-    #[error("settings I/O error: {0}")]
-    Io(#[from] io::Error),
-    #[error("settings serialization error: {0}")]
-    Json(#[from] serde_json::Error),
-}
+pub type SettingsError = jsonfile::JsonFileError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowGeometry {
@@ -96,12 +86,13 @@ pub struct AudioSettings {
     pub output_device: Option<String>,
 }
 
-/// Speech recognition engine: local Whisper (free, offline) or Deepgram (cloud).
+/// Speech recognition engine: Deepgram (cloud, light) or local Whisper (free, offline, needs
+/// the GPU and ~2.6 GB of committed memory while listening).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SttProviderKind {
-    Deepgram,
     #[default]
+    Deepgram,
     Whisper,
 }
 
@@ -125,6 +116,31 @@ impl Default for SttSettings {
     }
 }
 
+/// When the interviewer finishes, answer only questions or any phrase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoSensitivity {
+    #[default]
+    Questions,
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnswerSettings {
+    /// Answer automatically when the interviewer finishes speaking.
+    pub auto: bool,
+    pub sensitivity: AutoSensitivity,
+    /// Manual answers look at this much of the latest conversation.
+    pub manual_window_secs: u32,
+}
+
+impl Default for AnswerSettings {
+    fn default() -> Self {
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -135,6 +151,7 @@ pub struct Settings {
     pub hotkeys: HotkeyMap,
     pub audio: AudioSettings,
     pub stt: SttSettings,
+    pub answer: AnswerSettings,
 }
 
 impl Default for Settings {
@@ -147,6 +164,7 @@ impl Default for Settings {
             hotkeys: HotkeyMap::default(),
             audio: AudioSettings::default(),
             stt: SttSettings::default(),
+            answer: AnswerSettings::default(),
         }
     }
 }
@@ -166,49 +184,14 @@ pub fn default_path() -> PathBuf {
 /// Loads settings; never fails. Missing file → defaults. Unreadable/corrupt file → defaults,
 /// and the bad file is kept as `<name>.bak` so the user's data is not silently lost.
 pub fn load(path: &Path) -> Settings {
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
-        Err(e) => {
-            log::error!("cannot read settings {}: {e}; using defaults", path.display());
-            return Settings::default();
-        }
-    };
-    match serde_json::from_slice::<Settings>(&bytes) {
-        Ok(mut s) => {
-            s.opacity = clamp_opacity(s.opacity);
-            s
-        }
-        Err(e) => {
-            let bak = sibling_with_suffix(path, ".bak");
-            log::warn!(
-                "settings file is corrupt ({e}); using defaults, original kept at {}",
-                bak.display()
-            );
-            if let Err(e) = fs::write(&bak, &bytes) {
-                log::error!("cannot back up corrupt settings: {e}");
-            }
-            Settings::default()
-        }
-    }
+    let mut s: Settings = jsonfile::load(path, "settings").unwrap_or_default();
+    s.opacity = clamp_opacity(s.opacity);
+    s
 }
 
 /// Writes settings atomically (temp file + rename).
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
-    // Saves come from several threads (geometry debounce, hotkeys, commands); they share one
-    // temp file and Windows refuses to rename over a file another rename is touching.
-    static SAVE_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = SAVE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = sibling_with_suffix(path, ".tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e.into());
-    }
-    Ok(())
+    jsonfile::save(path, settings)
 }
 
 /// Clamps opacity to 10–100 % with 1 % resolution; NaN becomes fully opaque.
@@ -219,15 +202,10 @@ pub fn clamp_opacity(value: f64) -> f64 {
     (value.clamp(MIN_OPACITY, MAX_OPACITY) * 100.0).round() / 100.0
 }
 
-fn sibling_with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(suffix);
-    path.with_file_name(name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use tempfile::tempdir;
 
     fn write(path: &Path, s: &str) {
@@ -308,18 +286,49 @@ mod tests {
         assert_eq!(s.audio.output_device, None);
         assert_eq!(s.stt.language_me, SttLanguage::Auto);
         assert_eq!(s.stt.language_them, SttLanguage::Auto);
-        assert_eq!(s.stt.provider, SttProviderKind::Whisper);
+        assert_eq!(s.stt.provider, SttProviderKind::Deepgram);
         assert_eq!(s.stt.whisper_model, "large-v3-turbo-q5_0");
     }
 
     #[test]
-    fn stt_provider_parses_and_keeps_other_defaults() {
+    fn whisper_engine_and_model_parse() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        write(&path, r#"{"stt":{"provider":"deepgram"}}"#);
+        write(&path, r#"{"stt":{"provider":"whisper","whisper_model":"small"}}"#);
         let s = load(&path);
-        assert_eq!(s.stt.provider, SttProviderKind::Deepgram);
-        assert_eq!(s.stt.whisper_model, "large-v3-turbo-q5_0");
+        assert_eq!(s.stt.provider, SttProviderKind::Whisper);
+        assert_eq!(s.stt.whisper_model, "small");
+        assert_eq!(s.stt.language_me, SttLanguage::Auto);
+    }
+
+    #[test]
+    fn answer_defaults_and_parse() {
+        let d = AnswerSettings::default();
+        assert!(d.auto);
+        assert_eq!(d.sensitivity, AutoSensitivity::Questions);
+        assert_eq!(d.manual_window_secs, 60);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"answer":{"auto":false,"sensitivity":"any"}}"#);
+        let s = load(&path);
+        assert!(!s.answer.auto);
+        assert_eq!(s.answer.sensitivity, AutoSensitivity::Any);
+        assert_eq!(s.answer.manual_window_secs, 60);
+    }
+
+    #[test]
+    fn settings_from_the_whisper_build_still_load() {
+        // Files written while a local Whisper engine existed carry extra stt keys.
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(
+            &path,
+            r#"{"opacity":0.7,"stt":{"provider":"whisper","whisper_model":"large-v3-turbo","language_them":"en"}}"#,
+        );
+        let s = load(&path);
+        assert_eq!(s.opacity, 0.7);
+        assert_eq!(s.stt.language_them, SttLanguage::En);
+        assert!(!dir.path().join("settings.json.bak").exists(), "must not be treated as corrupt");
     }
 
     #[test]

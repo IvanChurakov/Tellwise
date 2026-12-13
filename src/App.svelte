@@ -1,18 +1,22 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import {
+    answerNow,
     getOverlayState,
+    getPresets,
     getSessionState,
     getTranscript,
     onHotkey,
     onLevel,
     onOverlayState,
+    onPresets,
     onSessionState,
     onTranscript,
     onTranscriptCleared,
     onWarning,
     takePendingWarnings,
     type OverlayState,
+    type PresetsSnapshot,
     type Segment,
     type SessionState,
   } from './lib/ipc'
@@ -20,13 +24,17 @@
   import StatusBar from './lib/overlay/StatusBar.svelte'
   import ResizeHandles from './lib/overlay/ResizeHandles.svelte'
   import Transcript from './lib/overlay/Transcript.svelte'
+  import Answer from './lib/overlay/Answer.svelte'
+  import PresetEditor from './lib/overlay/PresetEditor.svelte'
 
   let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true })
   let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
+  let presets = $state<PresetsSnapshot | null>(null)
+  let editingPresets = $state(false)
   let toasts = $state<{ id: number; text: string }[]>([])
-  let lastHotkey = $state<string | null>(null)
+  let transcript: Transcript | undefined = $state()
   let nextToastId = 0
 
   function toast(text: string) {
@@ -55,15 +63,19 @@
       onTranscript(upsertSegment),
       onTranscriptCleared(() => (segments = [])),
       onLevel((speaker, level) => (levels[speaker] = level)),
+      onPresets((p) => (presets = p)),
       onWarning(toast),
-      // Actions owned by later stages are only acknowledged for now.
-      onHotkey((a) => (lastHotkey = a)),
+      onHotkey((a) => {
+        // The selection lives in the webview, so this hotkey is completed here.
+        if (a === 'answer_now') answerNow(transcript?.selectedText() ?? null).catch((e) => toast(String(e)))
+      }),
     ]
-    Promise.all([getOverlayState(), getSessionState(), getTranscript(), takePendingWarnings()])
-      .then(([o, s, t, warnings]) => {
+    Promise.all([getOverlayState(), getSessionState(), getTranscript(), getPresets(), takePendingWarnings()])
+      .then(([o, s, t, p, warnings]) => {
         overlay = o
         session = s
         segments = t
+        presets = p
         warnings.forEach(toast)
       })
       .catch((e) => toast(String(e)))
@@ -83,21 +95,25 @@
   {/if}
 
   <section class="zone transcript" aria-label="Транскрипт">
-    <Transcript {segments} />
+    <Transcript bind:this={transcript} {segments} onError={toast} />
   </section>
 
   <section class="zone answer" aria-label="Відповідь Claude">
-    <p class="placeholder">Тут стрімом з'являтимуться відповіді Claude.</p>
-    {#if lastHotkey}
-      <p class="placeholder small">Остання гаряча клавіша: {lastHotkey}</p>
-    {/if}
+    <Answer onError={toast} />
   </section>
 
   <StatusBar
     {session}
+    {presets}
     micLevel={levels.me}
     systemLevel={levels.them}
-    clickThrough={overlay.click_through} />
+    clickThrough={overlay.click_through}
+    onEditPresets={() => (editingPresets = !editingPresets)}
+    onError={toast} />
+
+  {#if editingPresets && presets}
+    <PresetEditor snapshot={presets} onClose={() => (editingPresets = false)} onError={toast} />
+  {/if}
 </main>
 
 {#if !overlay.click_through}
@@ -106,6 +122,7 @@
 
 <style>
   .panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100vh;
@@ -123,17 +140,6 @@
   }
   .answer {
     flex: 3;
-    padding: 10px 12px;
-    overflow-y: auto;
-  }
-  .placeholder {
-    margin: 0;
-    color: var(--muted);
-    font-size: 13px;
-  }
-  .small {
-    margin-top: 6px;
-    font-size: 11px;
   }
   .toasts {
     display: flex;

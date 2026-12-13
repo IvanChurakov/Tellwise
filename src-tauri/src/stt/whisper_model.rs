@@ -214,6 +214,14 @@ pub fn load(id: &str) -> Result<Arc<WhisperContext>, String> {
     Ok(ctx)
 }
 
+/// Drops the cached model. Memory is freed once running sessions release their references.
+pub fn unload() {
+    let previous = LOADED.lock().unwrap_or_else(|p| p.into_inner()).take();
+    if let Some((id, ctx)) = previous {
+        log::info!("Whisper model {id} unloaded (other holders: {})", Arc::strong_count(&ctx) - 1);
+    }
+}
+
 /// The first decode on a fresh GPU backend compiles its compute pipelines (≈10 s with Vulkan).
 /// Doing it here moves that wait into "connecting" instead of delaying the first phrase.
 fn warm_up(ctx: &WhisperContext) {

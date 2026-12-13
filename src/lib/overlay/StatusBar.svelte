@@ -1,21 +1,36 @@
 <script lang="ts">
-  import type { ChannelStatus, SessionState } from '../ipc'
+  import { setActivePreset, type ChannelStatus, type PresetsSnapshot, type SessionState } from '../ipc'
 
   let {
     micLevel = 0,
     systemLevel = 0,
     session,
-    preset = '—',
-    model = '—',
+    presets,
     clickThrough = false,
+    onEditPresets,
+    onError,
   }: {
     micLevel?: number
     systemLevel?: number
     session: SessionState
-    preset?: string
-    model?: string
+    presets: PresetsSnapshot | null
     clickThrough?: boolean
+    onEditPresets: () => void
+    onError: (msg: string) => void
   } = $props()
+
+  const active = $derived(presets?.presets.find((p) => p.id === presets?.active_id))
+  const modelLabel = $derived(
+    presets?.models.find((m) => m.id === active?.model)?.label.replace(/ \(.*\)$/, '') ?? '—',
+  )
+
+  async function choose(id: string) {
+    try {
+      await setActivePreset(id)
+    } catch (e) {
+      onError(String(e))
+    }
+  }
 
   const channelText: Record<ChannelStatus, string> = {
     off: 'вимкнено',
@@ -43,8 +58,17 @@
     🔊<span class="bar them"><span style:width="{Math.round(systemLevel * 100)}%"></span></span>
   </span>
   <span class="sep"></span>
-  <span class="item" title="Активний пресет">{preset}</span>
-  <span class="item muted" title="Модель">{model}</span>
+  {#if presets}
+    <select
+      class="preset"
+      title="Пресет (Ctrl+Alt+] / Ctrl+Alt+[)"
+      value={presets.active_id}
+      onchange={(e) => choose(e.currentTarget.value)}>
+      {#each presets.presets as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+    </select>
+    <button class="edit" title="Редагувати пресети" onclick={onEditPresets}>✎</button>
+  {/if}
+  <span class="item muted" title="Модель">{modelLabel}</span>
   <span class="spacer"></span>
   {#if clickThrough}
     <span class="badge" title="Клацання проходять крізь вікно. Вимкнути: Ctrl+Alt+T">click-through</span>
@@ -102,6 +126,30 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .preset {
+    max-width: 140px;
+    padding: 0 2px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .preset option {
+    background: var(--panel-solid);
+  }
+  .edit {
+    padding: 0 2px;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .edit:hover {
+    color: var(--text);
   }
   .warn {
     color: var(--warn);

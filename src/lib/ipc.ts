@@ -80,7 +80,7 @@ export interface AudioDevices {
   inputs: AudioDeviceInfo[]
   outputs: AudioDeviceInfo[]
 }
-export type SttProviderKind = 'whisper' | 'deepgram'
+export type SttProviderKind = 'deepgram' | 'whisper'
 
 export interface AudioConfig {
   mic_device: string | null
@@ -127,3 +127,83 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
   listen<{ speaker: Speaker; level: number }>('audio://level', (e) =>
     cb(e.payload.speaker, e.payload.level),
   )
+
+// ---- answers / presets ---------------------------------------------------------------------
+
+export type Trigger = 'auto' | 'manual' | 'selection'
+export type Effort = 'low' | 'medium' | 'high'
+export type Length = 'concise' | 'detailed'
+export type AnswerLanguage = 'auto' | 'uk' | 'en'
+
+export interface Usage {
+  input_tokens: number
+  output_tokens: number
+  cache_read_input_tokens: number
+  cache_creation_input_tokens: number
+}
+export interface AnswerStart {
+  id: number
+  trigger: Trigger
+  preset: string
+  model: string
+  question: string | null
+}
+export interface AnswerDelta {
+  id: number
+  text: string
+}
+export interface AnswerDone {
+  id: number
+  stop_reason: string | null
+  stopped: boolean
+  usage: Usage
+}
+export interface AnswerError {
+  id: number
+  message: string
+}
+
+export interface Preset {
+  id: string
+  name: string
+  prompt: string
+  model: string
+  max_tokens: number
+  effort: Effort
+  length: Length
+  language: AnswerLanguage
+}
+export interface PresetsSnapshot {
+  presets: Preset[]
+  active_id: string
+  models: { id: string; label: string }[]
+}
+export interface AnswerSettings {
+  auto: boolean
+  sensitivity: 'questions' | 'any'
+  manual_window_secs: number
+}
+
+export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
+export const stopAnswer = () => invoke<void>('stop_answer')
+export const getAnswerSettings = () => invoke<AnswerSettings>('get_answer_settings')
+export const setAnswerSettings = (settings: AnswerSettings) =>
+  invoke<void>('set_answer_settings', { settings })
+export const getPresets = () => invoke<PresetsSnapshot>('get_presets')
+export const savePreset = (preset: Preset) => invoke<void>('save_preset', { preset })
+export const newPresetId = () => invoke<string>('new_preset_id')
+export const deletePreset = (id: string) => invoke<void>('delete_preset', { id })
+export const duplicatePreset = (id: string) => invoke<Preset>('duplicate_preset', { id })
+export const setActivePreset = (id: string) => invoke<void>('set_active_preset', { id })
+export const resetPresets = () => invoke<void>('reset_presets')
+
+export const onAnswerStart = (cb: (e: AnswerStart) => void): Promise<UnlistenFn> =>
+  listen<AnswerStart>('answer://start', (e) => cb(e.payload))
+export const onAnswerDelta = (cb: (e: AnswerDelta) => void): Promise<UnlistenFn> =>
+  listen<AnswerDelta>('answer://delta', (e) => cb(e.payload))
+export const onAnswerDone = (cb: (e: AnswerDone) => void): Promise<UnlistenFn> =>
+  listen<AnswerDone>('answer://done', (e) => cb(e.payload))
+export const onAnswerError = (cb: (e: AnswerError) => void): Promise<UnlistenFn> =>
+  listen<AnswerError>('answer://error', (e) => cb(e.payload))
+export const onPresets = (cb: (s: PresetsSnapshot) => void): Promise<UnlistenFn> =>
+  listen<PresetsSnapshot>('presets://changed', (e) => cb(e.payload))

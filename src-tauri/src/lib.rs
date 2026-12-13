@@ -1,7 +1,12 @@
+mod answer;
 mod audio;
+mod conversation;
 mod geometry;
 mod hotkeys;
+mod jsonfile;
+mod llm;
 mod overlay;
+mod presets;
 mod secrets;
 mod session;
 mod settings;
@@ -27,6 +32,7 @@ pub fn run() {
                 .build(),
         )
         .manage(session::SessionManager::default())
+        .manage(answer::AnswerManager::load())
         .setup(|app| overlay::setup(app.handle()))
         .on_window_event(overlay::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -49,6 +55,17 @@ pub fn run() {
             session::set_audio_config,
             session::list_whisper_models,
             session::download_whisper_model,
+            answer::answer_now,
+            answer::stop_answer,
+            answer::get_answer_settings,
+            answer::set_answer_settings,
+            answer::get_presets,
+            answer::save_preset,
+            answer::new_preset_id,
+            answer::delete_preset,
+            answer::duplicate_preset,
+            answer::set_active_preset,
+            answer::reset_presets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Interview Helper");

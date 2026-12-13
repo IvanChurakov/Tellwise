@@ -1,0 +1,455 @@
+//! Answer orchestration: one Claude generation at a time, triggered automatically (the
+//! interviewer finished a question), manually (hotkey/button) or for selected text.
+//! Events to the UI: `answer://start|delta|done|error`, `presets://changed`.
+
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
+
+use crate::{
+    conversation::{ContextWindow, is_question},
+    llm::{
+        claude::{ClaudeClient, LlmEvent, Usage},
+        prompt::{self, Task, build_request, build_summary_request},
+    },
+    overlay::{AppState, warn},
+    presets::{MODELS, Preset, PresetError, PresetStore},
+    secrets::{self, SecretName},
+    session::SessionManager,
+    settings::{AnswerSettings, AutoSensitivity},
+    transcript::now_ms,
+};
+
+pub const EVT_START: &str = "answer://start";
+pub const EVT_DELTA: &str = "answer://delta";
+pub const EVT_DONE: &str = "answer://done";
+pub const EVT_ERROR: &str = "answer://error";
+pub const EVT_PRESETS: &str = "presets://changed";
+
+/// Wait this long after the interviewer stops before answering (they may continue).
+const AUTO_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(600);
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Trigger {
+    Auto,
+    Manual,
+    Selection,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct StartEvent {
+    id: u64,
+    trigger: Trigger,
+    preset: String,
+    model: String,
+    question: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DeltaEvent {
+    id: u64,
+    text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DoneEvent {
+    id: u64,
+    stop_reason: Option<String>,
+    stopped: bool,
+    usage: Usage,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ErrorEvent {
+    id: u64,
+    message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PresetsSnapshot {
+    presets: Vec<Preset>,
+    active_id: String,
+    models: Vec<ModelOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ModelOption {
+    id: &'static str,
+    label: &'static str,
+}
+
+/// Whether a finished interviewer utterance should start an automatic answer.
+pub fn should_auto_answer(settings: &AnswerSettings, text: &str) -> bool {
+    if !settings.auto || text.trim().is_empty() {
+        return false;
+    }
+    match settings.sensitivity {
+        AutoSensitivity::Questions => is_question(text),
+        AutoSensitivity::Any => text.split_whitespace().count() >= 2,
+    }
+}
+
+struct Inner {
+    next_id: u64,
+    current: Option<(u64, JoinHandle<()>)>,
+    /// Bumped on every interviewer speech start / utterance; a pending auto answer fires
+    /// only if it is still the latest.
+    debounce_token: u64,
+    window: ContextWindow,
+    summarising: bool,
+}
+
+pub struct AnswerManager {
+    inner: Mutex<Inner>,
+    presets: Mutex<PresetStore>,
+}
+
+impl AnswerManager {
+    pub fn load() -> Self {
+        Self {
+            inner: Mutex::new(Inner {
+                next_id: 0,
+                current: None,
+                debounce_token: 0,
+                window: ContextWindow::default(),
+                summarising: false,
+            }),
+            presets: Mutex::new(PresetStore::load(&crate::presets::default_path())),
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn manager(app: &AppHandle) -> tauri::State<'_, AnswerManager> {
+    app.state::<AnswerManager>()
+}
+
+fn answer_settings(app: &AppHandle) -> AnswerSettings {
+    let state = app.state::<AppState>();
+    let s = lock(&state.settings);
+    s.answer.clone()
+}
+
+// ---- triggers from the session --------------------------------------------------------------
+
+/// The interviewer started speaking: a pending automatic answer is no longer wanted.
+pub fn on_them_speech_started(app: &AppHandle) {
+    let m = manager(app);
+    lock(&m.inner).debounce_token += 1;
+}
+
+/// The interviewer finished an utterance.
+pub fn on_them_utterance(app: &AppHandle, text: String) {
+    if !should_auto_answer(&answer_settings(app), &text) {
+        return;
+    }
+    let token = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        inner.debounce_token += 1;
+        inner.debounce_token
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(AUTO_DEBOUNCE).await;
+        let still_latest = lock(&manager(&app).inner).debounce_token == token;
+        if still_latest {
+            // A new question replaces whatever is being answered.
+            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text));
+        }
+    });
+}
+
+/// The transcript was cleared: forget context and stop answering.
+pub fn on_cleared(app: &AppHandle) {
+    stop(app);
+    let m = manager(app);
+    lock(&m.inner).window.reset();
+}
+
+// ---- generation -----------------------------------------------------------------------------
+
+fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>) {
+    let api_key = match secrets::get(SecretName::Anthropic) {
+        Ok(Some(k)) => k,
+        Ok(None) => {
+            warn(app, "Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.");
+            return;
+        }
+        Err(e) => {
+            warn(app, format!("Не вдалося прочитати ключ Anthropic: {e}"));
+            return;
+        }
+    };
+    let preset = {
+        let m = manager(app);
+        let p = lock(&m.presets);
+        p.active().clone()
+    };
+    let (closed, open) = {
+        let session = app.state::<SessionManager>();
+        let store = session.transcript();
+        let t = lock(&store);
+        (t.closed_lines(), t.open_lines())
+    };
+
+    let m = manager(app);
+    let mut inner = lock(&m.inner);
+    let ctx = inner.window.build(&closed, &open);
+    let body = build_request(&preset, &ctx, &task);
+    if let Some((old_id, handle)) = inner.current.take() {
+        handle.abort();
+        emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
+    }
+    inner.next_id += 1;
+    let id = inner.next_id;
+    emit(
+        app,
+        EVT_START,
+        StartEvent { id, trigger, preset: preset.name.clone(), model: preset.model.clone(), question },
+    );
+
+    let task_app = app.clone();
+    let handle = tauri::async_runtime::spawn(async move {
+        let client = ClaudeClient::new(api_key.clone());
+        let delta_app = task_app.clone();
+        let result = client
+            .stream(&body, |event| {
+                if let LlmEvent::TextDelta(text) = event {
+                    emit(&delta_app, EVT_DELTA, DeltaEvent { id, text });
+                }
+            })
+            .await;
+        match result {
+            Ok(outcome) => {
+                log::info!(
+                    "answer {id}: {:?}, in {} (cache read {}, write {}), out {}",
+                    outcome.stop_reason,
+                    outcome.usage.input_tokens,
+                    outcome.usage.cache_read_input_tokens,
+                    outcome.usage.cache_creation_input_tokens,
+                    outcome.usage.output_tokens
+                );
+                emit(
+                    &task_app,
+                    EVT_DONE,
+                    DoneEvent { id, stop_reason: outcome.stop_reason, stopped: false, usage: outcome.usage },
+                );
+            }
+            Err(e) => emit(&task_app, EVT_ERROR, ErrorEvent { id, message: e.to_string() }),
+        }
+        finish(&task_app, id);
+        maybe_summarise(&task_app, api_key);
+    });
+    inner.current = Some((id, handle));
+}
+
+fn finish(app: &AppHandle, id: u64) {
+    let m = manager(app);
+    let mut inner = lock(&m.inner);
+    if inner.current.as_ref().is_some_and(|(cur, _)| *cur == id) {
+        inner.current = None;
+    }
+}
+
+/// Folds old transcript into the summary in the background when the verbatim part is large.
+fn maybe_summarise(app: &AppHandle, api_key: String) {
+    let closed = {
+        let session = app.state::<SessionManager>();
+        let store = session.transcript();
+        let t = lock(&store);
+        t.closed_lines()
+    };
+    let job = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        if inner.summarising {
+            return;
+        }
+        let Some(job) = inner.window.pending_summary(&closed) else { return };
+        inner.summarising = true;
+        job
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let body = build_summary_request(job.previous.as_deref(), &job.lines);
+        let mut text = String::new();
+        let result = ClaudeClient::new(api_key)
+            .stream(&body, |e| {
+                if let LlmEvent::TextDelta(t) = e {
+                    text.push_str(&t);
+                }
+            })
+            .await;
+        let m = manager(&app);
+        let mut inner = lock(&m.inner);
+        inner.summarising = false;
+        match result {
+            Ok(_) if !text.trim().is_empty() => inner.window.apply_summary(job.upto, text),
+            Ok(_) => log::warn!("summary came back empty"),
+            Err(e) => log::warn!("summary failed: {e}"),
+        }
+    });
+}
+
+pub fn stop(app: &AppHandle) {
+    let current = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        inner.debounce_token += 1;
+        inner.current.take()
+    };
+    if let Some((id, handle)) = current {
+        handle.abort();
+        emit(app, EVT_DONE, DoneEvent { id, stop_reason: None, stopped: true, usage: Usage::default() });
+    }
+}
+
+fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+    if let Err(e) = app.emit(event, payload) {
+        log::error!("failed to emit {event}: {e}");
+    }
+}
+
+// ---- presets --------------------------------------------------------------------------------
+
+fn snapshot(store: &PresetStore) -> PresetsSnapshot {
+    PresetsSnapshot {
+        presets: store.list().to_vec(),
+        active_id: store.active().id.clone(),
+        models: MODELS.iter().map(|(id, label)| ModelOption { id, label }).collect(),
+    }
+}
+
+/// Applies a change to the presets, saves them and tells the UI.
+fn change_presets<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&mut PresetStore) -> Result<T, PresetError>,
+) -> Result<T, String> {
+    let m = manager(app);
+    let mut store = lock(&m.presets);
+    let out = f(&mut store).map_err(|e| e.to_string())?;
+    if let Err(e) = store.save() {
+        warn(app, format!("Не вдалося зберегти пресети: {e}"));
+    }
+    emit(app, EVT_PRESETS, snapshot(&store));
+    Ok(out)
+}
+
+pub fn cycle_preset(app: &AppHandle, delta: i32) {
+    let _ = change_presets(app, |s| {
+        s.cycle(delta);
+        Ok(())
+    });
+}
+
+// ---- Tauri commands -------------------------------------------------------------------------
+
+/// Manual answer: for the selected transcript text if any, else for the last N seconds.
+#[tauri::command]
+pub fn answer_now(app: AppHandle, selection: Option<String>) {
+    match selection.filter(|s| !s.trim().is_empty()) {
+        Some(text) => start(&app, Trigger::Selection, Task::Selection { text: text.clone() }, Some(text)),
+        None => {
+            let window_ms = u64::from(answer_settings(&app).manual_window_secs) * 1000;
+            let excerpt = {
+                let session = app.state::<SessionManager>();
+                let store = session.transcript();
+                let t = lock(&store);
+                prompt::format_lines(&t.lines_since(now_ms().saturating_sub(window_ms)))
+            };
+            start(&app, Trigger::Manual, Task::Recent { excerpt }, None);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn stop_answer(app: AppHandle) {
+    stop(&app);
+}
+
+#[tauri::command]
+pub fn get_answer_settings(state: tauri::State<'_, AppState>) -> AnswerSettings {
+    lock(&state.settings).answer.clone()
+}
+
+#[tauri::command]
+pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
+    {
+        let state = app.state::<AppState>();
+        lock(&state.settings).answer = AnswerSettings {
+            manual_window_secs: settings.manual_window_secs.clamp(10, 600),
+            ..settings
+        };
+    }
+    crate::overlay::persist(&app);
+}
+
+#[tauri::command]
+pub fn get_presets(state: tauri::State<'_, AnswerManager>) -> PresetsSnapshot {
+    snapshot(&lock(&state.presets))
+}
+
+#[tauri::command]
+pub fn save_preset(app: AppHandle, preset: Preset) -> Result<(), String> {
+    change_presets(&app, |s| s.upsert(preset))
+}
+
+#[tauri::command]
+pub fn new_preset_id() -> String {
+    crate::presets::new_id()
+}
+
+#[tauri::command]
+pub fn delete_preset(app: AppHandle, id: String) -> Result<(), String> {
+    change_presets(&app, |s| s.delete(&id))
+}
+
+#[tauri::command]
+pub fn duplicate_preset(app: AppHandle, id: String) -> Result<Preset, String> {
+    change_presets(&app, |s| s.duplicate(&id))
+}
+
+#[tauri::command]
+pub fn set_active_preset(app: AppHandle, id: String) -> Result<(), String> {
+    change_presets(&app, |s| s.set_active(&id))
+}
+
+#[tauri::command]
+pub fn reset_presets(app: AppHandle) -> Result<(), String> {
+    change_presets(&app, |s| {
+        s.reset();
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_answers_questions_only_by_default() {
+        let s = AnswerSettings::default();
+        assert!(should_auto_answer(&s, "Що таке замикання в JavaScript?"));
+        assert!(!should_auto_answer(&s, "Добре, дякую, зрозуміло."));
+        assert!(!should_auto_answer(&s, "   "));
+    }
+
+    #[test]
+    fn any_sensitivity_answers_every_real_phrase() {
+        let s = AnswerSettings { sensitivity: AutoSensitivity::Any, ..AnswerSettings::default() };
+        assert!(should_auto_answer(&s, "Добре, дякую, зрозуміло."));
+        assert!(!should_auto_answer(&s, "Ага"));
+    }
+
+    #[test]
+    fn auto_off_never_answers() {
+        let s = AnswerSettings { auto: false, ..AnswerSettings::default() };
+        assert!(!should_auto_answer(&s, "Що таке замикання?"));
+    }
+}

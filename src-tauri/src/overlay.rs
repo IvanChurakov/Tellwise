@@ -283,6 +283,9 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         }
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
+        HotkeyAction::StopGeneration => crate::answer::stop(app),
+        HotkeyAction::NextPreset => crate::answer::cycle_preset(app, 1),
+        HotkeyAction::PrevPreset => crate::answer::cycle_preset(app, -1),
         other => {
             if let Err(e) = app.emit(EVT_HOTKEY, other) {
                 log::error!("failed to forward hotkey {other:?}: {e}");

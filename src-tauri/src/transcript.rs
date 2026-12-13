@@ -5,7 +5,10 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::stt::{Speaker, SttEvent};
+use crate::{
+    llm::prompt::TranscriptLine,
+    stt::{Speaker, SttEvent},
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SegmentView {
@@ -14,6 +17,8 @@ pub struct SegmentView {
     pub final_text: String,
     pub interim_text: String,
     pub closed: bool,
+    /// Unix ms of the last change (manual answers use "the last N seconds").
+    pub at_ms: u64,
 }
 
 #[derive(Default)]
@@ -27,6 +32,13 @@ impl TranscriptStore {
     /// Applies an STT event; returns the segment to upsert in the UI (by `id`), if any.
     /// A closed segment with empty `final_text` means "remove it".
     pub fn apply(&mut self, speaker: Speaker, event: &SttEvent) -> Option<SegmentView> {
+        self.apply_at(speaker, event, now_ms())
+    }
+
+    pub fn apply_at(&mut self, speaker: Speaker, event: &SttEvent, at_ms: u64) -> Option<SegmentView> {
+        if let Some(seg) = self.open.get_mut(&speaker) {
+            seg.at_ms = at_ms;
+        }
         match event {
             SttEvent::Transcript { text, is_final, speech_final } => {
                 let text = text.trim();
@@ -34,6 +46,7 @@ impl TranscriptStore {
                     return None;
                 }
                 let seg = self.open_or_new(speaker);
+                seg.at_ms = at_ms;
                 if *is_final {
                     if !text.is_empty() {
                         if !seg.final_text.is_empty() {
@@ -64,6 +77,23 @@ impl TranscriptStore {
         all
     }
 
+    /// Finished utterances, oldest first; indices are stable until `clear`.
+    pub fn closed_lines(&self) -> Vec<TranscriptLine> {
+        self.closed.iter().map(line).collect()
+    }
+
+    /// Utterances still being spoken (final pieces so far plus interim text).
+    pub fn open_lines(&self) -> Vec<TranscriptLine> {
+        let mut open: Vec<&SegmentView> = self.open.values().collect();
+        open.sort_by_key(|s| s.id);
+        open.into_iter().map(line).filter(|l| !l.text.is_empty()).collect()
+    }
+
+    /// Lines (closed and open) changed at or after `since_ms`, in order.
+    pub fn lines_since(&self, since_ms: u64) -> Vec<TranscriptLine> {
+        self.segments().iter().filter(|s| s.at_ms >= since_ms).map(line).filter(|l| !l.text.is_empty()).collect()
+    }
+
     pub fn clear(&mut self) {
         self.open.clear();
         self.closed.clear();
@@ -79,6 +109,7 @@ impl TranscriptStore {
                 final_text: String::new(),
                 interim_text: String::new(),
                 closed: false,
+                at_ms: now_ms(),
             }
         })
     }
@@ -94,6 +125,22 @@ impl TranscriptStore {
         }
         Some(seg)
     }
+}
+
+fn line(s: &SegmentView) -> TranscriptLine {
+    let text = match (s.final_text.is_empty(), s.interim_text.is_empty()) {
+        (_, true) => s.final_text.clone(),
+        (true, false) => s.interim_text.clone(),
+        (false, false) => format!("{} {}", s.final_text, s.interim_text),
+    };
+    TranscriptLine { speaker: s.speaker, text }
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -190,6 +237,27 @@ mod tests {
         s.apply(Me, &interim("е-е"));
         s.apply(Me, &fin("", true));
         assert!(s.segments().is_empty());
+    }
+
+    #[test]
+    fn closed_and_open_lines_for_the_prompt() {
+        let mut s = TranscriptStore::default();
+        s.apply(Them, &fin("Перше питання?", true));
+        s.apply(Me, &fin("Моя", false));
+        s.apply(Me, &interim("відповідь"));
+        let closed = s.closed_lines();
+        assert_eq!(closed, vec![TranscriptLine { speaker: Them, text: "Перше питання?".into() }]);
+        assert_eq!(s.open_lines(), vec![TranscriptLine { speaker: Me, text: "Моя відповідь".into() }]);
+    }
+
+    #[test]
+    fn lines_since_uses_last_change_time() {
+        let mut s = TranscriptStore::default();
+        s.apply_at(Them, &fin("давно", true), 1_000);
+        s.apply_at(Them, &fin("нещодавно", true), 60_000);
+        s.apply_at(Me, &interim("зараз"), 61_000);
+        let texts: Vec<_> = s.lines_since(30_000).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, vec!["нещодавно", "зараз"]);
     }
 
     #[test]

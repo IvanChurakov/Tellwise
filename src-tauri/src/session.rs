@@ -19,12 +19,13 @@ use crate::{
     secrets::{self, SecretName},
     settings::{SttProviderKind, SttSettings},
     stt::{
-        Speaker, SttEvent, SttLanguage, SttProvider, deepgram::DeepgramProvider,
-        whisper::WhisperProvider, whisper_model,
+        Speaker, SttEvent, SttLanguage, SttProvider,
+        deepgram::DeepgramProvider,
+        whisper::{SharedWhisper, WhisperProvider},
+        whisper_model,
     },
     transcript::{SegmentView, TranscriptStore},
 };
-use whisper_rs::WhisperContext;
 
 pub const EVT_TRANSCRIPT: &str = "transcript://update";
 pub const EVT_TRANSCRIPT_CLEARED: &str = "transcript://cleared";
@@ -140,19 +141,24 @@ fn speaker_label(speaker: Speaker) -> &'static str {
 #[derive(Clone)]
 enum Engine {
     Deepgram { api_key: String },
-    Whisper { ctx: Arc<WhisperContext>, vad_model: Option<String> },
+    /// Both channels share one decoder state (memory); see `SharedWhisper`.
+    Whisper { shared: Arc<SharedWhisper>, vad_model: Option<String> },
 }
 
 impl Engine {
     fn provider(&self) -> Box<dyn SttProvider> {
         match self {
             Engine::Deepgram { api_key } => Box::new(DeepgramProvider::new(api_key.clone())),
-            Engine::Whisper { ctx, vad_model } => {
-                Box::new(WhisperProvider::new(ctx.clone(), vad_model.clone()))
+            Engine::Whisper { shared, vad_model } => {
+                Box::new(WhisperProvider::new(shared.clone(), vad_model.clone()))
             }
         }
     }
 }
+
+/// After this long paused, the Whisper model and its buffers (~2.6 GB of committed memory,
+/// mostly GPU-backed) are released; the next start reloads them in about a second.
+const UNLOAD_AFTER_PAUSE: std::time::Duration = std::time::Duration::from_secs(60);
 
 async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
     match stt.provider {
@@ -163,14 +169,16 @@ async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
             Ok(Engine::Deepgram { api_key })
         }
         SttProviderKind::Whisper => {
-            // Loading a model takes seconds and blocks; keep it off the async workers.
+            // Loading a model takes a second or more and blocks; keep it off async workers.
             let id = stt.whisper_model.clone();
-            let ctx = tauri::async_runtime::spawn_blocking(move || whisper_model::load(&id))
-                .await
-                .map_err(|e| e.to_string())??;
+            let shared = tauri::async_runtime::spawn_blocking(move || {
+                whisper_model::load(&id).and_then(SharedWhisper::new)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
             let vad_model =
                 whisper_model::vad_model_path().map(|p| p.to_string_lossy().into_owned());
-            Ok(Engine::Whisper { ctx, vad_model })
+            Ok(Engine::Whisper { shared, vad_model })
         }
     }
 }
@@ -204,7 +212,7 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
         }
     };
     if lock(&manager(app).inner).generation != generation {
-        return Ok(()); // Paused (or restarted) while the model was loading.
+        return Ok(()); // Paused (or restarted) while the engine was loading.
     }
 
     let channels = [
@@ -301,11 +309,18 @@ fn handle_stt_event(
         }
         SttEvent::Transcript { .. } | SttEvent::UtteranceEnd | SttEvent::SpeechStarted => {}
     }
+    if speaker == Speaker::Them && event == SttEvent::SpeechStarted {
+        crate::answer::on_them_speech_started(app);
+    }
     let update = lock(transcript).apply(speaker, &event);
-    if let Some(segment) = update
-        && let Err(e) = app.emit(EVT_TRANSCRIPT, segment)
-    {
+    let Some(segment) = update else { return };
+    let finished_question =
+        (speaker == Speaker::Them && segment.closed).then(|| segment.final_text.clone());
+    if let Err(e) = app.emit(EVT_TRANSCRIPT, segment) {
         log::error!("failed to emit transcript update: {e}");
+    }
+    if let Some(text) = finished_question.filter(|t| !t.is_empty()) {
+        crate::answer::on_them_utterance(app, text);
     }
 }
 
@@ -323,6 +338,24 @@ pub fn stop(app: &AppHandle) {
     // Dropping the handles stops capture threads; the STT sessions then close themselves.
     drop(captures);
     emit_state(app);
+    schedule_model_unload(app);
+}
+
+/// Releases the Whisper model if listening stays paused for `UNLOAD_AFTER_PAUSE`.
+fn schedule_model_unload(app: &AppHandle) {
+    let generation = lock(&manager(app).inner).generation;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(UNLOAD_AFTER_PAUSE).await;
+        let still_paused = {
+            let m = manager(&app);
+            let inner = lock(&m.inner);
+            !inner.listening && inner.generation == generation
+        };
+        if still_paused {
+            whisper_model::unload();
+        }
+    });
 }
 
 /// Hotkey / button entry point; never blocks the caller.
@@ -343,6 +376,7 @@ pub fn toggle(app: &AppHandle) {
 pub fn clear(app: &AppHandle) {
     let m = manager(app);
     lock(&m.transcript).clear();
+    crate::answer::on_cleared(app);
     if let Err(e) = app.emit(EVT_TRANSCRIPT_CLEARED, ()) {
         log::error!("failed to emit transcript clear: {e}");
     }

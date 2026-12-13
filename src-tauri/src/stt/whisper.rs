@@ -6,7 +6,7 @@
 //! once more as the final result. The events match the streaming providers, so the transcript
 //! and answer triggers do not care which provider runs.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, oneshot};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperState};
@@ -28,18 +28,34 @@ const MIN_CLIP: usize = RATE + RATE / 10;
 const NO_SPEECH_MAX: f32 = 0.6;
 const THREADS: i32 = 4;
 
+/// One decoder state shared by both channels. A state holds ~850 MB of buffers, and a
+/// decode takes ~0.3 s on the GPU, so taking turns costs far less than a second state.
+pub struct SharedWhisper {
+    // Keeps the model alive for as long as the state that points into it.
+    _ctx: Arc<WhisperContext>,
+    state: Mutex<WhisperState>,
+}
+
+impl SharedWhisper {
+    /// Blocking (allocates GPU buffers).
+    pub fn new(ctx: Arc<WhisperContext>) -> Result<Arc<Self>, String> {
+        let state = ctx.create_state().map_err(|e| format!("Whisper не запустився: {e}"))?;
+        Ok(Arc::new(Self { _ctx: ctx, state: Mutex::new(state) }))
+    }
+}
+
 pub struct WhisperProvider {
-    ctx: Arc<WhisperContext>,
+    shared: Arc<SharedWhisper>,
     vad_model: Option<String>,
 }
 
 impl WhisperProvider {
     /// `vad_model`: Silero model path; without it non-speech audio reaches the decoder.
-    pub fn new(ctx: Arc<WhisperContext>, vad_model: Option<String>) -> Self {
+    pub fn new(shared: Arc<SharedWhisper>, vad_model: Option<String>) -> Self {
         if vad_model.is_none() {
             log::warn!("Silero VAD model missing: Whisper may invent text on music or noise");
         }
-        Self { ctx, vad_model }
+        Self { shared, vad_model }
     }
 }
 
@@ -60,13 +76,13 @@ impl SttProvider for WhisperProvider {
         mut audio: mpsc::Receiver<Vec<i16>>,
         events: mpsc::UnboundedSender<SttEvent>,
     ) -> SessionFuture {
-        let ctx = self.ctx.clone();
+        let shared = self.shared.clone();
         let decoder = Decoder { language, vad_model: self.vad_model.clone() };
         Box::pin(async move {
             let (pcm_tx, pcm_rx) = std::sync::mpsc::channel::<Vec<i16>>();
             let (done_tx, done_rx) = oneshot::channel::<()>();
             let spawned = std::thread::Builder::new().name("whisper-stt".into()).spawn(move || {
-                run(&ctx, &decoder, pcm_rx, &events);
+                run(&shared, &decoder, pcm_rx, &events);
                 let _ = done_tx.send(());
             });
             if let Err(e) = spawned {
@@ -110,7 +126,7 @@ enum Pass {
 }
 
 fn run(
-    ctx: &WhisperContext,
+    shared: &SharedWhisper,
     decoder: &Decoder,
     audio: std::sync::mpsc::Receiver<Vec<i16>>,
     events: &mpsc::UnboundedSender<SttEvent>,
@@ -118,13 +134,7 @@ fn run(
     let emit = |e: SttEvent| {
         let _ = events.send(e);
     };
-    let mut state = match ctx.create_state() {
-        Ok(s) => s,
-        Err(e) => {
-            emit(SttEvent::Fatal(format!("Whisper не запустився: {e}")));
-            return;
-        }
-    };
+    let lock = || shared.state.lock().unwrap_or_else(|p| p.into_inner());
     emit(SttEvent::Connected);
 
     let mut segmenter = Segmenter::new();
@@ -149,8 +159,14 @@ fn run(
                 VadEvent::Ended { audio, forced } => {
                     interim_at = 0;
                     utterance_lang = None;
-                    let text = decode_or_warn(&mut state, &audio, decoder, Pass::Final, None, &emit);
-                    log::debug!("whisper: utterance {} ms -> {} chars", audio.len() / 16, text.chars().count());
+                    // Finals wait for the shared state; they must not be lost.
+                    let text =
+                        decode_or_warn(&mut lock(), &audio, decoder, Pass::Final, None, &emit);
+                    log::debug!(
+                        "whisper: utterance {} ms -> {} chars",
+                        audio.len() / 16,
+                        text.chars().count()
+                    );
                     emit(SttEvent::Transcript { text, is_final: true, speech_final: !forced });
                 }
             }
@@ -159,6 +175,9 @@ fn run(
             && current.len() >= INTERIM_MIN
             && current.len() >= interim_at + INTERIM_STEP
         {
+            // Interim text is optional: if the other channel is decoding, try again with the
+            // next chunk instead of waiting.
+            let Ok(mut state) = shared.state.try_lock() else { continue };
             interim_at = current.len();
             let current = current.to_vec();
             if decoder.language == SttLanguage::Auto && utterance_lang.is_none() {
@@ -166,13 +185,14 @@ fn run(
             }
             let text =
                 decode_or_warn(&mut state, &current, decoder, Pass::Interim, utterance_lang, &emit);
+            drop(state);
             if !text.is_empty() {
                 emit(SttEvent::Transcript { text, is_final: false, speech_final: false });
             }
         }
     }
     if let Some(rest) = segmenter.flush() {
-        let text = decode_or_warn(&mut state, &rest, decoder, Pass::Final, None, &emit);
+        let text = decode_or_warn(&mut lock(), &rest, decoder, Pass::Final, None, &emit);
         emit(SttEvent::Transcript { text, is_final: true, speech_final: true });
     }
 }
@@ -414,7 +434,7 @@ mod live_tests {
             .unwrap()
             .unwrap();
         let vad = whisper_model::vad_model_path().map(|p| p.to_string_lossy().into_owned());
-        let provider = WhisperProvider::new(ctx, vad);
+        let provider = WhisperProvider::new(SharedWhisper::new(ctx).unwrap(), vad);
         let (atx, arx) = mpsc::channel(1000);
         let (etx, mut erx) = mpsc::unbounded_channel();
         let session = tokio::spawn(provider.session(env_lang(), arx, etx));

@@ -258,9 +258,23 @@ mod live_tests {
         assert!(chunks.iter().all(|c| c.samples.len() == crate::audio::CHUNK_SAMPLES));
     }
 
+    /// Mean level of 100 ms loopback chunks over `ms` (0 if nothing was delivered).
+    fn loopback_mean_level(ms: u64) -> (usize, f32) {
+        let (tx, mut rx) = mpsc::channel(100);
+        let handle = start(Source::Loopback(None), tx, |e| panic!("stream error: {e}")).unwrap();
+        std::thread::sleep(Duration::from_millis(ms));
+        drop(handle);
+        let chunks = collect(&mut rx);
+        let mean = chunks.iter().map(|c| c.level).sum::<f32>() / chunks.len().max(1) as f32;
+        (chunks.len(), mean)
+    }
+
+    /// Loopback level depends on the system/device volume, so the tone is compared with what
+    /// the same device delivers without it rather than with an absolute threshold.
     #[test]
     #[ignore = "plays a quiet 440 Hz tone"]
     fn live_loopback_hears_playback() {
+        let (_, baseline) = loopback_mean_level(1000);
         let host = cpal::default_host();
         let out = host.default_output_device().unwrap();
         let cfg = out.default_output_config().unwrap();
@@ -283,17 +297,14 @@ mod live_tests {
             )
             .unwrap();
         tone.play().unwrap();
-
-        let (tx, mut rx) = mpsc::channel(100);
-        let handle = start(Source::Loopback(None), tx, |e| panic!("stream error: {e}")).unwrap();
-        std::thread::sleep(Duration::from_millis(1500));
-        drop(handle);
+        let (count, with_tone) = loopback_mean_level(1500);
         drop(tone);
-        let chunks = collect(&mut rx);
-        let max = chunks.iter().map(|c| c.level).fold(0.0, f32::max);
-        println!("loopback chunks: {}, max level {max:.2}", chunks.len());
-        assert!(chunks.len() >= 10, "got {}", chunks.len());
-        assert!(max > 0.3, "loopback did not hear the tone (max level {max})");
+        println!("loopback chunks: {count}, mean level {with_tone:.2} (without tone {baseline:.2})");
+        assert!(count >= 10, "got {count}");
+        assert!(
+            with_tone > baseline + 0.05,
+            "loopback did not hear the tone ({with_tone:.2} vs {baseline:.2} without it)"
+        );
     }
 }
 

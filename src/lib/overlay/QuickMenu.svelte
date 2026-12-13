@@ -4,14 +4,17 @@
     apiKeyStatus,
     deleteApiKey,
     downloadWhisperModel,
+    getAnswerSettings,
     getAudioConfig,
     listAudioDevices,
     listWhisperModels,
     onModelDownload,
+    setAnswerSettings,
     setApiKey,
     setAudioConfig,
     setCaptureProtection,
     setOpacity,
+    type AnswerSettings,
     type AudioConfig,
     type AudioDevices,
     type DownloadProgress,
@@ -30,6 +33,24 @@
   let config = $state<AudioConfig | null>(null)
   let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
   let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '' })
+  let answer = $state<AnswerSettings | null>(null)
+  let models = $state<WhisperModelInfo[]>([])
+  let progress = $state<DownloadProgress | null>(null)
+  const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
+
+  const engines: { value: SttProviderKind; label: string; hint: string }[] = [
+    { value: 'deepgram', label: 'Deepgram', hint: 'хмара, потрібен ключ' },
+    { value: 'whisper', label: 'Whisper', hint: 'локально, безкоштовно' },
+  ]
+
+  const formatMb = (bytes: number) => `${Math.round(bytes / 1_000_000)} МБ`
+
+  function updateAnswer(patch: Partial<AnswerSettings>) {
+    if (!answer) return
+    answer = { ...answer, ...patch }
+    const next = answer
+    run(() => setAnswerSettings(next))
+  }
 
   const languages: { value: SttLanguage; label: string }[] = [
     { value: 'auto', label: 'Авто (uk/en)' },
@@ -45,23 +66,13 @@
     }
   }
 
-  let models = $state<WhisperModelInfo[]>([])
-  let progress = $state<DownloadProgress | null>(null)
-  const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
-
-  const engines: { value: SttProviderKind; label: string; hint: string }[] = [
-    { value: 'whisper', label: 'Whisper', hint: 'локально, безкоштовно' },
-    { value: 'deepgram', label: 'Deepgram', hint: 'хмара, потрібен ключ' },
-  ]
-
-  const formatMb = (bytes: number) => `${Math.round(bytes / 1_000_000)} МБ`
-
   onMount(() => {
     run(async () => {
-      ;[devices, config, keys, models] = await Promise.all([
+      ;[devices, config, keys, answer, models] = await Promise.all([
         listAudioDevices(),
         getAudioConfig(),
         apiKeyStatus(),
+        getAnswerSettings(),
         listWhisperModels(),
       ])
     })
@@ -156,12 +167,9 @@
         {#if selectedModel && !selectedModel.downloaded}
           {#if progress && progress.id === selectedModel.id}
             <div class="progress" aria-label="Завантаження моделі">
-              <span style:width="{progress.total ? (progress.received / progress.total) * 100 : 0}%"
-              ></span>
+              <span style:width="{progress.total ? (progress.received / progress.total) * 100 : 0}%"></span>
             </div>
-            <p class="hint">
-              Завантаження… {formatMb(progress.received)} з {formatMb(progress.total)}
-            </p>
+            <p class="hint">Завантаження… {formatMb(progress.received)} з {formatMb(progress.total)}</p>
           {:else}
             <button onclick={() => download(selectedModel.id)} disabled={progress !== null}>
               Завантажити модель ({formatMb(selectedModel.size_bytes)})
@@ -169,7 +177,7 @@
             <p class="hint">Модель завантажується з huggingface.co один раз і працює офлайн.</p>
           {/if}
         {:else if selectedModel}
-          <p class="hint ok">Модель завантажена, працює без інтернету.</p>
+          <p class="hint ok">Модель завантажена. Під час прослуховування Whisper займає ~2,6 ГБ пам'яті; через хвилину паузи вона звільняється.</p>
         {/if}
       {/if}
     </section>
@@ -215,6 +223,38 @@
               updateConfig({ language_them: e.currentTarget.value as SttLanguage })}>
             {#each languages as l (l.value)}<option value={l.value}>{l.label}</option>{/each}
           </select>
+        </label>
+      </div>
+    </section>
+  {/if}
+
+  {#if answer}
+    <section>
+      <h3>Відповіді</h3>
+      <label class="row">
+        <input type="checkbox" checked={answer.auto} onchange={(e) => updateAnswer({ auto: e.currentTarget.checked })} />
+        <span>Автоматично, коли співрозмовник закінчив</span>
+      </label>
+      <div class="pair">
+        <label class="field">
+          <span class="label">Реагувати на</span>
+          <select
+            value={answer.sensitivity}
+            disabled={!answer.auto}
+            onchange={(e) => updateAnswer({ sensitivity: e.currentTarget.value as AnswerSettings['sensitivity'] })}>
+            <option value="questions">лише питання</option>
+            <option value="any">будь-яку фразу</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="label">Вручну: останні, с</span>
+          <input
+            type="number"
+            min="10"
+            max="600"
+            step="10"
+            value={answer.manual_window_secs}
+            onchange={(e) => updateAnswer({ manual_window_secs: Number(e.currentTarget.value) })} />
         </label>
       </div>
     </section>
@@ -306,7 +346,8 @@
     font-variant-numeric: tabular-nums;
   }
   select,
-  input[type='password'] {
+  input[type='password'],
+  input[type='number'] {
     width: 100%;
     min-width: 0;
     padding: 4px 6px;
