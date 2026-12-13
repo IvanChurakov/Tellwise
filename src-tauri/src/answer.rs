@@ -216,16 +216,21 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     );
 
     let task_app = app.clone();
+    let preset_name = preset.name.clone();
+    let history_question = history_question(&task);
     let handle = tauri::async_runtime::spawn(async move {
         let client = ClaudeClient::new(api_key.clone());
         let delta_app = task_app.clone();
+        let mut full_text = String::new();
         let result = client
             .stream(&body, |event| {
                 if let LlmEvent::TextDelta(text) = event {
+                    full_text.push_str(&text);
                     emit(&delta_app, EVT_DELTA, DeltaEvent { id, text });
                 }
             })
             .await;
+        crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &full_text);
         match result {
             Ok(outcome) => {
                 log::info!(
@@ -248,6 +253,19 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         maybe_summarise(&task_app, api_key);
     });
     inner.current = Some((id, handle));
+}
+
+/// What the history file names as the question for an answer.
+fn history_question(task: &Task) -> Option<String> {
+    match task {
+        Task::Question { question } => Some(question.clone()),
+        Task::Selection { text } => Some(text.clone()),
+        Task::Screenshot { note } => Some(match note {
+            Some(n) => format!("скріншот: {n}"),
+            None => "скріншот".into(),
+        }),
+        Task::Recent { .. } => None,
+    }
 }
 
 fn finish(app: &AppHandle, id: u64) {

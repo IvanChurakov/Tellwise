@@ -14,7 +14,8 @@
     snapshot,
     onClose,
     onError,
-  }: { snapshot: PresetsSnapshot; onClose: () => void; onError: (msg: string) => void } = $props()
+    page = false,
+  }: { snapshot: PresetsSnapshot; onClose: () => void; onError: (msg: string) => void; page?: boolean } = $props()
 
   // The editor starts from the active preset once; later snapshot updates must not overwrite
   // what the user is typing.
@@ -97,10 +98,10 @@
   const isSaved = $derived(snapshot.presets.some((p) => p.id === selectedId))
 </script>
 
-<div class="editor" role="dialog" aria-label="Пресети">
+<div class="editor" class:page role="dialog" aria-label="Пресети">
   <div class="head">
     <h3>Пресети</h3>
-    <button class="icon" title="Закрити" onclick={onClose}>✕</button>
+    {#if !page}<button class="icon" title="Закрити" onclick={onClose}>✕</button>{/if}
   </div>
 
   <div class="row">
@@ -185,6 +186,15 @@
     background: var(--panel-solid);
     font-size: 12px;
     overflow-y: auto;
+  }
+  .editor.page {
+    position: static;
+    padding: 0;
+    background: none;
+    overflow: visible;
+  }
+  .editor.page .field.grow {
+    min-height: 200px;
   }
   .head {
     display: flex;

@@ -233,3 +233,36 @@ export const getScreenshotMode = () => invoke<CaptureMode>('get_screenshot_mode'
 export const setScreenshotMode = (mode: CaptureMode) => invoke<void>('set_screenshot_mode', { mode })
 export const onPendingScreenshot = (cb: (s: PendingShot | null) => void): Promise<UnlistenFn> =>
   listen<PendingShot | null>('screenshot://pending', (e) => cb(e.payload))
+
+// ---- app / settings window -----------------------------------------------------------------
+
+export interface AppFlags {
+  show_tray: boolean
+  save_history: boolean
+  history_dir: string
+}
+export type HotkeyMap = Record<
+  | 'toggle_visibility'
+  | 'answer_now'
+  | 'screenshot'
+  | 'screenshot_region'
+  | 'stop_generation'
+  | 'toggle_click_through'
+  | 'opacity_up'
+  | 'opacity_down'
+  | 'next_preset'
+  | 'prev_preset'
+  | 'toggle_pause'
+  | 'clear_session',
+  string
+>
+
+export const getAppFlags = () => invoke<AppFlags>('get_app_flags')
+export const setShowTray = (enabled: boolean) => invoke<void>('set_show_tray', { enabled })
+export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_history', { enabled })
+export const openSettings = () => invoke<void>('open_settings')
+export const quitApp = () => invoke<void>('quit_app')
+export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
+export const defaultHotkeys = () => invoke<HotkeyMap>('default_hotkeys')
+export const setHotkeys = (hotkeys: HotkeyMap) => invoke<string[]>('set_hotkeys', { hotkeys })
+export const suspendHotkeys = (suspended: boolean) => invoke<string[]>('suspend_hotkeys', { suspended })

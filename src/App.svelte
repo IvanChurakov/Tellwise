@@ -96,7 +96,7 @@
   {/if}
 
   <section class="zone transcript" aria-label="Транскрипт">
-    <Transcript bind:this={transcript} {segments} onError={toast} />
+    <Transcript bind:this={transcript} {segments} listening={session.listening} onError={toast} />
   </section>
 
   <section class="zone answer" aria-label="Відповідь Claude">

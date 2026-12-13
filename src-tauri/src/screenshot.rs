@@ -308,11 +308,33 @@ fn start_region(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .shadow(false)
         .focused(true)
+        .visible(false)
         .content_protected(protected)
         .build();
-    if let Err(e) = built {
-        *lock(&manager(app).region) = None;
-        return Err(format!("Не вдалося відкрити вибір області: {e}"));
+    let window = match built {
+        Ok(w) => w,
+        Err(e) => {
+            *lock(&manager(app).region) = None;
+            return Err(format!("Не вдалося відкрити вибір області: {e}"));
+        }
+    };
+    // Keep the transient selection window out of Alt+Tab, like the overlay. Window
+    // subclassing only works on the thread that owns the window, i.e. the main thread.
+    let shown = window.clone();
+    let queued = window.run_on_main_thread(move || {
+        #[cfg(windows)]
+        if let Ok(hwnd) = shown.hwnd()
+            && let Err(e) = crate::win32::install_tool_window_guard(hwnd)
+        {
+            log::warn!("region window style: {e}");
+        }
+        let _ = shown.show();
+        let _ = shown.set_focus();
+    });
+    if let Err(e) = queued {
+        log::warn!("region window: {e}");
+        let _ = window.show();
+        let _ = window.set_focus();
     }
     Ok(())
 }

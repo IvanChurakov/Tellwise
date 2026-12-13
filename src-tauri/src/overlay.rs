@@ -133,6 +133,12 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             })?;
     }
 
+    if loaded.show_tray
+        && let Err(e) = crate::tray::apply(app, true)
+    {
+        log::warn!("tray icon: {e}");
+    }
+
     let warnings = hotkeys::register_all(app, &loaded.hotkeys);
     for w in &warnings {
         log::warn!("{w}");
@@ -239,6 +245,54 @@ fn show_without_stealing_focus(app: &AppHandle, window: &WebviewWindow) -> tauri
     Ok(())
 }
 
+pub const SETTINGS_LABEL: &str = "settings";
+
+/// Opens (or focuses) the settings window.
+pub fn open_settings_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        // Windows refuses a plain focus change from the tray or the overlay;
+        // a brief topmost brings the window up without stealing focus for good.
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_focus();
+        return;
+    }
+    let protected = lock(&app.state::<AppState>().settings).capture_protection;
+    // Building a webview from a sync command or event handler deadlocks on Windows
+    // (WebView2), so build it off the calling thread.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let built = tauri::WebviewWindowBuilder::new(
+            &app,
+            SETTINGS_LABEL,
+            tauri::WebviewUrl::App("index.html?view=settings".into()),
+        )
+        .title("Interview Helper — налаштування")
+        .inner_size(760.0, 820.0)
+        .min_inner_size(560.0, 480.0)
+        .center()
+        .content_protected(protected)
+        .build();
+        match built {
+            Ok(window) => {
+                // Recording may have suspended the hotkeys; never leave them off.
+                let handle = app.clone();
+                window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        let map = lock(&handle.state::<AppState>().settings).hotkeys.clone();
+                        for w in hotkeys::register_all(&handle, &map) {
+                            warn(&handle, w);
+                        }
+                    }
+                });
+            }
+            Err(e) => warn(&app, format!("Не вдалося відкрити налаштування: {e}")),
+        }
+    });
+}
+
 pub fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let window = overlay_window(app).ok_or("overlay window missing")?;
     window
@@ -260,6 +314,9 @@ pub fn apply_capture_protection(app: &AppHandle, enabled: bool) -> Result<(), St
     window
         .set_content_protected(enabled)
         .map_err(|e| format!("Не вдалося змінити захист від захоплення: {e}"))?;
+    if let Some(settings) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = settings.set_content_protected(enabled);
+    }
     lock(&app.state::<AppState>().settings).capture_protection = enabled;
     emit_state(app);
     persist(app);
@@ -380,4 +437,84 @@ mod tests {
         assert_eq!(clamp_opacity(0.456), 0.46);
         assert_eq!(clamp_opacity(f64::NAN), MAX_OPACITY);
     }
+}
+
+// ---- app-level settings and lifecycle ---------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct AppFlags {
+    pub show_tray: bool,
+    pub save_history: bool,
+    pub history_dir: String,
+}
+
+#[tauri::command]
+pub fn get_app_flags(state: State<'_, AppState>) -> AppFlags {
+    let s = lock(&state.settings);
+    AppFlags {
+        show_tray: s.show_tray,
+        save_history: s.save_history,
+        history_dir: crate::history::sessions_dir().to_string_lossy().into_owned(),
+    }
+}
+
+#[tauri::command]
+pub fn set_show_tray(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::tray::apply(&app, enabled)?;
+    lock(&app.state::<AppState>().settings).show_tray = enabled;
+    persist(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_save_history(app: AppHandle, enabled: bool) {
+    lock(&app.state::<AppState>().settings).save_history = enabled;
+    if enabled {
+        crate::history::new_session(&app);
+    }
+    persist(&app);
+}
+
+#[tauri::command]
+pub fn open_settings(app: AppHandle) {
+    open_settings_window(&app);
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+pub fn get_hotkeys(state: State<'_, AppState>) -> crate::settings::HotkeyMap {
+    lock(&state.settings).hotkeys.clone()
+}
+
+#[tauri::command]
+pub fn default_hotkeys() -> crate::settings::HotkeyMap {
+    crate::settings::HotkeyMap::default()
+}
+
+/// Saves and re-registers hotkeys; returns warnings (invalid, duplicate or taken combos).
+#[tauri::command]
+pub fn set_hotkeys(app: AppHandle, hotkeys: crate::settings::HotkeyMap) -> Vec<String> {
+    let warnings = hotkeys::register_all(&app, &hotkeys);
+    lock(&app.state::<AppState>().settings).hotkeys = hotkeys;
+    persist(&app);
+    warnings
+}
+
+/// Suspends global hotkeys while the settings window records a new combination
+/// (otherwise a combination already in use would fire instead of being recorded).
+#[tauri::command]
+pub fn suspend_hotkeys(app: AppHandle, suspended: bool) -> Vec<String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    if suspended {
+        if let Err(e) = app.global_shortcut().unregister_all() {
+            return vec![format!("Не вдалося тимчасово зняти гарячі клавіші: {e}")];
+        }
+        return Vec::new();
+    }
+    let map = lock(&app.state::<AppState>().settings).hotkeys.clone();
+    hotkeys::register_all(&app, &map)
 }

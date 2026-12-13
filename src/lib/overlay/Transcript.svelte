@@ -2,7 +2,11 @@
   import { tick } from 'svelte'
   import { answerNow, type Segment } from '../ipc'
 
-  let { segments, onError }: { segments: Segment[]; onError: (msg: string) => void } = $props()
+  let {
+    segments,
+    listening = false,
+    onError,
+  }: { segments: Segment[]; listening?: boolean; onError: (msg: string) => void } = $props()
 
   let container: HTMLElement | undefined = $state()
   let pinnedToBottom = true
@@ -66,7 +70,9 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="transcript" bind:this={container} onscroll={onScroll} onmouseup={onMouseUp} role="log">
   {#if segments.length === 0}
-    <p class="placeholder">Натисніть ▶ (Ctrl+Alt+P), щоб почати слухати.</p>
+    <p class="placeholder">
+      {listening ? 'Слухаю… Текст з’явиться, щойно хтось заговорить.' : 'Натисніть ▶ (Ctrl+Alt+P), щоб почати слухати.'}
+    </p>
   {/if}
   {#each segments as s (s.id)}
     <p class="line {s.speaker}">

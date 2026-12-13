@@ -25,6 +25,26 @@ pub enum HotkeyAction {
     ClearSession,
 }
 
+impl HotkeyAction {
+    /// Name shown to the user in warnings.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ToggleVisibility => "«Показати / сховати оверлей»",
+            Self::AnswerNow => "«Відповісти зараз»",
+            Self::Screenshot => "«Скріншот»",
+            Self::ScreenshotRegion => "«Скріншот області»",
+            Self::StopGeneration => "«Зупинити відповідь»",
+            Self::ToggleClickThrough => "«Click-through»",
+            Self::OpacityUp => "«Прозорість +»",
+            Self::OpacityDown => "«Прозорість −»",
+            Self::NextPreset => "«Наступний пресет»",
+            Self::PrevPreset => "«Попередній пресет»",
+            Self::TogglePause => "«Слухати / пауза»",
+            Self::ClearSession => "«Очистити сесію»",
+        }
+    }
+}
+
 /// Result of validating a hotkey map before registering it.
 #[derive(Debug, Default)]
 pub struct RegistrationPlan {
@@ -61,12 +81,14 @@ pub fn plan_registration(map: &HotkeyMap) -> RegistrationPlan {
             continue;
         }
         let Some(shortcut) = parse(accel) else {
-            plan.warnings.push(format!("Некоректна гаряча клавіша «{accel}» для {action:?}"));
+            plan.warnings.push(format!("Некоректна гаряча клавіша «{accel}» для {}", action.label()));
             continue;
         };
         if let Some(first) = owner.get(&shortcut.id()) {
             plan.warnings.push(format!(
-                "«{accel}» вже призначено для {first:?}; для {action:?} пропущено"
+                "«{accel}» вже призначено для {}; для {} пропущено",
+                first.label(),
+                action.label()
             ));
             continue;
         }
@@ -96,8 +118,9 @@ pub fn register_all<R: Runtime>(app: &AppHandle<R>, map: &HotkeyMap) -> Vec<Stri
                 ids.insert(shortcut.id(), action);
             }
             Err(e) => warnings.push(format!(
-                "Гаряча клавіша «{}» для {action:?} недоступна (можливо, зайнята іншою програмою): {e}",
-                shortcut.into_string()
+                "Гаряча клавіша «{}» для {} недоступна (можливо, зайнята іншою програмою): {e}",
+                shortcut.into_string(),
+                action.label()
             )),
         }
     }
@@ -160,6 +183,8 @@ mod tests {
         assert!(plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ToggleClickThrough));
         assert!(!plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ClearSession));
         assert_eq!(plan.warnings.len(), 1);
+        assert!(plan.warnings[0].contains("«Click-through»"), "{}", plan.warnings[0]);
+        assert!(plan.warnings[0].contains("«Очистити сесію»"), "{}", plan.warnings[0]);
     }
 
     #[test]

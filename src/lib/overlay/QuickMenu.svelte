@@ -9,6 +9,8 @@
     getAudioConfig,
     listAudioDevices,
     listWhisperModels,
+    openSettings,
+    quitApp,
     onModelDownload,
     setAnswerSettings,
     setScreenshotMode,
@@ -29,7 +31,11 @@
     type WhisperModelInfo,
   } from '../ipc'
 
-  let { overlay, onError }: { overlay: OverlayState; onError: (msg: string) => void } = $props()
+  let {
+    overlay,
+    onError,
+    page = false,
+  }: { overlay: OverlayState; onError: (msg: string) => void; page?: boolean } = $props()
 
   const percent = $derived(Math.round(overlay.opacity * 100))
   let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
@@ -121,7 +127,7 @@
   }
 </script>
 
-<div class="menu" role="dialog" aria-label="Швидкі налаштування">
+<div class="menu" class:page role="dialog" aria-label="Швидкі налаштування">
   <section>
     <h3>Вікно</h3>
     <label class="row">
@@ -308,9 +314,32 @@
     {/each}
     <p class="hint">Ключі зберігаються в Диспетчері облікових даних Windows.</p>
   </section>
+
+  {#if !page}
+    <div class="menu-foot">
+      <button onclick={() => run(openSettings)}>Усі налаштування…</button>
+      <button class="link" onclick={() => run(quitApp)}>Вийти з програми</button>
+    </div>
+  {/if}
 </div>
 
 <style>
+  .menu.page {
+    position: static;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .menu-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
   .menu {
     position: absolute;
     top: 34px;

@@ -1,8 +1,12 @@
+use tauri::Manager;
+
 mod answer;
 mod audio;
 mod conversation;
 mod geometry;
+mod history;
 mod hotkeys;
+mod tray;
 mod jsonfile;
 mod llm;
 mod overlay;
@@ -18,6 +22,12 @@ mod win32;
 
 pub fn run() {
     tauri::Builder::default()
+        // Must come first: a second launch just brings the running overlay forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window(overlay::OVERLAY_LABEL) {
+                let _ = w.show();
+            }
+        }))
         .plugin(
             tauri_plugin_log::Builder::default()
                 .level(log::LevelFilter::Info)
@@ -35,6 +45,7 @@ pub fn run() {
         .manage(session::SessionManager::default())
         .manage(answer::AnswerManager::load())
         .manage(screenshot::ScreenshotManager::default())
+        .manage(history::HistoryWriter::new(history::sessions_dir()))
         .setup(|app| overlay::setup(app.handle()))
         .on_window_event(overlay::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +55,15 @@ pub fn run() {
             overlay::set_click_through,
             overlay::set_capture_protection,
             overlay::hide_overlay,
+            overlay::get_app_flags,
+            overlay::set_show_tray,
+            overlay::set_save_history,
+            overlay::open_settings,
+            overlay::quit_app,
+            overlay::get_hotkeys,
+            overlay::default_hotkeys,
+            overlay::set_hotkeys,
+            overlay::suspend_hotkeys,
             secrets::api_key_status,
             secrets::set_api_key,
             secrets::delete_api_key,

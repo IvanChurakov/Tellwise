@@ -155,6 +155,8 @@ pub struct Settings {
     pub opacity: f64,
     pub capture_protection: bool,
     pub show_tray: bool,
+    /// Save transcripts and answers to `sessions\*.md` (off by default).
+    pub save_history: bool,
     pub hotkeys: HotkeyMap,
     pub audio: AudioSettings,
     pub stt: SttSettings,
@@ -169,6 +171,7 @@ impl Default for Settings {
             opacity: DEFAULT_OPACITY,
             capture_protection: true,
             show_tray: false,
+            save_history: false,
             hotkeys: HotkeyMap::default(),
             audio: AudioSettings::default(),
             stt: SttSettings::default(),
@@ -228,6 +231,7 @@ mod tests {
         assert_eq!(s.opacity, 0.9);
         assert!(s.capture_protection);
         assert!(!s.show_tray);
+        assert!(!s.save_history);
         assert_eq!(s.hotkeys.answer_now, "Ctrl+Alt+Enter");
         assert_eq!(s.window, None);
     }
