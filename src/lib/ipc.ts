@@ -130,7 +130,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 
 // ---- answers / presets ---------------------------------------------------------------------
 
-export type Trigger = 'auto' | 'manual' | 'selection'
+export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot'
 export type Effort = 'low' | 'medium' | 'high'
 export type Length = 'concise' | 'detailed'
 export type AnswerLanguage = 'auto' | 'uk' | 'en'
@@ -207,3 +207,29 @@ export const onAnswerError = (cb: (e: AnswerError) => void): Promise<UnlistenFn>
   listen<AnswerError>('answer://error', (e) => cb(e.payload))
 export const onPresets = (cb: (s: PresetsSnapshot) => void): Promise<UnlistenFn> =>
   listen<PresetsSnapshot>('presets://changed', (e) => cb(e.payload))
+
+// ---- screenshots ---------------------------------------------------------------------------
+
+export type CaptureMode = 'monitor' | 'window' | 'region'
+export interface PendingShot {
+  thumbnail: string
+  width: number
+  height: number
+}
+export interface Selection {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export const takeScreenshot = (mode: CaptureMode | null = null) => invoke<void>('take_screenshot', { mode })
+export const regionBackground = () => invoke<string>('region_background')
+export const finishRegion = (selection: Selection | null) => invoke<void>('finish_region', { selection })
+export const getPendingScreenshot = () => invoke<PendingShot | null>('get_pending_screenshot')
+export const discardScreenshot = () => invoke<void>('discard_screenshot')
+export const sendScreenshot = (note: string | null) => invoke<void>('send_screenshot', { note })
+export const getScreenshotMode = () => invoke<CaptureMode>('get_screenshot_mode')
+export const setScreenshotMode = (mode: CaptureMode) => invoke<void>('set_screenshot_mode', { mode })
+export const onPendingScreenshot = (cb: (s: PendingShot | null) => void): Promise<UnlistenFn> =>
+  listen<PendingShot | null>('screenshot://pending', (e) => cb(e.payload))

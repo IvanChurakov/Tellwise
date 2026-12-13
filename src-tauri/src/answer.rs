@@ -36,6 +36,7 @@ pub enum Trigger {
     Auto,
     Manual,
     Selection,
+    Screenshot,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -160,7 +161,7 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
         let still_latest = lock(&manager(&app).inner).debounce_token == token;
         if still_latest {
             // A new question replaces whatever is being answered.
-            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text));
+            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), None);
         }
     });
 }
@@ -174,7 +175,7 @@ pub fn on_cleared(app: &AppHandle) {
 
 // ---- generation -----------------------------------------------------------------------------
 
-fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>) {
+fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>, image: Option<String>) {
     let api_key = match secrets::get(SecretName::Anthropic) {
         Ok(Some(k)) => k,
         Ok(None) => {
@@ -201,7 +202,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let m = manager(app);
     let mut inner = lock(&m.inner);
     let ctx = inner.window.build(&closed, &open);
-    let body = build_request(&preset, &ctx, &task);
+    let body = build_request(&preset, &ctx, &task, image.as_deref());
     if let Some((old_id, handle)) = inner.current.take() {
         handle.abort();
         emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
@@ -350,11 +351,28 @@ pub fn cycle_preset(app: &AppHandle, delta: i32) {
 
 // ---- Tauri commands -------------------------------------------------------------------------
 
-/// Manual answer: for the selected transcript text if any, else for the last N seconds.
+/// Sends the pending screenshot with an optional note.
+pub fn send_pending_screenshot(app: &AppHandle, note: Option<String>) -> bool {
+    let Some(image) = crate::screenshot::take_pending(app) else { return false };
+    let note = note.filter(|n| !n.trim().is_empty());
+    start(app, Trigger::Screenshot, Task::Screenshot { note: note.clone() }, note, Some(image.jpeg_base64));
+    true
+}
+
+#[tauri::command]
+pub fn send_screenshot(app: AppHandle, note: Option<String>) -> Result<(), String> {
+    if send_pending_screenshot(&app, note) { Ok(()) } else { Err("Немає скріншота для надсилання".into()) }
+}
+
+/// Manual answer: a pending screenshot first, then the selected transcript text, else the
+/// last N seconds of conversation.
 #[tauri::command]
 pub fn answer_now(app: AppHandle, selection: Option<String>) {
+    if crate::screenshot::has_pending(&app) && send_pending_screenshot(&app, None) {
+        return;
+    }
     match selection.filter(|s| !s.trim().is_empty()) {
-        Some(text) => start(&app, Trigger::Selection, Task::Selection { text: text.clone() }, Some(text)),
+        Some(text) => start(&app, Trigger::Selection, Task::Selection { text: text.clone() }, Some(text), None),
         None => {
             let window_ms = u64::from(answer_settings(&app).manual_window_secs) * 1000;
             let excerpt = {
@@ -363,7 +381,7 @@ pub fn answer_now(app: AppHandle, selection: Option<String>) {
                 let t = lock(&store);
                 prompt::format_lines(&t.lines_since(now_ms().saturating_sub(window_ms)))
             };
-            start(&app, Trigger::Manual, Task::Recent { excerpt }, None);
+            start(&app, Trigger::Manual, Task::Recent { excerpt }, None, None);
         }
     }
 }

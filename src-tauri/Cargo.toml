@@ -30,6 +30,9 @@ tokio = { version = "1.54.2", features = ["sync", "time", "macros", "rt-multi-th
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "stream", "json"] }
 whisper-rs = { version = "0.16", features = ["vulkan", "log_backend"] }
 sha2 = "0.11.3"
+xcap = "0.10.1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+base64 = "0.23.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

@@ -284,6 +284,11 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
+        HotkeyAction::Screenshot => {
+            let mode = lock(&app.state::<AppState>().settings).screenshot.default_mode;
+            crate::screenshot::take(app, mode);
+        }
+        HotkeyAction::ScreenshotRegion => crate::screenshot::take(app, crate::screenshot::CaptureMode::Region),
         HotkeyAction::NextPreset => crate::answer::cycle_preset(app, 1),
         HotkeyAction::PrevPreset => crate::answer::cycle_preset(app, -1),
         other => {

@@ -36,6 +36,7 @@
     auto: 'Авто',
     manual: 'Вручну',
     selection: 'Виділене',
+    screenshot: 'Скріншот',
   }
 
   function onScroll() {
@@ -164,8 +165,8 @@
 <style>
   .answer {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    height: 100%;
     min-height: 0;
   }
   .bar {

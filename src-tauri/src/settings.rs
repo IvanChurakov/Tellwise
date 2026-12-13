@@ -141,6 +141,13 @@ impl Default for AnswerSettings {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenshotSettings {
+    /// What Ctrl+Alt+S captures.
+    pub default_mode: crate::screenshot::CaptureMode,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -152,6 +159,7 @@ pub struct Settings {
     pub audio: AudioSettings,
     pub stt: SttSettings,
     pub answer: AnswerSettings,
+    pub screenshot: ScreenshotSettings,
 }
 
 impl Default for Settings {
@@ -165,6 +173,7 @@ impl Default for Settings {
             audio: AudioSettings::default(),
             stt: SttSettings::default(),
             answer: AnswerSettings::default(),
+            screenshot: ScreenshotSettings::default(),
         }
     }
 }
@@ -299,6 +308,16 @@ mod tests {
         assert_eq!(s.stt.provider, SttProviderKind::Whisper);
         assert_eq!(s.stt.whisper_model, "small");
         assert_eq!(s.stt.language_me, SttLanguage::Auto);
+    }
+
+    #[test]
+    fn screenshot_mode_default_and_parse() {
+        use crate::screenshot::CaptureMode;
+        assert_eq!(Settings::default().screenshot.default_mode, CaptureMode::Monitor);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"screenshot":{"default_mode":"region"}}"#);
+        assert_eq!(load(&path).screenshot.default_mode, CaptureMode::Region);
     }
 
     #[test]

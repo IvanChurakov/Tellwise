@@ -26,6 +26,7 @@
   import Transcript from './lib/overlay/Transcript.svelte'
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
+  import PendingShot from './lib/overlay/PendingShot.svelte'
 
   let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true })
   let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
@@ -99,6 +100,7 @@
   </section>
 
   <section class="zone answer" aria-label="Відповідь Claude">
+    <PendingShot onError={toast} />
     <Answer onError={toast} />
   </section>
 
@@ -139,7 +141,9 @@
     border-bottom: 1px solid var(--border);
   }
   .answer {
+    display: flex;
     flex: 3;
+    flex-direction: column;
   }
   .toasts {
     display: flex;

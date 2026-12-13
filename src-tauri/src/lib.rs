@@ -7,6 +7,7 @@ mod jsonfile;
 mod llm;
 mod overlay;
 mod presets;
+mod screenshot;
 mod secrets;
 mod session;
 mod settings;
@@ -33,6 +34,7 @@ pub fn run() {
         )
         .manage(session::SessionManager::default())
         .manage(answer::AnswerManager::load())
+        .manage(screenshot::ScreenshotManager::default())
         .setup(|app| overlay::setup(app.handle()))
         .on_window_event(overlay::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -56,6 +58,14 @@ pub fn run() {
             session::list_whisper_models,
             session::download_whisper_model,
             answer::answer_now,
+            answer::send_screenshot,
+            screenshot::take_screenshot,
+            screenshot::region_background,
+            screenshot::finish_region,
+            screenshot::get_pending_screenshot,
+            screenshot::discard_screenshot,
+            screenshot::get_screenshot_mode,
+            screenshot::set_screenshot_mode,
             answer::stop_answer,
             answer::get_answer_settings,
             answer::set_answer_settings,

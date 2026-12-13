@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Overlay window permissions",
-  "windows": ["overlay"],
+  "windows": ["overlay", "region"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

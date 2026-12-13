@@ -5,16 +5,19 @@
     deleteApiKey,
     downloadWhisperModel,
     getAnswerSettings,
+    getScreenshotMode,
     getAudioConfig,
     listAudioDevices,
     listWhisperModels,
     onModelDownload,
     setAnswerSettings,
+    setScreenshotMode,
     setApiKey,
     setAudioConfig,
     setCaptureProtection,
     setOpacity,
     type AnswerSettings,
+    type CaptureMode,
     type AudioConfig,
     type AudioDevices,
     type DownloadProgress,
@@ -34,6 +37,7 @@
   let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
   let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '' })
   let answer = $state<AnswerSettings | null>(null)
+  let shotMode = $state<CaptureMode | null>(null)
   let models = $state<WhisperModelInfo[]>([])
   let progress = $state<DownloadProgress | null>(null)
   const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
@@ -75,6 +79,7 @@
         getAnswerSettings(),
         listWhisperModels(),
       ])
+      shotMode = await getScreenshotMode()
     })
     const unlisten = onModelDownload((p) => (progress = p))
     return () => {
@@ -257,6 +262,26 @@
             onchange={(e) => updateAnswer({ manual_window_secs: Number(e.currentTarget.value) })} />
         </label>
       </div>
+    </section>
+  {/if}
+
+  {#if shotMode}
+    <section>
+      <h3>Скріншоти</h3>
+      <label class="field">
+        <span class="label">Ctrl+Alt+S знімає (Ctrl+Alt+A — завжди область)</span>
+        <select
+          value={shotMode}
+          onchange={(e) => {
+            const mode = e.currentTarget.value as CaptureMode
+            shotMode = mode
+            run(() => setScreenshotMode(mode))
+          }}>
+          <option value="monitor">Монітор під курсором</option>
+          <option value="window">Активне вікно</option>
+          <option value="region">Виділену область</option>
+        </select>
+      </label>
     </section>
   {/if}
 
