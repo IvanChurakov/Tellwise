@@ -16,25 +16,22 @@
     type OverlayState,
     type PresetsSnapshot,
   } from '../ipc'
-  import QuickMenu from '../overlay/QuickMenu.svelte'
+  import SettingsSections from './SettingsSections.svelte'
+  import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from './HotkeyEditor.svelte'
   import WindowTitleBar from '../WindowTitleBar.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
+  import Toasts, { pushToast } from '../Toasts.svelte'
 
-  type Tab = 'general' | 'presets' | 'hotkeys'
+  type Tab = 'general' | 'audio' | 'answers' | 'presets' | 'screenshots' | 'hotkeys' | 'keys' | 'about'
+  const tabs: Tab[] = ['general', 'audio', 'answers', 'presets', 'screenshots', 'hotkeys', 'keys', 'about']
   let tab = $state<Tab>('general')
+  let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
   let flags = $state<AppFlags | null>(null)
-  let toasts = $state<{ id: number; text: string }[]>([])
-  let nextId = 0
-
-  function toast(text: string) {
-    const id = nextId++
-    toasts.push({ id, text })
-    setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), 6000)
-  }
+  const toast = (text: string, action?: string) => pushToast(text, action)
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -47,6 +44,9 @@
   onMount(() => {
     document.documentElement.classList.add('settings-view')
     const unlisten = [onOverlayState((s) => (overlay = s)), onPresets((p) => (presets = p)), onWarning(toast)]
+    getVersion()
+      .then((v) => (version = v))
+      .catch(() => {})
     Promise.all([getOverlayState(), getPresets(), getAppFlags()])
       .then(([o, p, f]) => {
         overlay = o
@@ -62,19 +62,19 @@
 <WindowTitleBar title={t('window.settings_title')} />
 <div class="settings">
   <nav>
-    <button class:active={tab === 'general'} onclick={() => (tab = 'general')}>{t('settings.general')}</button>
-    <button class:active={tab === 'presets'} onclick={() => (tab = 'presets')}>{t('settings.presets')}</button>
-    <button class:active={tab === 'hotkeys'} onclick={() => (tab = 'hotkeys')}>{t('settings.hotkeys')}</button>
+    {#each tabs as id (id)}
+      <button class:active={tab === id} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
+    {/each}
     <span class="spacer"></span>
     <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
   <main>
-    {#each toasts as t (t.id)}<div class="toast">{t.text}</div>{/each}
+    <Toasts />
 
     {#if tab === 'general'}
       {#if overlay}
-        <QuickMenu {overlay} onError={toast} page />
+        <SettingsSections {overlay} onError={toast} sections={['appearance', 'window']} />
       {/if}
       {#if flags}
         <section>
@@ -109,12 +109,28 @@
           <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
         </section>
       {/if}
+    {:else if tab === 'audio' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} />
+    {:else if tab === 'answers' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['answers', 'text']} />
     {:else if tab === 'presets'}
       {#if presets}
         <PresetEditor snapshot={presets} onClose={() => (tab = 'general')} onError={toast} page />
       {/if}
-    {:else}
+    {:else if tab === 'screenshots' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['shots']} />
+    {:else if tab === 'hotkeys'}
       <HotkeyEditor onError={toast} />
+    {:else if tab === 'keys' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['keys']} />
+    {:else if tab === 'about'}
+      <section class="about">
+        <h2>Interview Helper</h2>
+        {#if version}<p class="hint">{t('about.version', { version })}</p>{/if}
+        <h3>{t('about.privacy_title')}</h3>
+        <p>{t('about.privacy')}</p>
+        <p>{t('about.invisible')}</p>
+      </section>
     {/if}
   </main>
 </div>
@@ -209,6 +225,16 @@
     font-size: 11px;
     word-break: break-all;
   }
+  .about h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .about p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.6;
+  }
   .rerun {
     align-self: flex-start;
     margin-top: 4px;
@@ -219,12 +245,5 @@
     color: var(--text);
     font-size: 12px;
     cursor: pointer;
-  }
-  .toast {
-    padding: 6px 10px;
-    border-radius: var(--radius);
-    background: var(--warn-bg);
-    color: var(--warn);
-    font-size: 12px;
   }
 </style>

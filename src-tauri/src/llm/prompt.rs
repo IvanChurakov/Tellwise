@@ -37,6 +37,8 @@ pub enum Task {
     Selection { text: String },
     /// A screenshot is attached (as an image block); `note` is the user's optional comment.
     Screenshot { note: Option<String> },
+    /// The user typed a question or picked a quick action; `previous` is the answer it refers to.
+    FollowUp { question: String, previous: Option<String> },
 }
 
 /// Models with server-side refusal fallback (`fallbacks: "default"`).
@@ -96,6 +98,11 @@ pub fn task_text(task: &Task) -> String {
         }
         Task::Screenshot { .. } => i18n::tf("prompt.task_screenshot", &[("me", &me)]),
         Task::Selection { text } => i18n::tf("prompt.task_selection", &[("me", &me), ("text", &text.trim())]),
+        Task::FollowUp { question, previous: Some(previous) } if !previous.trim().is_empty() => i18n::tf(
+            "prompt.task_followup",
+            &[("me", &me), ("previous", &previous.trim()), ("question", &question.trim())],
+        ),
+        Task::FollowUp { question, .. } => i18n::tf("prompt.task_ask", &[("me", &me), ("question", &question.trim())]),
     }
 }
 
@@ -323,6 +330,17 @@ mod tests {
         assert!(!task_text(&Task::Recent { excerpt: String::new() }).is_empty());
         let t = task_text(&Task::Recent { excerpt: "[Співрозмовник] Як справи з тестами?".into() });
         assert!(t.contains("Як справи з тестами?"));
+    }
+
+    #[test]
+    fn follow_up_quotes_question_and_includes_previous_answer() {
+        let plain = task_text(&Task::FollowUp { question: "А якщо без Redis?".into(), previous: None });
+        assert!(plain.contains("«А якщо без Redis?»"), "{plain}");
+        let with = task_text(&Task::FollowUp {
+            question: "Коротше".into(),
+            previous: Some("Довга відповідь про token bucket".into()),
+        });
+        assert!(with.contains("Довга відповідь про token bucket") && with.contains("«Коротше»"), "{with}");
     }
 
     #[test]

@@ -13,6 +13,8 @@
     'stop_generation',
     'prev_answer',
     'next_answer',
+    'text_bigger',
+    'text_smaller',
     'screenshot',
     'screenshot_region',
     'toggle_pause',

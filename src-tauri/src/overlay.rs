@@ -36,6 +36,7 @@ pub struct OverlayState {
     pub opacity: f64,
     pub click_through: bool,
     pub capture_protection: bool,
+    pub text_scale: f64,
 }
 
 pub struct AppState {
@@ -65,6 +66,7 @@ impl AppState {
             opacity: s.opacity,
             click_through: *lock(&self.click_through),
             capture_protection: s.capture_protection,
+            text_scale: s.text_scale,
         }
     }
 }
@@ -83,11 +85,22 @@ fn overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(OVERLAY_LABEL)
 }
 
+/// A message for the user; `action` names a fix the toast can offer ("setup" = setup wizard).
+#[derive(Debug, Clone, Serialize)]
+pub struct Warning {
+    pub message: String,
+    pub action: Option<&'static str>,
+}
+
 pub(crate) fn warn(app: &AppHandle, message: impl Into<String>) {
-    let message = message.into();
-    log::warn!("{message}");
-    if app.emit(EVT_WARNING, &message).is_err() {
-        lock(&app.state::<AppState>().pending_warnings).push(message);
+    warn_with(app, message, None);
+}
+
+pub(crate) fn warn_with(app: &AppHandle, message: impl Into<String>, action: Option<&'static str>) {
+    let warning = Warning { message: message.into(), action };
+    log::warn!("{}", warning.message);
+    if app.emit(EVT_WARNING, &warning).is_err() {
+        lock(&app.state::<AppState>().pending_warnings).push(warning.message);
     }
 }
 
@@ -396,8 +409,10 @@ pub fn apply_capture_protection(app: &AppHandle, enabled: bool) -> Result<(), St
     window
         .set_content_protected(enabled)
         .map_err(|e| crate::i18n::tf("overlay.err_capture_protection", &[("e", &e)]))?;
-    if let Some(settings) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = settings.set_content_protected(enabled);
+    for (label, w) in app.webview_windows() {
+        if label != OVERLAY_LABEL {
+            let _ = w.set_content_protected(enabled);
+        }
     }
     lock(&app.state::<AppState>().settings).capture_protection = enabled;
     emit_state(app);
@@ -420,6 +435,8 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
             let current = lock(&app.state::<AppState>().settings).opacity;
             apply_opacity(app, step_opacity(current, delta));
         }
+        HotkeyAction::TextBigger => apply_text_scale(app, 1),
+        HotkeyAction::TextSmaller => apply_text_scale(app, -1),
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
@@ -453,6 +470,22 @@ pub fn take_pending_warnings(state: State<'_, AppState>) -> Vec<String> {
 #[tauri::command]
 pub fn set_opacity(app: AppHandle, value: f64) {
     apply_opacity(&app, clamp_opacity(value));
+}
+
+/// `delta_steps` in tenths (+1 bigger, -1 smaller); 0 just re-applies the current scale.
+#[tauri::command]
+pub fn step_text_scale(app: AppHandle, delta_steps: i32) {
+    apply_text_scale(&app, delta_steps);
+}
+
+pub fn apply_text_scale(app: &AppHandle, delta_steps: i32) {
+    {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        s.text_scale = crate::settings::step_text_scale(s.text_scale, delta_steps);
+    }
+    emit_state(app);
+    persist(app);
 }
 
 #[tauri::command]

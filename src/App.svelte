@@ -32,24 +32,17 @@
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
   import PendingShot from './lib/overlay/PendingShot.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
+  import Toasts, { pushToast } from './lib/Toasts.svelte'
 
-  let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true })
+  let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true, text_scale: 1 })
   let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
   let presets = $state<PresetsSnapshot | null>(null)
   let readiness = $state<Readiness | null>(null)
   let editingPresets = $state(false)
-  let toasts = $state<{ id: number; text: string }[]>([])
   let transcript: Transcript | undefined = $state()
-  let nextToastId = 0
-
-  function toast(text: string) {
-    if (toasts.some((t) => t.text === text)) return
-    const id = nextToastId++
-    toasts.push({ id, text })
-    setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), 6000)
-  }
+  const toast = (text: string, action?: string) => pushToast(text, action)
 
   function upsertSegment(s: Segment) {
     const i = segments.findIndex((x) => x.id === s.id)
@@ -87,24 +80,18 @@
         session = s
         segments = t
         presets = p
-        warnings.forEach(toast)
+        warnings.forEach((w) => toast(w))
       })
       .catch((e) => toast(String(e)))
     return () => unlisten.forEach((p) => p.then((f) => f()))
   })
 </script>
 
-<main class="panel" style:opacity={overlay.opacity}>
+<main class="panel" style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
   <TopBar {overlay} listening={session.listening} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
 
-  {#if toasts.length}
-    <div class="toasts" role="status">
-      {#each toasts as t (t.id)}
-        <div class="toast">{t.text}</div>
-      {/each}
-    </div>
-  {/if}
+  <Toasts />
 
   <section class="zone transcript" aria-label={t('transcript.title')}>
     <div class="zone-head"><span class="label-caps">{t('transcript.title')}</span></div>
@@ -167,19 +154,5 @@
     display: flex;
     flex: 3;
     flex-direction: column;
-  }
-  .toasts {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 10px 0;
-  }
-  .toast {
-    padding: 6px 10px;
-    border: 1px solid var(--warn-bg);
-    border-radius: var(--radius);
-    background: var(--warn-bg);
-    color: var(--warn);
-    font-size: 12px;
   }
 </style>

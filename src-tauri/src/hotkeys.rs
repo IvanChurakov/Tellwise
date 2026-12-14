@@ -28,6 +28,8 @@ pub enum HotkeyAction {
     ClearSession,
     PrevAnswer,
     NextAnswer,
+    TextBigger,
+    TextSmaller,
 }
 
 impl HotkeyAction {
@@ -48,6 +50,8 @@ impl HotkeyAction {
             Self::ClearSession => "action.clear_session",
             Self::PrevAnswer => "action.prev_answer",
             Self::NextAnswer => "action.next_answer",
+            Self::TextBigger => "action.text_bigger",
+            Self::TextSmaller => "action.text_smaller",
         }
     }
 

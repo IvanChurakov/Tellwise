@@ -25,6 +25,15 @@ use crate::{
 pub const EVT_START: &str = "answer://start";
 pub const EVT_DELTA: &str = "answer://delta";
 pub const EVT_DONE: &str = "answer://done";
+/// A detected question is waiting out the debounce: `{ question }`, or `null` when it was
+/// answered, replaced or cancelled.
+pub const EVT_PENDING: &str = "answer://pending";
+pub const EVT_ANSWER_SETTINGS: &str = "answer://settings";
+
+#[derive(Debug, Clone, Serialize)]
+struct PendingEvent {
+    question: String,
+}
 pub const EVT_ERROR: &str = "answer://error";
 pub const EVT_PRESETS: &str = "presets://changed";
 
@@ -38,6 +47,8 @@ pub enum Trigger {
     Manual,
     Selection,
     Screenshot,
+    /// A typed question or a quick action under an answer.
+    Ask,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -167,11 +178,13 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
         inner.debounce_token += 1;
         inner.debounce_token
     };
+    emit(app, EVT_PENDING, Some(PendingEvent { question: text.clone() }));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(AUTO_DEBOUNCE).await;
         let still_latest = lock(&manager(&app).inner).debounce_token == token;
         if still_latest {
+            emit(&app, EVT_PENDING, None::<PendingEvent>);
             // A new question replaces whatever is being answered.
             start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), None);
         }
@@ -193,7 +206,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         Ok(None) => {
             // Auto answers stay quiet: the overlay already shows "no Anthropic key" (readiness).
             if trigger != Trigger::Auto {
-                warn(app, i18n::t("answer.err_no_key"));
+                crate::overlay::warn_with(app, i18n::t("answer.err_no_key"), Some("setup"));
             }
             return;
         }
@@ -275,6 +288,7 @@ fn history_question(task: &Task) -> Option<String> {
     match task {
         Task::Question { question } => Some(question.clone()),
         Task::Selection { text } => Some(text.clone()),
+        Task::FollowUp { question, .. } => Some(question.clone()),
         Task::Screenshot { note } => Some(match note {
             Some(n) => i18n::tf("history.screenshot_note", &[("note", n)]),
             None => i18n::t("history.screenshot"),
@@ -332,6 +346,7 @@ fn maybe_summarise(app: &AppHandle, api_key: String) {
 }
 
 pub fn stop(app: &AppHandle) {
+    cancel_pending(app);
     let current = {
         let m = manager(app);
         let mut inner = lock(&m.inner);
@@ -390,7 +405,30 @@ pub fn cycle_preset(app: &AppHandle, delta: i32) {
     });
 }
 
+/// Drops the detected question that is still waiting to be answered (Esc / ✕ in the overlay).
+pub fn cancel_pending(app: &AppHandle) {
+    lock(&manager(app).inner).debounce_token += 1;
+    emit(app, EVT_PENDING, None::<PendingEvent>);
+}
+
 // ---- Tauri commands -------------------------------------------------------------------------
+
+/// A typed question or quick action; `previous` is the answer shown (for "shorter", "example"…).
+#[tauri::command]
+pub fn ask(app: AppHandle, question: String, previous: Option<String>) -> Result<(), String> {
+    let question = question.trim().to_string();
+    if question.is_empty() {
+        return Ok(());
+    }
+    let previous = previous.filter(|p| !p.trim().is_empty());
+    start(&app, Trigger::Ask, Task::FollowUp { question: question.clone(), previous }, Some(question), None);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_pending_answer(app: AppHandle) {
+    cancel_pending(&app);
+}
 
 /// Sends the pending screenshot with an optional note.
 pub fn send_pending_screenshot(app: &AppHandle, note: Option<String>) -> bool {
@@ -439,14 +477,13 @@ pub fn get_answer_settings(state: tauri::State<'_, AppState>) -> AnswerSettings 
 
 #[tauri::command]
 pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
-    {
-        let state = app.state::<AppState>();
-        lock(&state.settings).answer = AnswerSettings {
-            manual_window_secs: settings.manual_window_secs.clamp(10, 600),
-            ..settings
-        };
-    }
+    let saved = AnswerSettings { manual_window_secs: settings.manual_window_secs.clamp(10, 600), ..settings };
+    lock(&app.state::<AppState>().settings).answer = saved.clone();
     crate::overlay::persist(&app);
+    if !saved.auto {
+        cancel_pending(&app);
+    }
+    emit(&app, EVT_ANSWER_SETTINGS, saved);
 }
 
 #[tauri::command]

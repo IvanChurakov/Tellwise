@@ -23,6 +23,8 @@
     'toggle_click_through',
     'opacity_up',
     'opacity_down',
+    'text_bigger',
+    'text_smaller',
   ]
 
   function edit() {

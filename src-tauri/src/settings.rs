@@ -37,6 +37,8 @@ pub struct HotkeyMap {
     pub clear_session: String,
     pub prev_answer: String,
     pub next_answer: String,
+    pub text_bigger: String,
+    pub text_smaller: String,
 }
 
 impl Default for HotkeyMap {
@@ -56,6 +58,9 @@ impl Default for HotkeyMap {
             clear_session: "Ctrl+Alt+K".into(),
             prev_answer: "Ctrl+Alt+,".into(),
             next_answer: "Ctrl+Alt+.".into(),
+            // Unbound by default: Ctrl+Alt+arrows rotate the screen on some graphics drivers.
+            text_bigger: String::new(),
+            text_smaller: String::new(),
         }
     }
 }
@@ -79,6 +84,8 @@ impl HotkeyMap {
             (ClearSession, self.clear_session.as_str()),
             (PrevAnswer, self.prev_answer.as_str()),
             (NextAnswer, self.next_answer.as_str()),
+            (TextBigger, self.text_bigger.as_str()),
+            (TextSmaller, self.text_smaller.as_str()),
         ]
         .into_iter()
     }
@@ -175,6 +182,8 @@ pub struct Settings {
     pub language: Option<String>,
     /// The first-run setup wizard was completed (or skipped).
     pub onboarded: bool,
+    /// Overlay text size multiplier (0.8–1.6).
+    pub text_scale: f64,
     pub show_tray: bool,
     /// Save transcripts and answers to `sessions\*.md` (off by default).
     pub save_history: bool,
@@ -194,6 +203,7 @@ impl Default for Settings {
             theme: ThemeMode::System,
             language: None,
             onboarded: false,
+            text_scale: 1.0,
             show_tray: false,
             save_history: false,
             hotkeys: HotkeyMap::default(),
@@ -222,6 +232,7 @@ pub fn default_path() -> PathBuf {
 pub fn load(path: &Path) -> Settings {
     let mut s: Settings = jsonfile::load(path, "settings").unwrap_or_default();
     s.opacity = clamp_opacity(s.opacity);
+    s.text_scale = step_text_scale(s.text_scale, 0);
     s
 }
 
@@ -253,6 +264,16 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
 }
 
 /// Clamps opacity to 10–100 % with 1 % resolution; NaN becomes fully opaque.
+pub const MIN_TEXT_SCALE: f64 = 0.8;
+pub const MAX_TEXT_SCALE: f64 = 1.6;
+
+/// Text size of the overlay, in tenths between 0.8 and 1.6; NaN or junk becomes 1.0.
+pub fn step_text_scale(current: f64, delta_steps: i32) -> f64 {
+    let tenths = if current.is_finite() { (current * 10.0).round() as i32 } else { 10 };
+    let (lo, hi) = ((MIN_TEXT_SCALE * 10.0).round() as i32, (MAX_TEXT_SCALE * 10.0).round() as i32);
+    f64::from((tenths + delta_steps).clamp(lo, hi)) / 10.0
+}
+
 pub fn clamp_opacity(value: f64) -> f64 {
     if value.is_nan() {
         return MAX_OPACITY;
@@ -414,6 +435,22 @@ mod tests {
         assert!(!explicit.onboarded);
         write(&path, r#"{"language":"en","onboarded":true}"#);
         assert_eq!(load_migrated(&path).language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn text_scale_steps_in_tenths_within_bounds() {
+        assert_eq!(Settings::default().text_scale, 1.0);
+        assert_eq!(step_text_scale(1.0, 1), 1.1);
+        assert_eq!(step_text_scale(1.0, -1), 0.9);
+        assert_eq!(step_text_scale(1.6, 1), MAX_TEXT_SCALE);
+        assert_eq!(step_text_scale(0.8, -3), MIN_TEXT_SCALE);
+        assert_eq!(step_text_scale(f64::NAN, 0), 1.0);
+        assert_eq!(step_text_scale(1.04, 0), 1.0);
+        let mut s = 0.8;
+        for _ in 0..8 {
+            s = step_text_scale(s, 1);
+        }
+        assert_eq!(s, 1.6);
     }
 
     #[test]

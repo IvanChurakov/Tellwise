@@ -1,471 +1,58 @@
 <script lang="ts">
-  import { hk, withKey } from '../hotkeyStore.svelte'
-  import { t, type MsgKey } from '../i18n/index.svelte'
-  import { onMount } from 'svelte'
-  import {
-    apiKeyStatus,
-    deleteApiKey,
-    downloadWhisperModel,
-    getAnswerSettings,
-    getScreenshotMode,
-    getAudioConfig,
-    listAudioDevices,
-    listWhisperModels,
-    openSettings,
-    onModelDownload,
-    setAnswerSettings,
-    setScreenshotMode,
-    setApiKey,
-    setAudioConfig,
-    setCaptureProtection,
-    setOpacity,
-    getTheme,
-    onTheme,
-    setTheme,
-    getLanguage,
-    onLanguage,
-    setLanguage,
-    type LanguageInfo,
-    type ThemeMode,
-    type AnswerSettings,
-    type CaptureMode,
-    type AudioConfig,
-    type AudioDevices,
-    type DownloadProgress,
-    type KeyStatus,
-    type OverlayState,
-    type SecretName,
-    type SttLanguage,
-    type SttProviderKind,
-    type WhisperModelInfo,
-  } from '../ipc'
+  // ⚙ in the overlay: only what you touch during a call. Everything else lives in the
+  // settings window (same sections, see SettingsSections.svelte).
+  import { t } from '../i18n/index.svelte'
+  import { openSettings, type OverlayState } from '../ipc'
+  import SettingsSections from '../settings/SettingsSections.svelte'
 
   let {
     overlay,
     onError,
-    page = false,
     onHotkeys,
-  }: {
-    overlay: OverlayState
-    onError: (msg: string) => void
-    page?: boolean
-    onHotkeys?: () => void
-  } = $props()
+  }: { overlay: OverlayState; onError: (msg: string) => void; onHotkeys: () => void } = $props()
 
-  const percent = $derived(Math.round(overlay.opacity * 100))
-
-  const themes: ThemeMode[] = ['system', 'light', 'dark']
-  let theme = $state<ThemeMode>('system')
-  let language = $state<LanguageInfo | null>(null)
-  onMount(() => {
-    getTheme().then((m) => (theme = m)).catch(() => {})
-    getLanguage().then((l) => (language = l)).catch(() => {})
-    const un = [
-      onTheme((m) => (theme = m)),
-      onLanguage(() => getLanguage().then((l) => (language = l)).catch(() => {})),
-    ]
-    return () => un.forEach((p) => p.then((f) => f()))
-  })
-  let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
-  let config = $state<AudioConfig | null>(null)
-  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
-  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '' })
-  let answer = $state<AnswerSettings | null>(null)
-  let shotMode = $state<CaptureMode | null>(null)
-  let models = $state<WhisperModelInfo[]>([])
-  let progress = $state<DownloadProgress | null>(null)
-  const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
-
-  const engines: { value: SttProviderKind; label: string; hint: MsgKey }[] = [
-    { value: 'deepgram', label: 'Deepgram', hint: 'engine.deepgram_hint' },
-    { value: 'whisper', label: 'Whisper', hint: 'engine.whisper_hint' },
-  ]
-
-  const formatMb = (bytes: number) => t('units.mb', { n: Math.round(bytes / 1_000_000) })
-
-  function updateAnswer(patch: Partial<AnswerSettings>) {
-    if (!answer) return
-    answer = { ...answer, ...patch }
-    const next = answer
-    run(() => setAnswerSettings(next))
-  }
-
-  const languages: SttLanguage[] = ['auto', 'uk', 'en']
-
-  async function run(action: () => Promise<unknown>) {
-    try {
-      await action()
-    } catch (e) {
-      onError(String(e))
-    }
-  }
-
-  onMount(() => {
-    run(async () => {
-      ;[devices, config, keys, answer, models] = await Promise.all([
-        listAudioDevices(),
-        getAudioConfig(),
-        apiKeyStatus(),
-        getAnswerSettings(),
-        listWhisperModels(),
-      ])
-      shotMode = await getScreenshotMode()
-    })
-    const unlisten = onModelDownload((p) => (progress = p))
-    return () => {
-      unlisten.then((f) => f())
-    }
-  })
-
-  async function download(id: string) {
-    progress = { id, received: 0, total: models.find((m) => m.id === id)?.size_bytes ?? 0 }
-    await run(async () => {
-      await downloadWhisperModel(id)
-      models = await listWhisperModels()
-    })
-    progress = null
-  }
-
-  function updateConfig(patch: Partial<AudioConfig>) {
-    if (!config) return
-    config = { ...config, ...patch }
-    const next = config
-    run(() => setAudioConfig(next))
-  }
-
-  async function saveKey(name: SecretName) {
-    const value = keyDraft[name].trim()
-    if (!value) return
-    await run(async () => {
-      await setApiKey(name, value)
-      keyDraft[name] = ''
-      keys = await apiKeyStatus()
-    })
-  }
-
-  async function removeKey(name: SecretName) {
-    await run(async () => {
-      await deleteApiKey(name)
-      keys = await apiKeyStatus()
-    })
+  function all() {
+    openSettings().catch((e) => onError(String(e)))
   }
 </script>
 
-<div class="menu" class:page role="dialog" aria-label={t('menu.aria')}>
-  <section>
-    <h3>{t('menu.window')}</h3>
-    <label class="row">
-      <span class="label">{t('menu.opacity')}</span>
-      <input
-        type="range"
-        min="10"
-        max="100"
-        step="1"
-        value={percent}
-        oninput={(e) => run(() => setOpacity(Number(e.currentTarget.value) / 100))} />
-      <span class="value">{percent}%</span>
-    </label>
-    <label class="row">
-      <input
-        type="checkbox"
-        checked={overlay.capture_protection}
-        onchange={(e) => run(() => setCaptureProtection(e.currentTarget.checked))} />
-      <span>{t('menu.capture_protection')}</span>
-    </label>
-    <div class="themes" role="radiogroup" aria-label={t('menu.theme')}>
-      {#each themes as id (id)}
-        <button
-          role="radio"
-          aria-checked={theme === id}
-          class:selected={theme === id}
-          onclick={() => run(async () => {
-            await setTheme(id)
-            theme = id
-          })}>{t(`theme.${id}`)}</button>
-      {/each}
-    </div>
-    {#if language}
-      <label class="field">
-        <span class="label">{t('menu.language')}</span>
-        <select
-          value={language.choice}
-          onchange={(e) => {
-            const choice = e.currentTarget.value
-            run(async () => (language = await setLanguage(choice)))
-          }}>
-          <option value="system">{t('language.system')}</option>
-          {#each language.available as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
-        </select>
-      </label>
-    {/if}
-  </section>
-
-  {#if config}
-    <section>
-      <h3>{t('menu.stt')}</h3>
-      <div class="segmented" role="radiogroup" aria-label={t('menu.engine_aria')}>
-        {#each engines as e (e.value)}
-          <button
-            role="radio"
-            aria-checked={config.provider === e.value}
-            class:selected={config.provider === e.value}
-            onclick={() => updateConfig({ provider: e.value })}>
-            <span>{e.label}</span><small>{t(e.hint)}</small>
-          </button>
-        {/each}
-      </div>
-      {#if config.provider === 'whisper'}
-        <label class="field">
-          <span class="label">{t('menu.whisper_model')}</span>
-          <select
-            value={config.whisper_model}
-            onchange={(e) => updateConfig({ whisper_model: e.currentTarget.value })}>
-            {#each models as m (m.id)}
-              <option value={m.id}>{m.label} · {formatMb(m.size_bytes)}{m.downloaded ? ' ✓' : ''}</option>
-            {/each}
-          </select>
-        </label>
-        {#if selectedModel && !selectedModel.downloaded}
-          {#if progress && progress.id === selectedModel.id}
-            <div class="progress" aria-label={t('menu.download_aria')}>
-              <span style:width="{progress.total ? (progress.received / progress.total) * 100 : 0}%"></span>
-            </div>
-            <p class="hint">{t('menu.downloading', { got: formatMb(progress.received), total: formatMb(progress.total) })}</p>
-          {:else}
-            <button onclick={() => download(selectedModel.id)} disabled={progress !== null}>
-              {t('menu.download', { size: formatMb(selectedModel.size_bytes) })}
-            </button>
-            <p class="hint">{t('menu.download_hint')}</p>
-          {/if}
-        {:else if selectedModel}
-          <p class="hint ok">{t('menu.model_ready')}</p>
-        {/if}
-      {/if}
-    </section>
-
-    <section>
-      <h3>{t('menu.audio')}</h3>
-      <label class="field">
-        <span class="label">{t('menu.mic')}</span>
-        <select
-          value={config.mic_device ?? ''}
-          onchange={(e) => updateConfig({ mic_device: e.currentTarget.value || null })}>
-          <option value="">{t('menu.system_default')}</option>
-          {#each devices.inputs as d (d.id)}
-            <option value={d.id}>{d.name}{d.is_default ? ' •' : ''}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="field">
-        <span class="label">{t('menu.call_audio')}</span>
-        <select
-          value={config.output_device ?? ''}
-          onchange={(e) => updateConfig({ output_device: e.currentTarget.value || null })}>
-          <option value="">{t('menu.system_default')}</option>
-          {#each devices.outputs as d (d.id)}
-            <option value={d.id}>{d.name}{d.is_default ? ' •' : ''}</option>
-          {/each}
-        </select>
-      </label>
-      <div class="pair">
-        <label class="field">
-          <span class="label">{t('menu.lang_me')}</span>
-          <select
-            value={config.language_me}
-            onchange={(e) => updateConfig({ language_me: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          <span class="label">{t('menu.lang_them')}</span>
-          <select
-            value={config.language_them}
-            onchange={(e) =>
-              updateConfig({ language_them: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
-          </select>
-        </label>
-      </div>
-    </section>
-  {/if}
-
-  {#if answer}
-    <section>
-      <h3>{t('menu.answers')}</h3>
-      <label class="row">
-        <input type="checkbox" checked={answer.auto} onchange={(e) => updateAnswer({ auto: e.currentTarget.checked })} />
-        <span>{t('menu.auto_answer')}</span>
-      </label>
-      <div class="pair">
-        <label class="field">
-          <span class="label">{t('menu.react_to')}</span>
-          <select
-            value={answer.sensitivity}
-            disabled={!answer.auto}
-            onchange={(e) => updateAnswer({ sensitivity: e.currentTarget.value as AnswerSettings['sensitivity'] })}>
-            <option value="questions">{t('menu.react_questions')}</option>
-            <option value="any">{t('menu.react_any')}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="label">{t('menu.manual_window')}</span>
-          <input
-            type="number"
-            min="10"
-            max="600"
-            step="10"
-            value={answer.manual_window_secs}
-            onchange={(e) => updateAnswer({ manual_window_secs: Number(e.currentTarget.value) })} />
-        </label>
-      </div>
-    </section>
-  {/if}
-
-  {#if shotMode}
-    <section>
-      <h3>{t('menu.screenshots')}</h3>
-      <label class="field">
-        <span class="label">{t('menu.shot_hint', { shot: hk('screenshot') || '—', region: hk('screenshot_region') || '—' })}</span>
-        <select
-          value={shotMode}
-          onchange={(e) => {
-            const mode = e.currentTarget.value as CaptureMode
-            shotMode = mode
-            run(() => setScreenshotMode(mode))
-          }}>
-          <option value="monitor">{t('shot_mode.monitor')}</option>
-          <option value="window">{t('shot_mode.window')}</option>
-          <option value="region">{t('shot_mode.region')}</option>
-        </select>
-      </label>
-    </section>
-  {/if}
-
-  <section>
-    <h3>{t('menu.keys')}</h3>
-    {#each [['deepgram', 'Deepgram'], ['anthropic', 'Anthropic']] as [name, label] (name)}
-      {@const key = name as SecretName}
-      <div class="key">
-        <span class="label">{label}</span>
-        {#if keys[key]}
-          <span class="ok">{t('common.saved')}</span>
-          <button class="link" onclick={() => removeKey(key)}>{t('menu.key_delete')}</button>
-        {:else}
-          <input
-            type="password"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder={t('menu.key_placeholder')}
-            bind:value={keyDraft[key]}
-            onkeydown={(e) => e.key === 'Enter' && saveKey(key)} />
-          <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>{t('common.save')}</button>
-        {/if}
-      </div>
-    {/each}
-    <p class="hint">{t('menu.keys_hint')}</p>
-  </section>
-
-  {#if !page}
-    <div class="menu-foot">
-      <button onclick={() => run(openSettings)}>{t('menu.all_settings')}</button>
-      {#if onHotkeys}<button class="link" onclick={onHotkeys}>{t('menu.hotkeys_sheet')}</button>{/if}
-    </div>
-  {/if}
+<div class="menu" role="dialog" aria-label={t('menu.aria')}>
+  <SettingsSections {overlay} {onError} sections={['window', 'answers', 'text', 'devices', 'languages']} />
+  <div class="menu-foot">
+    <button onclick={all}>{t('menu.all_settings')}</button>
+    <button class="link" onclick={onHotkeys}>{t('menu.hotkeys_sheet')}</button>
+  </div>
 </div>
 
 <style>
-  .menu.page {
-    position: static;
-    width: auto;
-    max-height: none;
-    overflow: visible;
-    padding: 0;
-    border: none;
-    background: none;
-  }
-  .menu-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
-  }
   .menu {
     position: absolute;
-    top: 34px;
+    top: 46px;
     right: 6px;
     z-index: 10;
     display: flex;
     flex-direction: column;
     gap: 12px;
     width: 320px;
-    max-height: calc(100vh - 70px);
+    max-height: calc(100vh - 80px);
     overflow-y: auto;
     padding: 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--raised);
     cursor: default;
+  }
+  .menu-foot {
+    position: sticky;
+    bottom: -12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 -12px -12px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--raised);
     font-size: 12px;
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  h3 {
-    margin: 0;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .row input[type='range'] {
-    flex: 1;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-  }
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .label {
-    color: var(--muted);
-  }
-  .value {
-    width: 36px;
-    text-align: right;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  select,
-  input[type='password'],
-  input[type='number'] {
-    width: 100%;
-    min-width: 0;
-    padding: 4px 6px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--hover);
-    color: var(--text);
-    font: inherit;
-  }
-  .key {
-    display: grid;
-    grid-template-columns: 70px 1fr auto;
-    align-items: center;
-    gap: 6px;
   }
   button {
     padding: 4px 8px;
@@ -473,70 +60,12 @@
     border-radius: var(--radius);
     background: var(--hover);
     color: var(--text);
-    font: inherit;
     cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   .link {
     border: none;
     background: none;
     color: var(--muted);
     text-decoration: underline;
-  }
-  .ok {
-    color: var(--them);
-  }
-  .hint {
-    margin: 0;
-    color: var(--muted);
-    font-size: 11px;
-  }
-  .hint.ok {
-    color: var(--them);
-  }
-  .segmented {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-  }
-  .segmented button {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    padding: 6px 8px;
-    text-align: left;
-  }
-  .segmented button small {
-    color: var(--muted);
-    font-size: 10px;
-  }
-  .segmented button.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .themes {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
-  }
-  .themes button.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .progress {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--hover);
-    overflow: hidden;
-  }
-  .progress > span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
   }
 </style>

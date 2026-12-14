@@ -8,6 +8,8 @@ export interface OverlayState {
   opacity: number
   click_through: boolean
   capture_protection: boolean
+  /** Overlay text size multiplier, 0.8–1.6. */
+  text_scale: number
 }
 
 export type HotkeyAction =
@@ -25,6 +27,8 @@ export type HotkeyAction =
   | 'clear_session'
   | 'prev_answer'
   | 'next_answer'
+  | 'text_bigger'
+  | 'text_smaller'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -36,8 +40,13 @@ export const hideOverlay = () => invoke<void>('hide_overlay')
 
 export const onOverlayState = (cb: (s: OverlayState) => void): Promise<UnlistenFn> =>
   listen<OverlayState>('overlay://state', (e) => cb(e.payload))
-export const onWarning = (cb: (message: string) => void): Promise<UnlistenFn> =>
-  listen<string>('overlay://warning', (e) => cb(e.payload))
+export interface Warning {
+  message: string
+  /** A fix the UI can offer, e.g. "setup". */
+  action: string | null
+}
+export const onWarning = (cb: (message: string, action?: string) => void): Promise<UnlistenFn> =>
+  listen<Warning>('overlay://warning', (e) => cb(e.payload.message, e.payload.action ?? undefined))
 export const onHotkey = (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> =>
   listen<HotkeyAction>('hotkey://action', (e) => cb(e.payload))
 
@@ -134,7 +143,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 
 // ---- answers / presets ---------------------------------------------------------------------
 
-export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot'
+export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
 export type Effort = 'low' | 'medium' | 'high'
 export type Length = 'concise' | 'detailed'
 export type AnswerLanguage = 'auto' | 'uk' | 'en'
@@ -259,7 +268,9 @@ export type HotkeyMap = Record<
   | 'toggle_pause'
   | 'clear_session'
   | 'prev_answer'
-  | 'next_answer',
+  | 'next_answer'
+  | 'text_bigger'
+  | 'text_smaller',
   string
 >
 
@@ -315,3 +326,11 @@ export const startAudioTest = (mic: string | null, output: string | null) =>
 export const stopAudioTest = () => invoke<void>('stop_audio_test')
 export const playTestTone = (output: string | null) => invoke<void>('play_test_tone', { output })
 export const finishOnboarding = () => invoke<void>('finish_onboarding')
+
+export const stepTextScale = (deltaSteps: number) => invoke<void>('step_text_scale', { deltaSteps })
+export const onAnswerSettings = (cb: (s: AnswerSettings) => void) =>
+  listen<AnswerSettings>('answer://settings', (e) => cb(e.payload))
+export const onAnswerPending = (cb: (p: { question: string } | null) => void) =>
+  listen<{ question: string } | null>('answer://pending', (e) => cb(e.payload))
+export const cancelPendingAnswer = () => invoke<void>('cancel_pending_answer')
+export const ask = (question: string, previous: string | null) => invoke<void>('ask', { question, previous })

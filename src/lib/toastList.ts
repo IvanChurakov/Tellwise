@@ -1,0 +1,18 @@
+export interface ToastItem {
+  id: number
+  text: string
+  /** A fix the toast offers, e.g. "setup" (opens the setup wizard). */
+  action?: string
+  /** How many times this message arrived. */
+  count: number
+}
+
+export const MAX_TOASTS = 3
+
+/** New list with `text` added: a repeat bumps the existing toast; at most MAX_TOASTS stay. */
+export function addToast(list: ToastItem[], text: string, action: string | undefined, id: number): ToastItem[] {
+  if (list.some((t) => t.text === text)) {
+    return list.map((t) => (t.text === text ? { ...t, count: t.count + 1, action: action ?? t.action } : t))
+  }
+  return [...list, { id, text, action, count: 1 }].slice(-MAX_TOASTS)
+}

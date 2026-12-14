@@ -1,6 +1,6 @@
 <script lang="ts">
   import { hk, withKey } from '../hotkeyStore.svelte'
-  import { currentLang, t } from '../i18n/index.svelte'
+  import { currentLang, t, type MsgKey } from '../i18n/index.svelte'
   import { onMount, tick } from 'svelte'
   import Icon from '../Icon.svelte'
   import {
@@ -14,6 +14,13 @@
     onHotkey,
     onTranscriptCleared,
     stopAnswer,
+    getAnswerSettings,
+    setAnswerSettings,
+    onAnswerSettings,
+    onAnswerPending,
+    cancelPendingAnswer,
+    ask,
+    type AnswerSettings,
     type Trigger,
   } from '../ipc'
   import { renderBlock, splitBlocks } from '../markdown'
@@ -56,6 +63,38 @@
   const live = $derived(answers.find((a) => a.status === 'streaming') ?? null)
   const byId = (id: number) => answers.find((a) => a.id === id)
   let container: HTMLElement | undefined = $state()
+  let settings = $state<AnswerSettings | null>(null)
+  /** A detected question waiting out the debounce before the auto answer starts. */
+  let pendingQuestion = $state<string | null>(null)
+
+  let question = $state('')
+  const quick: { label: MsgKey; q: MsgKey }[] = [
+    { label: 'followup.shorter', q: 'followup.shorter_q' },
+    { label: 'followup.more', q: 'followup.more_q' },
+    { label: 'followup.example', q: 'followup.example_q' },
+    { label: 'followup.other', q: 'followup.other_q' },
+    { label: 'followup.translate', q: 'followup.translate_q' },
+  ]
+
+  /** Sends a typed question or quick action, with the answer on screen as context. */
+  function send(text: string) {
+    const q = text.trim()
+    if (!q) return
+    const previous = answer?.text.trim() ? answer.text : null
+    run(() => ask(q, previous))
+  }
+
+  function submit() {
+    send(question)
+    question = ''
+  }
+
+  function toggleMode() {
+    if (!settings) return
+    const next = { ...settings, auto: !settings.auto }
+    settings = next
+    run(() => setAnswerSettings(next))
+  }
   let pinnedToBottom = true
   let copied = $state(false)
 
@@ -145,6 +184,8 @@
         a.status = 'error'
         a.note = e.message
       }),
+      onAnswerSettings((s) => (settings = s)),
+      onAnswerPending((p) => (pendingQuestion = p?.question ?? null)),
       onTranscriptCleared(() => {
         answers = []
         view = -1
@@ -154,8 +195,13 @@
         else if (action === 'next_answer') go(1)
       }),
     ]
+    getAnswerSettings()
+      .then((s) => (settings = s))
+      .catch(() => {})
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && live) run(stopAnswer)
+      if (e.key !== 'Escape') return
+      if (pendingQuestion) run(cancelPendingAnswer)
+      else if (live) run(stopAnswer)
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -169,9 +215,6 @@
   <div class="head">
     <span class="spark"><Icon name="spark" size={14} /></span>
     <span class="label-caps">{t('answer.title')}</span>
-    {#if answer}
-      <span class="meta" title={answer.question ?? ''}>{triggerLabel(answer.trigger)}</span>
-    {/if}
     {#if answers.length > 1}
       <span class="nav">
         <button
@@ -190,6 +233,13 @@
       </span>
     {/if}
     <span class="spacer"></span>
+    {#if settings}
+      <button
+        class="mode"
+        class:auto={settings.auto}
+        title={settings.auto ? t('answer.mode_tip_auto') : t('answer.mode_tip_manual')}
+        onclick={toggleMode}>{settings.auto ? t('answer.mode_auto') : t('answer.mode_manual')}</button>
+    {/if}
     {#if presets}
       <label class="preset" title={hk('next_preset') ? `${t('answer.preset')} (${hk('next_preset')} / ${hk('prev_preset')})` : t('answer.preset')}>
         <select
@@ -205,6 +255,16 @@
       </button>
     {/if}
   </div>
+
+  {#if pendingQuestion}
+    <div class="pending" role="status">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="ptext" title={pendingQuestion}>{t('answer.pending')}</span>
+      <button class="icon" title={t('answer.pending_cancel')} aria-label={t('answer.pending_cancel')} onclick={() => run(cancelPendingAnswer)}>
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  {/if}
 
   <div class="body" bind:this={container} onscroll={onScroll}>
     {#if !answer}
@@ -227,9 +287,41 @@
     {/if}
   </div>
 
+  {#if answer?.status === 'done' && answer.text}
+    <div class="quick" role="group">
+      {#each quick as a (a.label)}
+        <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
+      {/each}
+    </div>
+  {/if}
+
+  <form
+    class="ask"
+    onsubmit={(e) => {
+      e.preventDefault()
+      submit()
+    }}>
+    <input
+      type="text"
+      bind:value={question}
+      placeholder={t('ask.placeholder')}
+      aria-label={t('ask.placeholder')}
+      spellcheck="false"
+      onkeydown={(e) => {
+        if (e.key === 'Escape') {
+          question = ''
+          e.currentTarget.blur()
+          e.stopPropagation()
+        }
+      }} />
+    <button class="icon" type="submit" title={t('ask.send')} aria-label={t('ask.send')} disabled={!question.trim()}>
+      <Icon name="send" size={13} />
+    </button>
+  </form>
+
   <div class="actions">
     <span class="state" class:live={answer?.status === 'streaming'}>
-      {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{answer.preset}{/if}
+      {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{triggerLabel(answer.trigger)} · {answer.preset}{/if}
     </span>
     <span class="spacer"></span>
     {#if answer?.text}
@@ -267,13 +359,63 @@
   .head :global(.label-caps) {
     white-space: nowrap;
   }
-  .spark {
+  .mode {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mode.auto {
+    border-color: transparent;
+    background: var(--accent-soft);
     color: var(--accent);
   }
-  .meta {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--faint);
+  .pending {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 10px 6px 14px;
+    padding: 4px 4px 4px 10px;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .ptext {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dots {
+    display: inline-flex;
+    gap: 3px;
+  }
+  .dots i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: bounce 1s ease-in-out infinite;
+  }
+  .dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  @keyframes bounce {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  .spark {
+    color: var(--accent);
   }
   .spacer {
     flex: 1;
@@ -363,6 +505,54 @@
   }
   .note.error {
     color: var(--danger-text);
+  }
+  .quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 14px 0;
+    flex: none;
+  }
+  .chip {
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .ask {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 8px 10px 0 14px;
+    padding: 2px 2px 2px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--field);
+    flex: none;
+  }
+  .ask:focus-within {
+    border-color: var(--accent);
+  }
+  .ask input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+  }
+  .ask .icon:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
   .actions {
     display: flex;
@@ -462,7 +652,7 @@
   .md :global(h2),
   .md :global(h3) {
     margin: 12px 0 6px;
-    font-size: 13.5px;
+    font-size: 1.04em;
     font-weight: 600;
   }
   .md :global(code) {
@@ -470,7 +660,7 @@
     border-radius: var(--radius);
     background: var(--inline-code-bg);
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 0.92em;
   }
   .md :global(pre.code) {
     position: relative;
@@ -485,7 +675,7 @@
   .md :global(pre.code code) {
     padding: 0;
     background: none;
-    font-size: 11.5px;
+    font-size: 0.88em;
   }
   .md :global(.code-lang) {
     position: absolute;

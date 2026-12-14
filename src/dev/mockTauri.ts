@@ -24,7 +24,12 @@ const presets = {
 }
 
 const responses: Record<string, unknown> = {
-  get_overlay_state: { opacity: 1, click_through: false, capture_protection: params.get('protect') !== 'off' },
+  get_overlay_state: {
+    opacity: 1,
+    click_through: false,
+    capture_protection: params.get('protect') !== 'off',
+    text_scale: Number(params.get('scale') ?? 1),
+  },
   get_session_state: { listening: true, me: 'live', them: 'live' },
   get_transcript: [
     { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
@@ -44,6 +49,9 @@ const responses: Record<string, unknown> = {
     ],
   },
   api_key_status: { deepgram: true, anthropic: false },
+  'plugin:app|version': '0.1.0',
+  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60 },
+  get_screenshot_mode: 'monitor',
   get_readiness: {
     provider: 'deepgram',
     deepgram_key: params.get('ready') !== 'no',
@@ -123,6 +131,12 @@ const answer =
 setTimeout(() => {
   emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
   emit('answer://delta', { id: 1, text: answer })
+  if (!params.has('answers')) emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
+  if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })
+  if (params.has('warn')) {
+    emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })
+    emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })
+  }
   if (params.has('answers')) {
     emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
     emit('answer://start', { id: 2, trigger: 'manual', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
