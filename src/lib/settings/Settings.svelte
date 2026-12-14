@@ -11,6 +11,7 @@
     quitApp,
     setSaveHistory,
     setShowTray,
+    openOnboarding,
     type AppFlags,
     type OverlayState,
     type PresetsSnapshot,
@@ -105,6 +106,7 @@
             <span>{t('settings.history')}</span>
           </label>
           {#if flags.save_history}<p class="hint">{t('settings.history_dir', { dir: flags.history_dir })}</p>{/if}
+          <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
         </section>
       {/if}
     {:else if tab === 'presets'}
@@ -206,6 +208,17 @@
     color: var(--muted);
     font-size: 11px;
     word-break: break-all;
+  }
+  .rerun {
+    align-self: flex-start;
+    margin-top: 4px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--hover);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
   }
   .toast {
     padding: 6px 10px;

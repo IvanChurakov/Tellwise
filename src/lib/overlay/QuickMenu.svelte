@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hk, withKey } from '../hotkeyStore.svelte'
   import { t, type MsgKey } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
@@ -11,7 +12,6 @@
     listAudioDevices,
     listWhisperModels,
     openSettings,
-    quitApp,
     onModelDownload,
     setAnswerSettings,
     setScreenshotMode,
@@ -44,7 +44,13 @@
     overlay,
     onError,
     page = false,
-  }: { overlay: OverlayState; onError: (msg: string) => void; page?: boolean } = $props()
+    onHotkeys,
+  }: {
+    overlay: OverlayState
+    onError: (msg: string) => void
+    page?: boolean
+    onHotkeys?: () => void
+  } = $props()
 
   const percent = $derived(Math.round(overlay.opacity * 100))
 
@@ -319,7 +325,7 @@
     <section>
       <h3>{t('menu.screenshots')}</h3>
       <label class="field">
-        <span class="label">{t('menu.shot_hint')}</span>
+        <span class="label">{t('menu.shot_hint', { shot: hk('screenshot') || '—', region: hk('screenshot_region') || '—' })}</span>
         <select
           value={shotMode}
           onchange={(e) => {
@@ -362,7 +368,7 @@
   {#if !page}
     <div class="menu-foot">
       <button onclick={() => run(openSettings)}>{t('menu.all_settings')}</button>
-      <button class="link" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
+      {#if onHotkeys}<button class="link" onclick={onHotkeys}>{t('menu.hotkeys_sheet')}</button>{/if}
     </div>
   {/if}
 </div>

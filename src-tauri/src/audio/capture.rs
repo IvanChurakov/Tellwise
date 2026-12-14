@@ -157,6 +157,44 @@ pub fn start(
     }
 }
 
+/// Plays a short, quiet tone (fades in and out) on an output device, so the setup wizard can
+/// show that the call-audio channel hears what the speakers play. Returns at once.
+pub fn play_test_tone(output: Option<String>, millis: u64) -> Result<(), AudioError> {
+    let host = cpal::default_host();
+    let device = find_device(&host, &Source::Loopback(output))?;
+    let config = device.default_output_config().map_err(|e| AudioError::Backend(e.to_string()))?;
+    if config.sample_format() != SampleFormat::F32 {
+        return Err(AudioError::UnsupportedFormat(config.sample_format()));
+    }
+    let sc: StreamConfig = config.config();
+    let (rate, channels) = (sc.sample_rate as f32, usize::from(sc.channels));
+    let total = (rate * millis as f32 / 1000.0) as u64;
+    let fade = (rate * 0.05) as u64;
+    let (mut phase, mut n) = (0f32, 0u64);
+    let stream = device
+        .build_output_stream(
+            sc,
+            move |buf: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                for frame in buf.chunks_mut(channels) {
+                    let envelope = (n.min(total.saturating_sub(n)) as f32 / fade as f32).min(1.0);
+                    frame.fill((phase * std::f32::consts::TAU).sin() * 0.15 * envelope);
+                    phase = (phase + 660.0 / rate) % 1.0;
+                    n += 1;
+                }
+            },
+            |e| log::warn!("test tone: {e}"),
+            None,
+        )
+        .map_err(|e| AudioError::Backend(e.to_string()))?;
+    std::thread::spawn(move || {
+        if stream.play().is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(millis + 100));
+        }
+        drop(stream);
+    });
+    Ok(())
+}
+
 fn open_stream(
     source: &Source,
     tx: mpsc::Sender<AudioChunk>,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hk, withKey } from '../hotkeyStore.svelte'
   import { t } from '../i18n/index.svelte'
   import { tick } from 'svelte'
   import { answerNow, type Segment } from '../ipc'
@@ -76,7 +77,7 @@
 <div class="transcript" bind:this={container} onscroll={onScroll} onmouseup={onMouseUp} role="log">
   {#if segments.length === 0}
     <p class="placeholder">
-      {listening ? t('transcript.placeholder_listening') : t('transcript.placeholder_idle')}
+      {listening ? t('transcript.placeholder_listening') : t('transcript.placeholder_idle', { key: hk('toggle_pause') ? ` (${hk('toggle_pause')})` : '' })}
     </p>
   {/if}
   {#each segments as s (s.id)}

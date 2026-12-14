@@ -141,13 +141,17 @@ pub fn api_key_status() -> Result<KeyStatus, String> {
 }
 
 #[tauri::command]
-pub fn set_api_key(name: SecretName, value: String) -> Result<(), String> {
-    set(name, &value).map_err(|e| e.to_string())
+pub fn set_api_key(app: tauri::AppHandle, name: SecretName, value: String) -> Result<(), String> {
+    set(name, &value).map_err(|e| e.to_string())?;
+    crate::readiness::emit(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn delete_api_key(name: SecretName) -> Result<(), String> {
-    delete(name).map_err(|e| e.to_string())
+pub fn delete_api_key(app: tauri::AppHandle, name: SecretName) -> Result<(), String> {
+    delete(name).map_err(|e| e.to_string())?;
+    crate::readiness::emit(&app);
+    Ok(())
 }
 
 #[cfg(test)]

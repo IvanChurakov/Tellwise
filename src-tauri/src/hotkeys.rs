@@ -26,6 +26,8 @@ pub enum HotkeyAction {
     PrevPreset,
     TogglePause,
     ClearSession,
+    PrevAnswer,
+    NextAnswer,
 }
 
 impl HotkeyAction {
@@ -44,6 +46,8 @@ impl HotkeyAction {
             Self::PrevPreset => "action.prev_preset",
             Self::TogglePause => "action.toggle_pause",
             Self::ClearSession => "action.clear_session",
+            Self::PrevAnswer => "action.prev_answer",
+            Self::NextAnswer => "action.next_answer",
         }
     }
 
@@ -167,7 +171,7 @@ mod tests {
     fn all_defaults_parse() {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
-        assert_eq!(plan.bindings.len(), 12);
+        assert_eq!(plan.bindings.len(), 14);
     }
 
     #[test]
@@ -185,7 +189,7 @@ mod tests {
         let mut map = HotkeyMap::default();
         map.clear_session = map.toggle_click_through.clone();
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 11);
+        assert_eq!(plan.bindings.len(), 13);
         assert!(plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ToggleClickThrough));
         assert!(!plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ClearSession));
         assert_eq!(plan.warnings.len(), 1);
@@ -197,7 +201,7 @@ mod tests {
     fn invalid_accelerator_skipped_with_warning() {
         let map = HotkeyMap { answer_now: "Ctrl+Alt+NoSuchKey".into(), ..Default::default() };
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 11);
+        assert_eq!(plan.bindings.len(), 13);
         assert_eq!(plan.warnings.len(), 1);
         assert!(plan.warnings[0].contains("NoSuchKey"));
     }
@@ -206,7 +210,7 @@ mod tests {
     fn empty_binding_is_disabled_silently() {
         let map = HotkeyMap { toggle_pause: "  ".into(), ..Default::default() };
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 11);
+        assert_eq!(plan.bindings.len(), 13);
         assert!(plan.warnings.is_empty());
     }
 }

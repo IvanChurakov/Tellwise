@@ -191,7 +191,10 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let api_key = match secrets::get(SecretName::Anthropic) {
         Ok(Some(k)) => k,
         Ok(None) => {
-            warn(app, i18n::t("answer.err_no_key"));
+            // Auto answers stay quiet: the overlay already shows "no Anthropic key" (readiness).
+            if trigger != Trigger::Auto {
+                warn(app, i18n::t("answer.err_no_key"));
+            }
             return;
         }
         Err(e) => {

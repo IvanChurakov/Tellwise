@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from './i18n/index.svelte'
-  // Custom title bar for every app window: native Windows chrome is never shown.
+  // Custom title bar for every app window: native Windows chrome is never shown. Windows are
+  // off the taskbar, so "minimise" hides; reopening the window (e.g. from ⚙) shows it again.
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
@@ -27,7 +28,7 @@
   <span class="brand" data-tauri-drag-region></span>
   <span class="title" data-tauri-drag-region>{title}</span>
   <span class="drag" data-tauri-drag-region></span>
-  <button class="ctl" title={t('window.minimize')} aria-label={t('window.minimize')} onclick={() => act(() => win.minimize())}>
+  <button class="ctl" title={t('window.minimize')} aria-label={t('window.minimize')} onclick={() => act(() => win.hide())}>
     <Icon name="minus" size={14} />
   </button>
   <button

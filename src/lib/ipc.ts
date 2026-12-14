@@ -23,6 +23,8 @@ export type HotkeyAction =
   | 'prev_preset'
   | 'toggle_pause'
   | 'clear_session'
+  | 'prev_answer'
+  | 'next_answer'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -255,7 +257,9 @@ export type HotkeyMap = Record<
   | 'next_preset'
   | 'prev_preset'
   | 'toggle_pause'
-  | 'clear_session',
+  | 'clear_session'
+  | 'prev_answer'
+  | 'next_answer',
   string
 >
 
@@ -288,3 +292,26 @@ export interface LanguageInfo {
 export const getLanguage = () => invoke<LanguageInfo>('get_language')
 export const setLanguage = (choice: string) => invoke<LanguageInfo>('set_language', { choice })
 export const onLanguage = (cb: (code: string) => void) => listen<string>('language://changed', (e) => cb(e.payload))
+export const onHotkeysChanged = (cb: (map: HotkeyMap) => void) =>
+  listen<HotkeyMap>('hotkeys://changed', (e) => cb(e.payload))
+
+// ---- readiness -------------------------------------------------------------------------------
+
+export interface Readiness {
+  provider: SttProviderKind
+  deepgram_key: boolean
+  anthropic_key: boolean
+  whisper_model_ready: boolean
+  listen_ready: boolean
+}
+export const getReadiness = () => invoke<Readiness>('get_readiness')
+export const onReadiness = (cb: (r: Readiness) => void) => listen<Readiness>('readiness://changed', (e) => cb(e.payload))
+export const openOnboarding = () => invoke<void>('open_onboarding')
+
+// ---- setup wizard ----------------------------------------------------------------------------
+
+export const startAudioTest = (mic: string | null, output: string | null) =>
+  invoke<void>('start_audio_test', { mic, output })
+export const stopAudioTest = () => invoke<void>('stop_audio_test')
+export const playTestTone = (output: string | null) => invoke<void>('play_test_tone', { output })
+export const finishOnboarding = () => invoke<void>('finish_onboarding')

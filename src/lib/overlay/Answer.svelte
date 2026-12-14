@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hk, withKey } from '../hotkeyStore.svelte'
   import { currentLang, t } from '../i18n/index.svelte'
   import { onMount, tick } from 'svelte'
   import Icon from '../Icon.svelte'
@@ -10,6 +11,8 @@
     onAnswerDone,
     onAnswerError,
     onAnswerStart,
+    onHotkey,
+    onTranscriptCleared,
     stopAnswer,
     type Trigger,
   } from '../ipc'
@@ -27,7 +30,7 @@
     new Intl.NumberFormat(currentLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(elapsedSecs),
   )
   $effect(() => {
-    if (answer?.status !== 'streaming') return
+    if (!live) return
     const id = setInterval(() => (elapsedSecs = (performance.now() - startedAt) / 1000), 100)
     return () => clearInterval(id)
   })
@@ -44,7 +47,14 @@
     note: string | null
   }
 
-  let answer = $state<Current | null>(null)
+  /** Answers of this session (cleared with the transcript); the newest is last. */
+  const MAX_ANSWERS = 50
+  let answers = $state<Current[]>([])
+  /** Index of the answer on screen; a new answer always jumps to the newest. */
+  let view = $state(-1)
+  const answer = $derived(view >= 0 ? (answers[view] ?? null) : null)
+  const live = $derived(answers.find((a) => a.status === 'streaming') ?? null)
+  const byId = (id: number) => answers.find((a) => a.id === id)
   let container: HTMLElement | undefined = $state()
   let pinnedToBottom = true
   let copied = $state(false)
@@ -70,7 +80,8 @@
   let frame = 0
   function flush() {
     frame = 0
-    if (answer && answer.id === pendingId && pending) answer.text += pending
+    const target = byId(pendingId)
+    if (target && pending) target.text += pending
     pending = ''
   }
 
@@ -80,6 +91,16 @@
     } catch (e) {
       onError(String(e))
     }
+  }
+
+  /** Shows an older (-1) or newer (+1) answer of the session. */
+  function go(delta: number) {
+    if (!answers.length) return
+    const next = Math.min(answers.length - 1, Math.max(0, (view < 0 ? answers.length - 1 : view) + delta))
+    if (next === view) return
+    view = next
+    pinnedToBottom = answers[next].status === 'streaming'
+    tick().then(() => container && (container.scrollTop = 0))
   }
 
   async function copy() {
@@ -98,30 +119,43 @@
         pinnedToBottom = true
         startedAt = performance.now()
         elapsedSecs = 0
-        answer = { ...e, text: '', status: 'streaming', note: null }
+        answers.push({ ...e, text: '', status: 'streaming', note: null })
+        if (answers.length > MAX_ANSWERS) answers.shift()
+        view = answers.length - 1
       }),
       onAnswerDelta((e) => {
-        if (!answer || e.id !== answer.id) return // a stale, replaced answer
+        if (!byId(e.id)) return // an answer that is no longer kept
+        if (pendingId !== e.id) flush()
         pendingId = e.id
         pending += e.text
         if (!frame) frame = requestAnimationFrame(flush)
       }),
       onAnswerDone((e) => {
-        if (!answer || e.id !== answer.id) return
+        const a = byId(e.id)
+        if (!a) return
         flush()
-        answer.status = e.stopped ? 'stopped' : 'done'
-        if (e.stop_reason === 'refusal') answer.note = t('answer.refusal')
-        else if (e.stop_reason === 'max_tokens') answer.note = t('answer.max_tokens')
+        a.status = e.stopped ? 'stopped' : 'done'
+        if (e.stop_reason === 'refusal') a.note = t('answer.refusal')
+        else if (e.stop_reason === 'max_tokens') a.note = t('answer.max_tokens')
       }),
       onAnswerError((e) => {
-        if (!answer || e.id !== answer.id) return
+        const a = byId(e.id)
+        if (!a) return
         flush()
-        answer.status = 'error'
-        answer.note = e.message
+        a.status = 'error'
+        a.note = e.message
+      }),
+      onTranscriptCleared(() => {
+        answers = []
+        view = -1
+      }),
+      onHotkey((action) => {
+        if (action === 'prev_answer') go(-1)
+        else if (action === 'next_answer') go(1)
       }),
     ]
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && answer?.status === 'streaming') run(stopAnswer)
+      if (e.key === 'Escape' && live) run(stopAnswer)
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -138,9 +172,26 @@
     {#if answer}
       <span class="meta" title={answer.question ?? ''}>{triggerLabel(answer.trigger)}</span>
     {/if}
+    {#if answers.length > 1}
+      <span class="nav">
+        <button
+          class="icon"
+          title={withKey(t('action.prev_answer'), 'prev_answer')}
+          aria-label={t('action.prev_answer')}
+          disabled={view <= 0}
+          onclick={() => go(-1)}><Icon name="chevronLeft" size={13} /></button>
+        <span class="count">{view + 1}/{answers.length}</span>
+        <button
+          class="icon"
+          title={withKey(t('action.next_answer'), 'next_answer')}
+          aria-label={t('action.next_answer')}
+          disabled={view >= answers.length - 1}
+          onclick={() => go(1)}><Icon name="chevronRight" size={13} /></button>
+      </span>
+    {/if}
     <span class="spacer"></span>
     {#if presets}
-      <label class="preset" title={t('answer.preset_tip')}>
+      <label class="preset" title={hk('next_preset') ? `${t('answer.preset')} (${hk('next_preset')} / ${hk('prev_preset')})` : t('answer.preset')}>
         <select
           value={presets.active_id}
           onchange={(e) => run(() => setActivePreset(e.currentTarget.value))}
@@ -158,7 +209,7 @@
   <div class="body" bind:this={container} onscroll={onScroll}>
     {#if !answer}
       <p class="placeholder">
-        {t('answer.placeholder')}
+        {t('answer.placeholder', { key: hk('answer_now') ? ` (${hk('answer_now')})` : '' })}
       </p>
     {:else}
       {#if answer.question && answer.trigger !== 'manual'}
@@ -186,12 +237,12 @@
         <Icon name={copied ? 'check' : 'copy'} size={13} />{copied ? t('answer.copied') : t('answer.copy')}
       </button>
     {/if}
-    {#if answer?.status === 'streaming'}
-      <button class="btn primary" title={t('answer.stop_tip')} onclick={() => run(stopAnswer)}>
+    {#if live}
+      <button class="btn primary" title={t('answer.stop_tip', { key: hk('stop_generation') ? `, ${hk('stop_generation')}` : '' })} onclick={() => run(stopAnswer)}>
         <Icon name="stop" size={13} />{t('answer.stop')}
       </button>
     {:else}
-      <button class="btn primary" title={t('answer.answer_tip')} onclick={() => run(() => answerNow(null))}>
+      <button class="btn primary" title={withKey(t('action.answer_now'), 'answer_now')} onclick={() => run(() => answerNow(null))}>
         <Icon name="send" size={13} />{t('answer.answer')}
       </button>
     {/if}
@@ -213,6 +264,9 @@
     padding: 0 10px 0 14px;
     flex: none;
   }
+  .head :global(.label-caps) {
+    white-space: nowrap;
+  }
   .spark {
     color: var(--accent);
   }
@@ -223,6 +277,26 @@
   }
   .spacer {
     flex: 1;
+  }
+  .nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .nav .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .nav .icon:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .count {
+    min-width: 30px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
   }
   .preset {
     position: relative;

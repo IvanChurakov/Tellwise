@@ -134,6 +134,9 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     apply_theme(app, loaded.theme);
+    if !loaded.onboarded {
+        open_onboarding_window(app);
+    }
     if loaded.show_tray
         && let Err(e) = crate::tray::apply(app, true)
     {
@@ -248,9 +251,19 @@ fn show_without_stealing_focus(app: &AppHandle, window: &WebviewWindow) -> tauri
 
 pub const SETTINGS_LABEL: &str = "settings";
 
-/// Opens (or focuses) the settings window.
-pub fn open_settings_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+/// A secondary app window (settings, setup wizard): never on the taskbar, in Alt+Tab or with
+/// native chrome; capture protection and theme follow the settings.
+pub struct AppWindowSpec {
+    pub label: &'static str,
+    pub view: &'static str,
+    pub title_key: &'static str,
+    pub size: (f64, f64),
+    pub min_size: (f64, f64),
+}
+
+/// Opens the window, or brings it to the front if it is already open.
+pub fn open_app_window(app: &AppHandle, spec: AppWindowSpec) {
+    if let Some(w) = app.get_webview_window(spec.label) {
         let _ = w.unminimize();
         let _ = w.show();
         // Windows refuses a plain focus change from the tray or the overlay;
@@ -260,42 +273,106 @@ pub fn open_settings_window(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let protected = lock(&app.state::<AppState>().settings).capture_protection;
+    let (protected, theme) = {
+        let state = app.state::<AppState>();
+        let s = lock(&state.settings);
+        (s.capture_protection, s.theme)
+    };
     // Building a webview from a sync command or event handler deadlocks on Windows
     // (WebView2), so build it off the calling thread.
     let app = app.clone();
     std::thread::spawn(move || {
         let built = tauri::WebviewWindowBuilder::new(
             &app,
-            SETTINGS_LABEL,
-            tauri::WebviewUrl::App("index.html?view=settings".into()),
+            spec.label,
+            tauri::WebviewUrl::App(format!("index.html?view={}", spec.view).into()),
         )
-        .title(crate::i18n::t("window.settings_title"))
+        .title(crate::i18n::t(spec.title_key))
         // Never native chrome: the page draws its own title bar (WindowTitleBar.svelte).
         .decorations(false)
         .shadow(true)
-        .inner_size(760.0, 820.0)
-        .min_inner_size(560.0, 480.0)
+        .skip_taskbar(true)
+        .visible(false)
+        .inner_size(spec.size.0, spec.size.1)
+        .min_inner_size(spec.min_size.0, spec.min_size.1)
         .center()
         .content_protected(protected)
         .build();
-        match built {
-            Ok(window) => {
-                let _ = window.set_theme(native_theme(lock(&app.state::<AppState>().settings).theme));
-                // Recording may have suspended the hotkeys; never leave them off.
-                let handle = app.clone();
-                window.on_window_event(move |event| {
-                    if matches!(event, tauri::WindowEvent::Destroyed) {
-                        let map = lock(&handle.state::<AppState>().settings).hotkeys.clone();
-                        for w in hotkeys::register_all(&handle, &map) {
-                            warn(&handle, w);
-                        }
-                    }
-                });
+        let window = match built {
+            Ok(w) => w,
+            Err(e) => return warn(&app, crate::i18n::tf("overlay.err_open_settings", &[("e", &e)])),
+        };
+        let _ = window.set_theme(native_theme(theme));
+        // Recording hotkeys may have suspended them; never leave them off.
+        let handle = app.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                crate::audio_test::stop(&handle);
+                let map = lock(&handle.state::<AppState>().settings).hotkeys.clone();
+                for w in hotkeys::register_all(&handle, &map) {
+                    warn(&handle, w);
+                }
             }
-            Err(e) => warn(&app, crate::i18n::tf("overlay.err_open_settings", &[("e", &e)])),
-        }
+        });
+        // Out of Alt+Tab like the overlay; subclassing must run on the window's (main) thread.
+        let shown = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            #[cfg(windows)]
+            if let Ok(hwnd) = shown.hwnd()
+                && let Err(e) = crate::win32::install_tool_window_guard(hwnd)
+            {
+                log::warn!("{} window style: {e}", shown.label());
+            }
+            let _ = shown.show();
+            let _ = shown.set_focus();
+        });
     });
+}
+
+pub const ONBOARDING_LABEL: &str = "onboarding";
+
+/// Opens (or focuses) the first-run setup wizard.
+pub fn open_onboarding_window(app: &AppHandle) {
+    open_app_window(
+        app,
+        AppWindowSpec {
+            label: ONBOARDING_LABEL,
+            view: "onboarding",
+            title_key: "window.onboarding_title",
+            size: (640.0, 640.0),
+            min_size: (560.0, 520.0),
+        },
+    );
+}
+
+#[tauri::command]
+pub fn open_onboarding(app: AppHandle) {
+    open_onboarding_window(&app);
+}
+
+/// The wizard was finished or skipped: don't show it at startup again.
+#[tauri::command]
+pub fn finish_onboarding(app: AppHandle) {
+    lock(&app.state::<AppState>().settings).onboarded = true;
+    persist(&app);
+    crate::audio_test::stop(&app);
+    if let Some(w) = app.get_webview_window(ONBOARDING_LABEL) {
+        let _ = w.close();
+    }
+}
+
+/// Opens (or focuses) the settings window.
+pub fn open_settings_window(app: &AppHandle) {
+    open_app_window(
+        app,
+        AppWindowSpec {
+            label: SETTINGS_LABEL,
+            view: "settings",
+            title_key: "window.settings_title",
+            size: (760.0, 820.0),
+            min_size: (560.0, 480.0),
+        },
+    );
 }
 
 pub fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -511,8 +588,9 @@ pub fn default_hotkeys() -> crate::settings::HotkeyMap {
 #[tauri::command]
 pub fn set_hotkeys(app: AppHandle, hotkeys: crate::settings::HotkeyMap) -> Vec<String> {
     let warnings = hotkeys::register_all(&app, &hotkeys);
-    lock(&app.state::<AppState>().settings).hotkeys = hotkeys;
+    lock(&app.state::<AppState>().settings).hotkeys = hotkeys.clone();
     persist(&app);
+    let _ = app.emit(EVT_HOTKEYS, hotkeys);
     warnings
 }
 
@@ -532,6 +610,7 @@ pub fn suspend_hotkeys(app: AppHandle, suspended: bool) -> Vec<String> {
 }
 
 pub const EVT_THEME: &str = "theme://changed";
+pub const EVT_HOTKEYS: &str = "hotkeys://changed";
 
 fn native_theme(mode: crate::settings::ThemeMode) -> Option<tauri::Theme> {
     match mode {

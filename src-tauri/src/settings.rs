@@ -35,6 +35,8 @@ pub struct HotkeyMap {
     pub prev_preset: String,
     pub toggle_pause: String,
     pub clear_session: String,
+    pub prev_answer: String,
+    pub next_answer: String,
 }
 
 impl Default for HotkeyMap {
@@ -52,6 +54,8 @@ impl Default for HotkeyMap {
             prev_preset: "Ctrl+Alt+[".into(),
             toggle_pause: "Ctrl+Alt+P".into(),
             clear_session: "Ctrl+Alt+K".into(),
+            prev_answer: "Ctrl+Alt+,".into(),
+            next_answer: "Ctrl+Alt+.".into(),
         }
     }
 }
@@ -73,6 +77,8 @@ impl HotkeyMap {
             (PrevPreset, self.prev_preset.as_str()),
             (TogglePause, self.toggle_pause.as_str()),
             (ClearSession, self.clear_session.as_str()),
+            (PrevAnswer, self.prev_answer.as_str()),
+            (NextAnswer, self.next_answer.as_str()),
         ]
         .into_iter()
     }
@@ -167,6 +173,8 @@ pub struct Settings {
     pub theme: ThemeMode,
     /// Interface language code ("uk", "en", …); `None` follows Windows.
     pub language: Option<String>,
+    /// The first-run setup wizard was completed (or skipped).
+    pub onboarded: bool,
     pub show_tray: bool,
     /// Save transcripts and answers to `sessions\*.md` (off by default).
     pub save_history: bool,
@@ -185,6 +193,7 @@ impl Default for Settings {
             capture_protection: true,
             theme: ThemeMode::System,
             language: None,
+            onboarded: false,
             show_tray: false,
             save_history: false,
             hotkeys: HotkeyMap::default(),
@@ -216,20 +225,26 @@ pub fn load(path: &Path) -> Settings {
     s
 }
 
-/// The saved interface language (`None` = follow Windows). Settings written before languages
-/// existed have no `language` key: those users have been using Ukrainian, so it is saved once.
-pub fn load_language_choice(path: &Path) -> Option<String> {
+/// Loads settings and upgrades files written by older versions, once: users who already had
+/// settings before interface languages existed keep Ukrainian (`language` missing), and users
+/// from before the setup wizard are not sent through it (`onboarded` missing).
+pub fn load_migrated(path: &Path) -> Settings {
     let raw: Option<serde_json::Value> = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok());
     let mut settings = load(path);
-    if let Some(obj) = raw.as_ref().and_then(|v| v.as_object())
-        && !obj.contains_key("language")
-    {
+    let Some(obj) = raw.as_ref().and_then(|v| v.as_object()) else { return settings };
+    let mut changed = false;
+    if !obj.contains_key("language") {
         settings.language = Some("uk".into());
-        if let Err(e) = save(path, &settings) {
-            log::warn!("settings: {e}");
-        }
+        changed = true;
     }
-    settings.language
+    if !obj.contains_key("onboarded") {
+        settings.onboarded = true;
+        changed = true;
+    }
+    if changed && let Err(e) = save(path, &settings) {
+        log::warn!("settings: {e}");
+    }
+    settings
 }
 
 /// Writes settings atomically (temp file + rename).
@@ -379,19 +394,26 @@ mod tests {
     fn existing_users_keep_ukrainian_new_installs_follow_windows() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        // No file yet: a new install follows Windows.
-        assert_eq!(load_language_choice(&path), None);
+        // No file yet: a new install follows Windows and runs the setup wizard.
+        let fresh = load_migrated(&path);
+        assert_eq!(fresh.language, None);
+        assert!(!fresh.onboarded);
         assert!(!path.exists());
-        // Settings from before languages existed: Ukrainian is kept, once.
+        // Settings from before languages and the wizard: Ukrainian kept, wizard skipped, once.
         write(&path, r#"{"opacity":0.8}"#);
-        assert_eq!(load_language_choice(&path).as_deref(), Some("uk"));
+        let old = load_migrated(&path);
+        assert_eq!(old.language.as_deref(), Some("uk"));
+        assert!(old.onboarded);
         assert_eq!(load(&path).language.as_deref(), Some("uk"));
+        assert!(load(&path).onboarded);
         assert!((load(&path).opacity - 0.8).abs() < 1e-9);
-        // An explicit "follow Windows" choice (null) is respected.
-        write(&path, r#"{"language":null}"#);
-        assert_eq!(load_language_choice(&path), None);
-        write(&path, r#"{"language":"en"}"#);
-        assert_eq!(load_language_choice(&path).as_deref(), Some("en"));
+        // Explicit values are respected: "follow Windows" (null), English, wizard not done.
+        write(&path, r#"{"language":null,"onboarded":false}"#);
+        let explicit = load_migrated(&path);
+        assert_eq!(explicit.language, None);
+        assert!(!explicit.onboarded);
+        write(&path, r#"{"language":"en","onboarded":true}"#);
+        assert_eq!(load_migrated(&path).language.as_deref(), Some("en"));
     }
 
     #[test]

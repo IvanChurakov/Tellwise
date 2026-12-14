@@ -5,6 +5,9 @@
     answerNow,
     getOverlayState,
     getPresets,
+    getReadiness,
+    onReadiness,
+    type Readiness,
     getSessionState,
     getTranscript,
     onHotkey,
@@ -28,12 +31,14 @@
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
   import PendingShot from './lib/overlay/PendingShot.svelte'
+  import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
 
   let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true })
   let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
   let presets = $state<PresetsSnapshot | null>(null)
+  let readiness = $state<Readiness | null>(null)
   let editingPresets = $state(false)
   let toasts = $state<{ id: number; text: string }[]>([])
   let transcript: Transcript | undefined = $state()
@@ -66,12 +71,16 @@
       onTranscriptCleared(() => (segments = [])),
       onLevel((speaker, level) => (levels[speaker] = level)),
       onPresets((p) => (presets = p)),
+      onReadiness((r) => (readiness = r)),
       onWarning(toast),
       onHotkey((a) => {
         // The selection lives in the webview, so this hotkey is completed here.
         if (a === 'answer_now') answerNow(transcript?.selectedText() ?? null).catch((e) => toast(String(e)))
       }),
     ]
+    getReadiness()
+      .then((r) => (readiness = r))
+      .catch((e) => toast(String(e)))
     Promise.all([getOverlayState(), getSessionState(), getTranscript(), getPresets(), takePendingWarnings()])
       .then(([o, s, t, p, warnings]) => {
         overlay = o
@@ -86,7 +95,8 @@
 </script>
 
 <main class="panel" style:opacity={overlay.opacity}>
-  <TopBar {overlay} listening={session.listening} onError={toast} />
+  <TopBar {overlay} listening={session.listening} listenReady={readiness?.listen_ready ?? true} onError={toast} />
+  <ReadinessBanner {readiness} onError={toast} />
 
   {#if toasts.length}
     <div class="toasts" role="status">

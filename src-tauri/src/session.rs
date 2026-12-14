@@ -52,6 +52,11 @@ pub struct SessionState {
     pub them: ChannelStatus,
 }
 
+/// Sends a level reading to every window (status bar meters, setup wizard).
+pub fn emit_level(app: &AppHandle, speaker: Speaker, level: f32) {
+    let _ = app.emit(EVT_LEVEL, LevelEvent { speaker, level });
+}
+
 #[derive(Debug, Clone, Serialize)]
 struct LevelEvent {
     speaker: Speaker,
@@ -475,6 +480,7 @@ pub fn set_audio_config(app: AppHandle, config: AudioConfig) -> Result<(), Strin
         s.stt.language_them = config.language_them;
     }
     persist(&app);
+    crate::readiness::emit(&app);
     restart_if_listening(&app);
     Ok(())
 }
@@ -511,5 +517,6 @@ pub async fn download_whisper_model(app: AppHandle, id: String) -> Result<(), St
     })
     .await;
     DOWNLOADING.store(false, Ordering::SeqCst);
+    crate::readiness::emit(&app);
     result
 }

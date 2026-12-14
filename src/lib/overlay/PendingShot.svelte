@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hk, withKey } from '../hotkeyStore.svelte'
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
@@ -59,7 +60,7 @@
         <span class="size">{shot.width}×{shot.height}</span>
         <span class="spacer"></span>
         <button class="icon" title={t('shot.discard')} aria-label={t('shot.discard')} onclick={() => run(discardScreenshot)}><Icon name="close" size={13} /></button>
-        <button class="primary" title={t('shot.send_tip')} onclick={send} disabled={sending}>
+        <button class="primary" title={t('shot.send_tip', { key: hk('answer_now') ? `, ${hk('answer_now')}` : '' })} onclick={send} disabled={sending}>
           <Icon name="send" size={13} />{t('shot.send')}
         </button>
       </div>

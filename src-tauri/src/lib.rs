@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod answer;
 mod audio;
+mod audio_test;
 mod conversation;
 mod geometry;
 mod history;
@@ -12,6 +13,7 @@ mod jsonfile;
 mod llm;
 mod overlay;
 mod presets;
+mod readiness;
 mod screenshot;
 mod secrets;
 mod session;
@@ -23,7 +25,7 @@ mod win32;
 
 pub fn run() {
     // Before anything builds user-visible text (starter presets, tray, warnings).
-    let saved_language = settings::load_language_choice(&settings::default_path());
+    let saved_language = settings::load_migrated(&settings::default_path()).language;
     i18n::set_current(i18n::resolve(saved_language.as_deref(), &i18n::system_locale()));
 
     tauri::Builder::default()
@@ -50,6 +52,7 @@ pub fn run() {
         .manage(session::SessionManager::default())
         .manage(answer::AnswerManager::load())
         .manage(screenshot::ScreenshotManager::default())
+        .manage(audio_test::AudioTest::default())
         .manage(history::HistoryWriter::new(history::sessions_dir()))
         .setup(|app| overlay::setup(app.handle()))
         .on_window_event(overlay::on_window_event)
@@ -66,6 +69,12 @@ pub fn run() {
             overlay::open_settings,
             overlay::quit_app,
             overlay::get_theme,
+            readiness::get_readiness,
+            audio_test::start_audio_test,
+            audio_test::stop_audio_test,
+            audio_test::play_test_tone,
+            overlay::open_onboarding,
+            overlay::finish_onboarding,
             overlay::get_language,
             overlay::set_language,
             overlay::set_theme,

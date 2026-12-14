@@ -24,7 +24,7 @@ const presets = {
 }
 
 const responses: Record<string, unknown> = {
-  get_overlay_state: { opacity: 1, click_through: false, capture_protection: true },
+  get_overlay_state: { opacity: 1, click_through: false, capture_protection: params.get('protect') !== 'off' },
   get_session_state: { listening: true, me: 'live', them: 'live' },
   get_transcript: [
     { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
@@ -44,6 +44,34 @@ const responses: Record<string, unknown> = {
     ],
   },
   api_key_status: { deepgram: true, anthropic: false },
+  get_readiness: {
+    provider: 'deepgram',
+    deepgram_key: params.get('ready') !== 'no',
+    anthropic_key: false,
+    whisper_model_ready: false,
+    listen_ready: params.get('ready') !== 'no',
+  },
+  get_audio_config: {
+    mic_device: null,
+    output_device: null,
+    provider: 'deepgram',
+    whisper_model: 'large-v3-turbo-q5_0',
+    language_me: 'uk',
+    language_them: 'auto',
+  },
+  list_audio_devices: {
+    inputs: [{ id: 'mic1', name: 'Microphone (USB Audio)', is_default: true }],
+    outputs: [{ id: 'out1', name: 'Speakers (High Definition Audio)', is_default: true }],
+  },
+  list_whisper_models: [
+    { id: 'large-v3-turbo-q5_0', label: 'Large v3 Turbo', size_bytes: 574041195, downloaded: false },
+  ],
+  get_hotkeys: {
+    toggle_visibility: 'Ctrl+Alt+H', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
+    screenshot_region: 'Ctrl+Alt+A', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+T',
+    opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
+    toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
+  },
   get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions' },
 }
 
@@ -55,6 +83,11 @@ const answer =
   "redis.call('HINCRBYFLOAT', KEYS[1], 't', -1)\n```\n\n" +
   'Для сплесків задайте ємність bucket більшою за швидкість поповнення'
 
+;(window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener(event: string, id: number) {
+    listeners.set(event, (listeners.get(event) ?? []).filter((x) => x !== id))
+  },
+}
 ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'overlay' }, currentWebview: { windowLabel: 'overlay', label: 'overlay' } },
   transformCallback(cb: Handler) {
@@ -90,6 +123,11 @@ const answer =
 setTimeout(() => {
   emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
   emit('answer://delta', { id: 1, text: answer })
+  if (params.has('answers')) {
+    emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
+    emit('answer://start', { id: 2, trigger: 'manual', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
+    emit('answer://delta', { id: 2, text: '**Друга відповідь.** Шардування за ключем клієнта: один Redis на шард.' })
+  }
   setInterval(() => {
     emit('audio://level', { speaker: 'me', level: 0.2 + Math.random() * 0.2 })
     emit('audio://level', { speaker: 'them', level: 0.5 + Math.random() * 0.3 })

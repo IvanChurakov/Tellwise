@@ -11,6 +11,8 @@
     'toggle_visibility',
     'answer_now',
     'stop_generation',
+    'prev_answer',
+    'next_answer',
     'screenshot',
     'screenshot_region',
     'toggle_pause',

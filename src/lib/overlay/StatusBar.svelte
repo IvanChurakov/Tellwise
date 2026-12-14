@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hk, withKey } from '../hotkeyStore.svelte'
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
   import type { ChannelStatus, PresetsSnapshot, SessionState } from '../ipc'
@@ -52,7 +53,7 @@
   </span>
   <span class="spacer"></span>
   {#if clickThrough}
-    <span class="badge" title={t('statusbar.click_through_tip')}>click-through</span>
+    <span class="badge" title={t('statusbar.click_through_tip', { key: hk('toggle_click_through') || '—' })}>click-through</span>
   {/if}
   <span class="item" class:warn={problem}>{status}</span>
   <span class="item model" title={t('statusbar.model_tip')}>{modelLabel}</span>
