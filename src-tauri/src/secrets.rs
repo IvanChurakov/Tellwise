@@ -73,11 +73,19 @@ pub fn delete(name: SecretName) -> Result<(), SecretError> {
     delete_raw(&name.target())
 }
 
+/// Credential Manager loses writes and deletions that run at the same time (4 of 600 with four
+/// threads), so every access in this process takes its turn.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 fn is_not_found(e: &windows::core::Error) -> bool {
     e.code() == ERROR_NOT_FOUND.to_hresult()
 }
 
 fn get_raw(target: &str) -> Result<Option<String>, SecretError> {
+    let _turn = turn();
     let target = HSTRING::from(target);
     let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
     // SAFETY: `cred` receives a buffer allocated by CredReadW that we release with CredFree.
@@ -113,6 +121,7 @@ fn set_raw(target: &str, value: &str) -> Result<(), SecretError> {
         Persist: CRED_PERSIST_LOCAL_MACHINE,
         ..Default::default()
     };
+    let _turn = turn();
     // SAFETY: all pointers in `cred` stay alive for the duration of the call.
     unsafe { CredWriteW(&cred, 0) }?;
     Ok(())
@@ -120,6 +129,7 @@ fn set_raw(target: &str, value: &str) -> Result<(), SecretError> {
 
 /// Deleting a missing credential is not an error.
 fn delete_raw(target: &str) -> Result<(), SecretError> {
+    let _turn = turn();
     let target = HSTRING::from(target);
     match unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) } {
         Ok(()) => Ok(()),
@@ -208,5 +218,22 @@ mod tests {
         let t = test_target("empty");
         assert!(matches!(set_raw(&t, "   "), Err(SecretError::Empty)));
         assert_eq!(get_raw(&t).unwrap(), None);
+    }
+
+    #[test]
+    fn nothing_is_lost_when_threads_write_at_once() {
+        std::thread::scope(|scope| {
+            for n in 0..4 {
+                scope.spawn(move || {
+                    for i in 0..25 {
+                        let t = test_target(&format!("parallel-{n}-{i}"));
+                        set_raw(&t, "x").unwrap();
+                        assert_eq!(get_raw(&t).unwrap().as_deref(), Some("x"));
+                        delete_raw(&t).unwrap();
+                        assert_eq!(get_raw(&t).unwrap(), None);
+                    }
+                });
+            }
+        });
     }
 }

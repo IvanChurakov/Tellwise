@@ -18,14 +18,14 @@ use tokio::sync::mpsc;
 
 use super::{AudioChunk, CHUNK_SAMPLES, chunker::Chunker, level::level, resample::Resampler};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioDeviceInfo {
     pub id: String,
     pub name: String,
     pub is_default: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct AudioDevices {
     pub inputs: Vec<AudioDeviceInfo>,
     pub outputs: Vec<AudioDeviceInfo>,
@@ -79,6 +79,15 @@ pub fn list_devices() -> Result<AudioDevices, AudioError> {
         inputs: host.input_devices()?.filter_map(|d| describe(d, &default_in)).collect(),
         outputs: host.output_devices()?.filter_map(|d| describe(d, &default_out)).collect(),
     })
+}
+
+/// The device a channel should use now: the chosen one, or the default while it is missing.
+pub fn resolve<'a>(devices: &'a [AudioDeviceInfo], wanted: Option<&str>) -> Option<&'a AudioDeviceInfo> {
+    devices
+        .iter()
+        .find(|d| Some(d.id.as_str()) == wanted)
+        .or_else(|| devices.iter().find(|d| d.is_default))
+        .or_else(|| devices.first())
 }
 
 fn find_device(host: &cpal::Host, source: &Source) -> Result<cpal::Device, AudioError> {
@@ -231,7 +240,7 @@ fn open_stream(
         scratch_i16.clear();
         resampler.process(&scratch_f32, &mut scratch_i16);
         for samples in chunker.push(&scratch_i16) {
-            let chunk = AudioChunk { level: level(&samples), samples };
+            let chunk = AudioChunk { level: level(&samples), samples, at_ms: crate::transcript::now_ms() };
             if tx.try_send(chunk).is_err() {
                 dropped += 1;
                 if dropped.is_power_of_two() {
@@ -258,6 +267,20 @@ fn open_stream(
 mod tests {
     use super::*;
     use cpal::ErrorKind;
+
+    #[test]
+    fn a_missing_device_falls_back_to_the_default_until_it_returns() {
+        let d = |id: &str, is_default| AudioDeviceInfo { id: id.into(), name: id.into(), is_default };
+        let mut list = vec![d("speakers", true), d("headset", false)];
+        let pick = |list: &[AudioDeviceInfo], wanted| resolve(list, wanted).map(|d| d.id.clone());
+        assert_eq!(pick(&list, Some("headset")).as_deref(), Some("headset"));
+        assert_eq!(pick(&list, None).as_deref(), Some("speakers"));
+        let headset = list.pop().unwrap();
+        assert_eq!(pick(&list, Some("headset")).as_deref(), Some("speakers"));
+        list.push(headset);
+        assert_eq!(pick(&list, Some("headset")).as_deref(), Some("headset"));
+        assert_eq!(pick(&[], Some("headset")), None);
+    }
 
     #[test]
     fn benign_errors_are_not_reported() {

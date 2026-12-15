@@ -226,6 +226,23 @@ const practiceCommands: Record<string, (args: Record<string, unknown>) => unknow
   },
 }
 
+// ?shots=3: screenshots waiting to be sent.
+const shot = (id: number) => {
+  const c = document.createElement('canvas')
+  c.width = 320
+  c.height = 200
+  const g = c.getContext('2d')!
+  g.fillStyle = id % 3 === 0 ? '#16191d' : '#ffffff'
+  g.fillRect(0, 0, 320, 200)
+  for (let i = 0; i < 9; i++) {
+    g.fillStyle = id % 3 === 0 ? ['#7fb7ff', '#9be2b0', '#c9ced6'][i % 3] : '#9aa39c'
+    g.fillRect(20, 18 + i * 20, 80 + ((i * 67 + id * 31) % 190), 8)
+  }
+  return { id, thumbnail: c.toDataURL('image/jpeg'), width: 1568, height: 882 }
+}
+let nextShot = 1
+let shots = Array.from({ length: Number(params.get('shots') ?? 0) }, () => shot(nextShot++))
+
 type MockStory = ReturnType<typeof story>
 const storyCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   new_story: () => {
@@ -255,7 +272,7 @@ const responses: Record<string, unknown> = {
   get_presets: presets,
   get_interviews: interviews,
   take_pending_warnings: [],
-  get_pending_screenshot: null,
+  get_screenshot_code: params.has('code'),
   get_theme: params.get('theme') ?? 'system',
   get_language: {
     choice: params.get('lang') ?? 'system',
@@ -286,6 +303,7 @@ const responses: Record<string, unknown> = {
   get_audio_config: {
     mic_device: null,
     output_device: null,
+    drop_echo: true,
     provider: 'deepgram',
     whisper_model: 'large-v3-turbo-q5_0',
     language_me: 'uk',
@@ -350,6 +368,24 @@ const answer =
       emit('interviews://changed', { ...interviews })
       return out
     }
+    if (cmd === 'get_pending_screenshots') return shots
+    if (cmd === 'take_screenshot') shots = [...shots, shot(nextShot++)]
+    if (cmd === 'discard_screenshot') shots = args.id === null ? [] : shots.filter((s) => s.id !== args.id)
+    if (cmd === 'send_screenshot') shots = []
+    if (['take_screenshot', 'discard_screenshot', 'send_screenshot'].includes(cmd)) {
+      emit('screenshot://pending', shots)
+      return null
+    }
+    if (cmd === 'read_presets') {
+      if (!String(args.text).includes('presets')) throw 'У цьому файлі немає пресетів Interview Helper.'
+      return [
+        { name: 'System design, Globex', status: 'new' },
+        { name: 'Технічна співбесіда', status: 'same' },
+        { name: 'Behavioral (STAR)', status: 'differs' },
+      ]
+    }
+    if (cmd === 'import_presets') return (args.chosen as number[]).length
+    if (cmd === 'export_presets') return 'C:\\Users\\me\\Documents\\Interview Helper\\presets-2026-12-15_21-30-00.json'
     if (cmd === 'get_stories') return stories
     if (cmd === 'list_sessions') return summaries()
     if (cmd === 'get_session') return structuredClone(sessions.find((s) => s.id === args.id))

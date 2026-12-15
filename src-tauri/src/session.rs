@@ -14,10 +14,11 @@ use crate::{
     audio::{
         AudioChunk,
         capture::{self, AudioDevices, CaptureHandle, Source},
+        echo::EchoGuard,
     },
     overlay::{AppState, persist, warn},
     secrets::{self, SecretName},
-    settings::{SttProviderKind, SttSettings},
+    settings::{AudioSettings, SttProviderKind, SttSettings},
     stt::{
         Speaker, SttEvent, SttLanguage, SttProvider,
         deepgram::DeepgramProvider,
@@ -63,11 +64,27 @@ struct LevelEvent {
     level: f32,
 }
 
+/// One running channel.
+struct Channel {
+    /// Dropping it stops the capture; `None` once its device failed.
+    capture: Option<CaptureHandle>,
+    /// Tells this run of the channel from the previous ones.
+    run: u64,
+    /// Id of the device in use, when known.
+    device: Option<String>,
+    /// The user knows that this channel has no device.
+    reported: bool,
+}
+
 struct Inner {
     listening: bool,
     /// Bumped on every start/stop so a start that awaited model loading can tell it is stale.
     generation: u64,
-    captures: HashMap<Speaker, CaptureHandle>,
+    channels: HashMap<Speaker, Channel>,
+    /// Kept while listening, so that a channel can move to another device.
+    engine: Option<Engine>,
+    /// Start of the user's utterance in progress (Unix ms).
+    me_since: Option<u64>,
     status: HashMap<Speaker, ChannelStatus>,
 }
 
@@ -75,6 +92,7 @@ struct Inner {
 pub struct SessionManager {
     inner: Mutex<Inner>,
     transcript: Arc<Mutex<TranscriptStore>>,
+    echo: Mutex<EchoGuard>,
 }
 
 impl Default for SessionManager {
@@ -83,13 +101,16 @@ impl Default for SessionManager {
             inner: Mutex::new(Inner {
                 listening: false,
                 generation: 0,
-                captures: HashMap::new(),
+                channels: HashMap::new(),
+                engine: None,
+                me_since: None,
                 status: HashMap::from([
                     (Speaker::Me, ChannelStatus::Off),
                     (Speaker::Them, ChannelStatus::Off),
                 ]),
             }),
             transcript: Arc::new(Mutex::new(TranscriptStore::default())),
+            echo: Mutex::new(EchoGuard::default()),
         }
     }
 }
@@ -219,20 +240,26 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
             return Err(e);
         }
     };
-    if lock(&manager(app).inner).generation != generation {
-        return Ok(()); // Paused (or restarted) while the engine was loading.
+    {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        if inner.generation != generation {
+            return Ok(()); // Paused (or restarted) while the engine was loading.
+        }
+        inner.engine = Some(engine.clone());
+        inner.me_since = None;
     }
+    *lock(&manager(app).echo) = EchoGuard::default();
 
-    let channels = [
-        (Speaker::Me, Source::Microphone(audio.mic_device), stt.language_me),
-        (Speaker::Them, Source::Loopback(audio.output_device), stt.language_them),
-    ];
+    // Unknown devices are left for the watcher to fill in.
+    let devices = capture::list_devices().unwrap_or_default();
     let mut started = 0;
-    for (speaker, source, language) in channels {
-        match start_channel(app, speaker, source, language, &engine) {
-            Ok(handle) => {
+    for speaker in [Speaker::Me, Speaker::Them] {
+        let device = capture::resolve(side(&devices, speaker), wanted(&audio, speaker)).map(|d| d.id.clone());
+        match start_channel(app, speaker, device, &audio, &stt, &engine) {
+            Ok(channel) => {
                 let m = manager(app);
-                lock(&m.inner).captures.insert(speaker, handle);
+                lock(&m.inner).channels.insert(speaker, channel);
                 started += 1;
             }
             Err(e) => {
@@ -249,19 +276,111 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn side(devices: &AudioDevices, speaker: Speaker) -> &[capture::AudioDeviceInfo] {
+    match speaker {
+        Speaker::Me => &devices.inputs,
+        Speaker::Them => &devices.outputs,
+    }
+}
+
+fn wanted(audio: &AudioSettings, speaker: Speaker) -> Option<&str> {
+    match speaker {
+        Speaker::Me => audio.mic_device.as_deref(),
+        Speaker::Them => audio.output_device.as_deref(),
+    }
+}
+
+/// The device of this run of the channel is gone. The watcher finds another one.
+fn channel_failed(app: &AppHandle, speaker: Speaker, run: u64, error: &str) {
+    log::warn!("{speaker:?} capture stopped: {error}");
+    let capture = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        match inner.channels.get_mut(&speaker) {
+            Some(c) if c.run == run => c.capture.take(),
+            _ => return,
+        }
+    };
+    // Called from the capture thread itself, which the handle joins when dropped.
+    std::thread::spawn(move || drop(capture));
+    set_status(app, speaker, ChannelStatus::Reconnecting);
+}
+
+/// Moves channels whose device appeared, disappeared or stopped being the default.
+pub fn follow_devices(app: &AppHandle, devices: &AudioDevices) {
+    let (audio, stt) = {
+        let state = app.state::<AppState>();
+        let s = lock(&state.settings);
+        (s.audio.clone(), s.stt.clone())
+    };
+    for speaker in [Speaker::Me, Speaker::Them] {
+        let target = capture::resolve(side(devices, speaker), wanted(&audio, speaker));
+        let (engine, generation, old) = {
+            let m = manager(app);
+            let mut inner = lock(&m.inner);
+            let Some(engine) = inner.engine.clone() else { return };
+            let generation = inner.generation;
+            let Some(channel) = inner.channels.get_mut(&speaker) else { continue };
+            match target {
+                Some(t) if channel.capture.is_some() && channel.device.as_deref() == Some(t.id.as_str()) => continue,
+                // Which device it took at the start was not known.
+                Some(t) if channel.capture.is_some() && channel.device.is_none() => {
+                    channel.device = Some(t.id.clone());
+                    continue;
+                }
+                Some(_) => {}
+                None if channel.capture.is_some() => continue,
+                None => {
+                    let first = !std::mem::replace(&mut channel.reported, true);
+                    drop(inner);
+                    if first {
+                        warn(app, crate::i18n::tf("session.no_device", &[("channel", &speaker_label(speaker))]));
+                        set_status(app, speaker, ChannelStatus::Error);
+                    }
+                    continue;
+                }
+            }
+            (engine, generation, channel.capture.take())
+        };
+        let Some(target) = target else { continue };
+        drop(old);
+        match start_channel(app, speaker, Some(target.id.clone()), &audio, &stt, &engine) {
+            Ok(channel) => {
+                let late = {
+                    let m = manager(app);
+                    let mut inner = lock(&m.inner);
+                    if inner.generation == generation { inner.channels.insert(speaker, channel) } else { Some(channel) }
+                };
+                drop(late);
+                crate::overlay::notify(
+                    app,
+                    crate::i18n::tf("session.device_changed", &[("channel", &speaker_label(speaker)), ("device", &target.name)]),
+                );
+            }
+            // The device may need a moment after it was plugged in: the next round tries again.
+            Err(e) => log::warn!("{speaker:?} on {}: {e}", target.name),
+        }
+    }
+}
+
 fn start_channel(
     app: &AppHandle,
     speaker: Speaker,
-    source: Source,
-    language: SttLanguage,
+    device: Option<String>,
+    audio: &AudioSettings,
+    stt: &SttSettings,
     engine: &Engine,
-) -> Result<CaptureHandle, String> {
+) -> Result<Channel, String> {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let chosen = device.clone().or_else(|| wanted(audio, speaker).map(str::to_owned));
+    let (source, language) = match speaker {
+        Speaker::Me => (Source::Microphone(chosen), stt.language_me),
+        Speaker::Them => (Source::Loopback(chosen), stt.language_them),
+    };
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<AudioChunk>(CHANNEL_CAPACITY);
     let error_app = app.clone();
-    let capture = capture::start(source, chunk_tx, move |e| {
-        warn(&error_app, crate::i18n::tf("session.err_audio", &[("channel", &speaker_label(speaker)), ("e", &e)]));
-        set_status(&error_app, speaker, ChannelStatus::Error);
-    })
+    let capture = capture::start(source, chunk_tx, move |e| channel_failed(&error_app, speaker, run, &e))
     .map_err(|e| e.to_string())?;
 
     set_status(app, speaker, ChannelStatus::Connecting);
@@ -277,6 +396,7 @@ fn start_channel(
     tauri::async_runtime::spawn(async move {
         while let Some(chunk) = chunk_rx.recv().await {
             let _ = level_app.emit(EVT_LEVEL, LevelEvent { speaker, level: chunk.level });
+            lock(&manager(&level_app).echo).push(speaker, &chunk.samples, chunk.at_ms);
             if pcm_tx.try_send(chunk.samples).is_err() {
                 log::warn!("STT for {speaker:?} is lagging; dropping audio");
             }
@@ -292,7 +412,40 @@ fn start_channel(
             handle_stt_event(&event_app, &transcript, speaker, event);
         }
     });
-    Ok(capture)
+    Ok(Channel { capture: Some(capture), run, device, reported: false })
+}
+
+/// What to do with the user's channel when it may be hearing the speakers.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    Keep,
+    /// Not shown yet: it looks like an echo so far.
+    Hold,
+    /// The utterance is over and was an echo.
+    Drop,
+}
+
+fn judge(app: &AppHandle, event: &SttEvent) -> Verdict {
+    let now = crate::transcript::now_ms();
+    let m = manager(app);
+    let since = {
+        let mut inner = lock(&m.inner);
+        let since = *inner.me_since.get_or_insert(now);
+        if matches!(event, SttEvent::UtteranceEnd | SttEvent::Transcript { speech_final: true, .. }) {
+            inner.me_since = None;
+        }
+        since
+    };
+    if !lock(&app.state::<AppState>().settings).audio.drop_echo {
+        return Verdict::Keep;
+    }
+    // Speech is noticed a little after it began.
+    let echo = || lock(&m.echo).is_echo(since.saturating_sub(300), now);
+    match event {
+        SttEvent::Transcript { is_final: false, .. } if echo() => Verdict::Hold,
+        SttEvent::UtteranceEnd | SttEvent::Transcript { speech_final: true, .. } if echo() => Verdict::Drop,
+        _ => Verdict::Keep,
+    }
 }
 
 fn handle_stt_event(
@@ -320,7 +473,16 @@ fn handle_stt_event(
     if speaker == Speaker::Them && event == SttEvent::SpeechStarted {
         crate::answer::on_them_speech_started(app);
     }
-    let update = lock(transcript).apply(speaker, &event);
+    let speech = matches!(event, SttEvent::Transcript { .. } | SttEvent::UtteranceEnd | SttEvent::SpeechStarted);
+    let verdict = if speaker == Speaker::Me && speech { judge(app, &event) } else { Verdict::Keep };
+    let update = match verdict {
+        Verdict::Keep => lock(transcript).apply(speaker, &event),
+        Verdict::Hold => return,
+        Verdict::Drop => {
+            log::info!("echo of the speakers left out");
+            lock(transcript).discard(speaker)
+        }
+    };
     let Some(segment) = update else { return };
     let finished_question =
         (speaker == Speaker::Them && segment.closed).then(|| segment.final_text.clone());
@@ -337,7 +499,7 @@ fn handle_stt_event(
 }
 
 pub fn stop(app: &AppHandle) {
-    let captures = {
+    let (channels, engine) = {
         let m = manager(app);
         let mut inner = lock(&m.inner);
         inner.listening = false;
@@ -345,10 +507,11 @@ pub fn stop(app: &AppHandle) {
         for status in inner.status.values_mut() {
             *status = ChannelStatus::Off;
         }
-        std::mem::take(&mut inner.captures)
+        (std::mem::take(&mut inner.channels), inner.engine.take())
     };
     // Dropping the handles stops capture threads; the STT sessions then close themselves.
-    drop(captures);
+    drop(channels);
+    drop(engine);
     emit_state(app);
     schedule_model_unload(app);
 }
@@ -469,6 +632,7 @@ pub async fn list_audio_devices() -> Result<AudioDevices, String> {
 pub struct AudioConfig {
     pub mic_device: Option<String>,
     pub output_device: Option<String>,
+    pub drop_echo: bool,
     pub provider: SttProviderKind,
     pub whisper_model: String,
     pub language_me: SttLanguage,
@@ -481,6 +645,7 @@ pub fn get_audio_config(state: tauri::State<'_, AppState>) -> AudioConfig {
     AudioConfig {
         mic_device: s.audio.mic_device.clone(),
         output_device: s.audio.output_device.clone(),
+        drop_echo: s.audio.drop_echo,
         provider: s.stt.provider,
         whisper_model: s.stt.whisper_model.clone(),
         language_me: s.stt.language_me,
@@ -498,6 +663,7 @@ pub fn set_audio_config(app: AppHandle, config: AudioConfig) -> Result<(), Strin
         let mut s = lock(&state.settings);
         s.audio.mic_device = config.mic_device;
         s.audio.output_device = config.output_device;
+        s.audio.drop_echo = config.drop_echo;
         s.stt.provider = config.provider;
         s.stt.whisper_model = config.whisper_model;
         s.stt.language_me = config.language_me;

@@ -124,6 +124,12 @@ export function splitBlocks(markdown: string): Block[] {
   return blocks
 }
 
+/** The code of a finished fenced block, for copying; null for any other block. */
+export function codeOf(block: Block): string | null {
+  if (block.open || !FENCE.test(block.text)) return null
+  return block.text.split('\n').slice(1, -1).join('\n')
+}
+
 const cache = new Map<string, string>()
 
 /** Sanitised HTML for one block; completed blocks are memoised. */

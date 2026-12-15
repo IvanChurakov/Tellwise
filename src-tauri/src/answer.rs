@@ -119,7 +119,7 @@ struct Asked {
     trigger: Trigger,
     task: Task,
     question: Option<String>,
-    image: Option<String>,
+    images: Vec<String>,
 }
 
 /// The overlay keeps as many answers.
@@ -132,8 +132,8 @@ fn remember(asked: &mut VecDeque<Asked>, new: Asked) {
     if asked.len() > MAX_ASKED {
         asked.pop_front();
     }
-    for old in asked.iter_mut().rev().filter(|a| a.image.is_some()).skip(MAX_ASKED_IMAGES) {
-        old.image = None;
+    for old in asked.iter_mut().rev().filter(|a| !a.images.is_empty()).skip(MAX_ASKED_IMAGES) {
+        old.images = Vec::new();
     }
 }
 
@@ -229,7 +229,7 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
         if still_latest {
             emit(&app, EVT_PENDING, None::<PendingEvent>);
             // A new question replaces whatever is being answered.
-            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), None);
+            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), Vec::new());
         }
     });
 }
@@ -246,21 +246,23 @@ pub fn on_cleared(app: &AppHandle) {
 
 // ---- generation -----------------------------------------------------------------------------
 
-fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>, image: Option<String>) {
-    let api_key = match secrets::get(SecretName::Anthropic) {
-        Ok(Some(k)) => k,
+/// The Anthropic key, or a message to the user about why there is none.
+fn api_key(app: &AppHandle, trigger: Trigger) -> Option<String> {
+    match secrets::get(SecretName::Anthropic) {
+        Ok(Some(k)) => return Some(k),
         Ok(None) => {
             // Auto answers stay quiet: the overlay already shows "no Anthropic key" (readiness).
             if trigger != Trigger::Auto {
                 crate::overlay::warn_with(app, i18n::t("answer.err_no_key"), Some("setup"));
             }
-            return;
         }
-        Err(e) => {
-            warn(app, i18n::tf("answer.err_read_key", &[("e", &e)]));
-            return;
-        }
-    };
+        Err(e) => warn(app, i18n::tf("answer.err_read_key", &[("e", &e)])),
+    }
+    None
+}
+
+fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>, images: Vec<String>) {
+    let Some(api_key) = api_key(app, trigger) else { return };
     let preset = {
         let m = manager(app);
         let p = lock(&m.presets);
@@ -286,7 +288,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     } else {
         Vec::new()
     };
-    let body = build_request(&preset, Some(&profile), context.as_deref(), &ctx, &task, image.as_deref());
+    let body = build_request(&preset, Some(&profile), context.as_deref(), &ctx, &task, &images);
     if let Some((old_id, handle)) = inner.current.take() {
         handle.abort();
         emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
@@ -303,7 +305,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let preset_name = preset.name.clone();
     let model = preset.model.clone();
     let history_question = history_question(&task);
-    remember(&mut inner.asked, Asked { id, trigger, task, question, image });
+    remember(&mut inner.asked, Asked { id, trigger, task, question, images });
     let handle = tauri::async_runtime::spawn(async move {
         let client = ClaudeClient::new(api_key.clone());
         let delta_app = task_app.clone();
@@ -360,7 +362,7 @@ fn history_question(task: &Task) -> Option<String> {
         Task::Question { question } => Some(question.clone()),
         Task::Selection { text } => Some(text.clone()),
         Task::FollowUp { question, .. } => Some(question.clone()),
-        Task::Screenshot { note } => Some(match note {
+        Task::Screenshot { note, .. } => Some(match note {
             Some(n) => i18n::tf("history.screenshot_note", &[("note", n)]),
             None => i18n::t("history.screenshot"),
         }),
@@ -498,11 +500,11 @@ pub fn ask(app: AppHandle, question: String, previous: Option<String>) -> Result
         return Ok(());
     }
     // A screenshot waiting to be sent goes with the question (the 📷 button in the ask field).
-    if crate::screenshot::has_pending(&app) && send_pending_screenshot(&app, Some(question.clone())) {
+    if crate::screenshot::has_pending(&app) && send_pending_screenshots(&app, Some(question.clone())) {
         return Ok(());
     }
     let previous = previous.filter(|p| !p.trim().is_empty());
-    start(&app, Trigger::Ask, Task::FollowUp { question: question.clone(), previous }, Some(question), None);
+    start(&app, Trigger::Ask, Task::FollowUp { question: question.clone(), previous }, Some(question), Vec::new());
     Ok(())
 }
 
@@ -516,15 +518,15 @@ pub fn regenerate_answer(app: AppHandle, id: u64) -> Result<(), String> {
             .asked
             .iter()
             .find(|a| a.id == id)
-            .map(|a| (a.trigger, a.task.clone(), a.question.clone(), a.image.clone()))
+            .map(|a| (a.trigger, a.task.clone(), a.question.clone(), a.images.clone()))
     };
-    let (trigger, task, question, image) = again.ok_or_else(|| i18n::t("answer.err_too_old"))?;
-    if trigger == Trigger::Screenshot && image.is_none() {
+    let (trigger, task, question, images) = again.ok_or_else(|| i18n::t("answer.err_too_old"))?;
+    if trigger == Trigger::Screenshot && images.is_empty() {
         return Err(i18n::t("answer.err_too_old"));
     }
     // Asked for by hand, whatever started it the first time: a missing key must be reported.
     let trigger = if trigger == Trigger::Auto { Trigger::Manual } else { trigger };
-    start(&app, trigger, task, question, image);
+    start(&app, trigger, task, question, images);
     Ok(())
 }
 
@@ -533,28 +535,39 @@ pub fn cancel_pending_answer(app: AppHandle) {
     cancel_pending(&app);
 }
 
-/// Sends the pending screenshot with an optional note.
-pub fn send_pending_screenshot(app: &AppHandle, note: Option<String>) -> bool {
-    let Some(image) = crate::screenshot::take_pending(app) else { return false };
+/// Sends the pending screenshots together, with an optional note.
+pub fn send_pending_screenshots(app: &AppHandle, note: Option<String>) -> bool {
+    // Without a key they stay where they are: taking them again would cost the user time.
+    if !crate::screenshot::has_pending(app) {
+        return false;
+    }
+    if api_key(app, Trigger::Screenshot).is_none() {
+        return true;
+    }
+    let images: Vec<String> = crate::screenshot::take_pending(app).into_iter().map(|i| i.jpeg_base64).collect();
+    if images.is_empty() {
+        return false;
+    }
     let note = note.filter(|n| !n.trim().is_empty());
-    start(app, Trigger::Screenshot, Task::Screenshot { note: note.clone() }, note, Some(image.jpeg_base64));
+    let code = lock(&app.state::<AppState>().settings).screenshot.code;
+    start(app, Trigger::Screenshot, Task::Screenshot { note: note.clone(), code }, note, images);
     true
 }
 
 #[tauri::command]
 pub fn send_screenshot(app: AppHandle, note: Option<String>) -> Result<(), String> {
-    if send_pending_screenshot(&app, note) { Ok(()) } else { Err(i18n::t("shot.err_nothing_to_send")) }
+    if send_pending_screenshots(&app, note) { Ok(()) } else { Err(i18n::t("shot.err_nothing_to_send")) }
 }
 
 /// Manual answer: a pending screenshot first, then the selected transcript text, else the
 /// last N seconds of conversation.
 #[tauri::command]
 pub fn answer_now(app: AppHandle, selection: Option<String>) {
-    if crate::screenshot::has_pending(&app) && send_pending_screenshot(&app, None) {
+    if crate::screenshot::has_pending(&app) && send_pending_screenshots(&app, None) {
         return;
     }
     match selection.filter(|s| !s.trim().is_empty()) {
-        Some(text) => start(&app, Trigger::Selection, Task::Selection { text: text.clone() }, Some(text), None),
+        Some(text) => start(&app, Trigger::Selection, Task::Selection { text: text.clone() }, Some(text), Vec::new()),
         None => {
             let window_ms = u64::from(answer_settings(&app).manual_window_secs) * 1000;
             let excerpt = {
@@ -563,7 +576,7 @@ pub fn answer_now(app: AppHandle, selection: Option<String>) {
                 let t = lock(&store);
                 prompt::format_lines(&t.lines_since(now_ms().saturating_sub(window_ms)))
             };
-            start(&app, Trigger::Manual, Task::Recent { excerpt }, None, None);
+            start(&app, Trigger::Manual, Task::Recent { excerpt }, None, Vec::new());
         }
     }
 }
@@ -630,6 +643,37 @@ pub fn set_active_preset(app: AppHandle, id: String) -> Result<(), String> {
     change_presets(&app, |s| s.set_active(&id))
 }
 
+/// Writes every preset to one file in Documents; returns its path.
+#[tauri::command]
+pub fn export_presets(app: AppHandle) -> Result<String, String> {
+    let json = {
+        let m = manager(&app);
+        let store = lock(&m.presets);
+        crate::presets::to_share(store.list())
+    };
+    let name = chrono::Local::now().format("presets-%Y-%m-%d_%H-%M-%S.json").to_string();
+    crate::export::write_file(&app, &name, &json)
+}
+
+/// What a preset file holds; nothing is changed.
+#[tauri::command]
+pub fn read_presets(app: AppHandle, text: String) -> Result<Vec<crate::presets::Incoming>, String> {
+    let m = manager(&app);
+    let store = lock(&m.presets);
+    store.incoming(&text).map(|all| all.into_iter().map(|(i, _)| i).collect())
+}
+
+/// Adds the chosen presets of a file (by position) next to the user's own; returns how many.
+#[tauri::command]
+pub fn import_presets(app: AppHandle, text: String, chosen: Vec<usize>) -> Result<usize, String> {
+    let incoming = {
+        let m = manager(&app);
+        let store = lock(&m.presets);
+        store.incoming(&text)?
+    };
+    change_presets(&app, |s| s.import(incoming, &chosen))
+}
+
 #[tauri::command]
 pub fn reset_presets(app: AppHandle) -> Result<(), String> {
     change_presets(&app, |s| {
@@ -646,11 +690,11 @@ mod tests {
     fn only_the_latest_requests_and_images_are_remembered() {
         let mut asked = VecDeque::new();
         for id in 0..60 {
-            let image = (id % 2 == 0).then(|| "img".to_string());
-            remember(&mut asked, Asked { id, trigger: Trigger::Screenshot, task: Task::Screenshot { note: None }, question: None, image });
+            let images = if id % 2 == 0 { vec!["img".to_string(); 2] } else { Vec::new() };
+            remember(&mut asked, Asked { id, trigger: Trigger::Screenshot, task: Task::Screenshot { note: None, code: false }, question: None, images });
         }
         assert_eq!((asked.len(), asked[0].id), (MAX_ASKED, 10));
-        let with_image: Vec<u64> = asked.iter().filter(|a| a.image.is_some()).map(|a| a.id).collect();
+        let with_image: Vec<u64> = asked.iter().filter(|a| !a.images.is_empty()).map(|a| a.id).collect();
         assert_eq!(with_image, [54, 56, 58]);
     }
 

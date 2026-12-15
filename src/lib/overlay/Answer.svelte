@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte'
   import Icon from '../Icon.svelte'
   import CheatSheet from '../CheatSheet.svelte'
+  import PendingShots from './PendingShots.svelte'
   import {
     answerNow,
     setActivePreset,
@@ -22,8 +23,9 @@
     cancelPendingAnswer,
     ask,
     takeScreenshot,
-    onPendingScreenshot,
-    getPendingScreenshot,
+    onPendingScreenshots,
+    getPendingScreenshots,
+    type PendingShot,
     getInterviews,
     getStories,
     onAnswerSource,
@@ -36,7 +38,7 @@
     type Story,
     type Trigger,
   } from '../ipc'
-  import { renderBlock, splitBlocks } from '../markdown'
+  import { codeOf, renderBlock, splitBlocks } from '../markdown'
   import { firstSentence, plain } from '../main/sheet'
 
   let {
@@ -133,7 +135,10 @@
   let question = $state('')
   let askInput: HTMLInputElement | undefined = $state()
   /** A screenshot is waiting: the next question is sent with it. */
-  let shotPending = $state(false)
+  let shots = $state<PendingShot[]>([])
+  const shotPending = $derived(shots.length > 0)
+  /** Index of the block whose code was just copied. */
+  let copiedCode = $state<number | null>(null)
 
   /** Ctrl+Alt+Enter while the ask field has focus and text sends the question. */
   export function submitFocusedAsk(): boolean {
@@ -225,6 +230,14 @@
     })
   }
 
+  async function copyCode(code: string, block: number) {
+    await run(async () => {
+      await navigator.clipboard.writeText(code)
+      copiedCode = block
+      setTimeout(() => (copiedCode = null), 1500)
+    })
+  }
+
   onMount(() => {
     const unlisten = [
       onAnswerStart((e) => {
@@ -270,7 +283,7 @@
       }),
       onAnswerSettings((s) => (settings = s)),
       onAnswerPending((p) => (pendingQuestion = p?.question ?? null)),
-      onPendingScreenshot((s) => (shotPending = !!s)),
+      onPendingScreenshots((s) => (shots = s)),
       onTranscriptCleared(() => {
         answers = []
         view = -1
@@ -291,8 +304,8 @@
     getAnswerSettings()
       .then((s) => (settings = s))
       .catch(() => {})
-    getPendingScreenshot()
-      .then((s) => (shotPending = !!s))
+    getPendingScreenshots()
+      .then((s) => (shots = s))
       .catch(() => {})
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -386,7 +399,17 @@
       {#if answer.source}<p class="source">{t('answer.source', { title: answer.source })}</p>{/if}
       <div class="md" class:streaming={answer.status === 'streaming'}>
         {#each blocks as block, i (i)}
-          {@html renderBlock(block)}
+          {@const code = codeOf(block)}
+          {#if code === null}
+            {@html renderBlock(block)}
+          {:else}
+            <div class="codeblock">
+              {@html renderBlock(block)}
+              <button class="icon" title={t('answer.copy_code')} aria-label={t('answer.copy_code')} onclick={() => copyCode(code, i)}>
+                <Icon name={copiedCode === i ? 'check' : 'copy'} size={13} />
+              </button>
+            </div>
+          {/if}
         {/each}
         {#if answer.status === 'streaming' && !answer.text}<span class="caret"></span>{/if}
       </div>
@@ -398,13 +421,15 @@
 
   {/if}
 
-  {#if tab === 'answer' && answer?.status === 'done' && answer.text}
+  {#if tab === 'answer' && answer?.status === 'done' && answer.text && !shots.length}
     <div class="quick" role="group">
       {#each quick as a (a.label)}
         <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
       {/each}
     </div>
   {/if}
+
+  {#if shots.length}<PendingShots {shots} {onError} />{/if}
 
   <form
     class="ask"
@@ -855,6 +880,18 @@
     background: var(--code-bg);
     overflow-x: auto;
     line-height: 1.55;
+  }
+  .codeblock {
+    position: relative;
+  }
+  .codeblock .icon {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    background: var(--code-bg);
+  }
+  .md .codeblock :global(.code-lang) {
+    right: 32px;
   }
   .md :global(pre.code code) {
     padding: 0;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
+  import PresetFiles from './PresetFiles.svelte'
   import { untrack } from 'svelte'
   import {
     deletePreset,
@@ -106,6 +107,7 @@
     <h3>{t('presets.title')}</h3>
     {#if !page}<button class="icon" title={t('common.close')} aria-label={t('common.close')} onclick={onClose}><Icon name="close" size={14} /></button>{/if}
   </div>
+  {#if page}<PresetFiles {onError} />{/if}
 
   <div class="row">
     <select value={selectedId} onchange={(e) => select(e.currentTarget.value)} disabled={dirty && !isSaved}>

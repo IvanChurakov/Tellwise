@@ -108,6 +108,14 @@ pub(crate) fn warn_with(app: &AppHandle, message: impl Into<String>, action: Opt
     }
 }
 
+/// Something changed that needs no action; the toast closes by itself.
+pub const EVT_NOTICE: &str = "overlay://notice";
+
+pub(crate) fn notify(app: &AppHandle, message: String) {
+    log::info!("{message}");
+    let _ = app.emit(EVT_NOTICE, message);
+}
+
 fn emit_state(app: &AppHandle) {
     let snapshot = app.state::<AppState>().snapshot();
     if let Err(e) = app.emit(EVT_STATE, snapshot) {

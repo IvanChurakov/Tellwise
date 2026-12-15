@@ -3,6 +3,7 @@
 
 pub mod capture;
 pub mod chunker;
+pub mod echo;
 pub mod level;
 pub mod resample;
 
@@ -16,4 +17,6 @@ pub const CHUNK_SAMPLES: usize = 1_600;
 pub struct AudioChunk {
     pub samples: Vec<i16>,
     pub level: f32,
+    /// Unix ms when the last sample was captured.
+    pub at_ms: u64,
 }

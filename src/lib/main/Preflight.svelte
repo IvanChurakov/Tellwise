@@ -18,6 +18,7 @@
     getSessionState,
     getTranscript,
     listAudioDevices,
+    onAudioDevices,
     onLevel,
     onReadiness,
     onSessionState,
@@ -132,6 +133,8 @@
   $effect(() => {
     if (!visible || !config || session === null || listening) return
     const { mic_device, output_device } = config
+    // Plugging a device in or out may change which one is heard.
+    void devices
     peak = { me: 0, them: 0 }
     audioError = null
     startPreflightAudio(mic_device, output_device).catch((e) => (audioError = String(e)))
@@ -183,6 +186,7 @@
         accept(r)
       }),
       onSessionState((s) => (session = s)),
+      onAudioDevices((d) => (devices = d)),
       onLevel((speaker, level) => {
         levels[speaker] = level
         peak[speaker] = Math.max(peak[speaker], level)

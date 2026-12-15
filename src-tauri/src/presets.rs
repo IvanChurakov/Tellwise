@@ -81,6 +81,70 @@ struct PresetFile {
     presets: Vec<Preset>,
 }
 
+/// A preset file larger than this was not written by the app.
+const MAX_SHARED_BYTES: usize = 1_000_000;
+const MAX_SHARED: usize = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IncomingStatus {
+    New,
+    /// The user already has exactly this one.
+    Same,
+    /// The user has another preset with this name: the copy gets its own name.
+    Differs,
+}
+
+/// A preset found in a file, as the import list shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Incoming {
+    pub name: String,
+    pub status: IncomingStatus,
+}
+
+/// The file the app writes for sharing: the presets and nothing else about the user.
+pub fn to_share(presets: &[Preset]) -> String {
+    let list: Vec<serde_json::Value> = presets
+        .iter()
+        .filter_map(|p| serde_json::to_value(p).ok())
+        .map(|mut v| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("id");
+            }
+            v
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({ "app": "Interview Helper", "version": 1, "presets": list })).unwrap_or_default()
+}
+
+/// Reads a shared file. Presets without a name or a prompt are skipped; a model this version
+/// does not know becomes the default one.
+fn from_share(text: &str) -> Result<Vec<Preset>, String> {
+    let bad = || i18n::t("presets.err_file");
+    if text.len() > MAX_SHARED_BYTES {
+        return Err(bad());
+    }
+    let file: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| bad())?;
+    let presets: Vec<Preset> = file["presets"]
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .take(MAX_SHARED)
+        .filter_map(|v| {
+            let mut v = v.clone();
+            v.as_object_mut()?.insert("id".into(), new_id().into());
+            let mut p: Preset = serde_json::from_value(v).ok()?;
+            if !MODELS.iter().any(|(m, _)| *m == p.model) {
+                p.model = default_model();
+            }
+            p.max_tokens = p.max_tokens.clamp(*MAX_TOKENS_RANGE.start(), *MAX_TOKENS_RANGE.end());
+            validate(&p).ok()?;
+            Some(p)
+        })
+        .collect();
+    if presets.is_empty() { Err(bad()) } else { Ok(presets) }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum PresetError {
     NotFound,
@@ -230,6 +294,36 @@ impl PresetStore {
         Ok(copy)
     }
 
+    /// The presets of a shared file, compared with the user's.
+    pub fn incoming(&self, text: &str) -> Result<Vec<(Incoming, Preset)>, String> {
+        let status = |p: &Preset| {
+            if self.file.presets.iter().any(|own| *own == Preset { id: own.id.clone(), ..p.clone() }) {
+                IncomingStatus::Same
+            } else if self.file.presets.iter().any(|own| own.name == p.name) {
+                IncomingStatus::Differs
+            } else {
+                IncomingStatus::New
+            }
+        };
+        Ok(from_share(text)?.into_iter().map(|p| (Incoming { name: p.name.clone(), status: status(&p) }, p)).collect())
+    }
+
+    /// Adds the chosen ones (by position) after the user's own, which never change.
+    pub fn import(&mut self, incoming: Vec<(Incoming, Preset)>, chosen: &[usize]) -> Result<usize, PresetError> {
+        let mut added = 0;
+        for (n, (info, mut preset)) in incoming.into_iter().enumerate() {
+            if !chosen.contains(&n) || info.status == IncomingStatus::Same {
+                continue;
+            }
+            if info.status == IncomingStatus::Differs {
+                preset.name = i18n::tf("presets.copy_name", &[("name", &preset.name)]);
+            }
+            self.upsert(preset)?;
+            added += 1;
+        }
+        Ok(added)
+    }
+
     pub fn set_active(&mut self, id: &str) -> Result<(), PresetError> {
         self.index(id)?;
         self.file.active_id = id.to_owned();
@@ -315,6 +409,49 @@ mod tests {
         let tech = s.list().iter().find(|p| p.id == "tech-interview").unwrap();
         assert_eq!(tech.name, i18n::t_in("uk", "preset.tech-interview.name"));
         assert!(!s.relocalize_starters("uk"), "nothing left to change");
+    }
+
+    #[test]
+    fn a_shared_file_comes_back_as_it_was() {
+        let (_dir, mine) = store();
+        let text = to_share(mine.list());
+        assert!(!text.contains("active_id") && !text.contains("\"id\""));
+        let back = mine.incoming(&text).unwrap();
+        assert_eq!(back.len(), 5);
+        assert!(back.iter().all(|(i, _)| i.status == IncomingStatus::Same));
+    }
+
+    #[test]
+    fn import_adds_the_chosen_and_never_changes_the_users_own() {
+        let (_dir, mut s) = store();
+        let before = s.list().to_vec();
+        let mut shared = vec![before[0].clone(), before[1].clone(), before[2].clone()];
+        shared[1].prompt = "Інший промпт".into();
+        shared[2].name = "System design".into();
+        let incoming = s.incoming(&to_share(&shared)).unwrap();
+        let statuses: Vec<_> = incoming.iter().map(|(i, _)| i.status).collect();
+        assert_eq!(statuses, [IncomingStatus::Same, IncomingStatus::Differs, IncomingStatus::New]);
+        assert_eq!(s.import(incoming.clone(), &[0, 1, 7]).unwrap(), 1);
+        assert_eq!(s.list()[..5], before[..]);
+        let added = &s.list()[5];
+        assert_eq!(added.prompt, "Інший промпт");
+        assert!(added.name.starts_with(&before[1].name) && added.name != before[1].name);
+        assert!(before.iter().all(|p| p.id != added.id));
+        assert_eq!(s.import(incoming, &[2]).unwrap(), 1);
+        assert_eq!(s.list()[6].name, "System design");
+    }
+
+    #[test]
+    fn unusable_files_are_refused_and_odd_presets_repaired() {
+        let (_dir, s) = store();
+        for bad in ["", "{oops", "[]", "{}", r#"{"presets": 5}"#, r#"{"presets": [{"name": "x"}, 3, {"name": " ", "prompt": "y"}]}"#] {
+            assert!(s.incoming(bad).is_err(), "{bad}");
+        }
+        assert!(s.incoming(&" ".repeat(MAX_SHARED_BYTES + 1)).is_err());
+        let odd = "\u{feff}{\"presets\": [{\"id\": \"tech-interview\", \"name\": \"N\", \"prompt\": \"P\", \"model\": \"gone\", \"max_tokens\": 999999}]}";
+        let (_, p) = &s.incoming(odd).unwrap()[0];
+        assert_eq!((p.model.as_str(), p.max_tokens), (DEFAULT_MODEL, 16_000));
+        assert_ne!(p.id, "tech-interview", "a file cannot overwrite a preset by its id");
     }
 
     #[test]

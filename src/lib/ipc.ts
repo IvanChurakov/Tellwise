@@ -62,6 +62,9 @@ export interface Warning {
 }
 export const onWarning = (cb: (message: string, action?: string) => void): Promise<UnlistenFn> =>
   listen<Warning>('overlay://warning', (e) => cb(e.payload.message, e.payload.action ?? undefined))
+/** A change that needs no action. */
+export const onNotice = (cb: (message: string) => void): Promise<UnlistenFn> =>
+  listen<string>('overlay://notice', (e) => cb(e.payload))
 export const onHotkey = (cb: (action: HotkeyAction) => void): Promise<UnlistenFn> =>
   listen<HotkeyAction>('hotkey://action', (e) => cb(e.payload))
 
@@ -113,6 +116,8 @@ export type SttProviderKind = 'deepgram' | 'whisper'
 export interface AudioConfig {
   mic_device: string | null
   output_device: string | null
+  /** Leave out what the microphone hears from the speakers. */
+  drop_echo: boolean
   provider: SttProviderKind
   whisper_model: string
   language_me: SttLanguage
@@ -138,6 +143,9 @@ export const getSessionState = () => invoke<SessionState>('get_session_state')
 export const getTranscript = () => invoke<Segment[]>('get_transcript')
 export const clearTranscript = () => invoke<void>('clear_transcript')
 export const listAudioDevices = () => invoke<AudioDevices>('list_audio_devices')
+/** A device was plugged in, unplugged or became the default. */
+export const onAudioDevices = (cb: (d: AudioDevices) => void): Promise<UnlistenFn> =>
+  listen<AudioDevices>('audio://devices', (e) => cb(e.payload))
 export const getAudioConfig = () => invoke<AudioConfig>('get_audio_config')
 export const setAudioConfig = (config: AudioConfig) => invoke<void>('set_audio_config', { config })
 export const listWhisperModels = () => invoke<WhisperModelInfo[]>('list_whisper_models')
@@ -229,6 +237,15 @@ export const deletePreset = (id: string) => invoke<void>('delete_preset', { id }
 export const duplicatePreset = (id: string) => invoke<Preset>('duplicate_preset', { id })
 export const setActivePreset = (id: string) => invoke<void>('set_active_preset', { id })
 export const resetPresets = () => invoke<void>('reset_presets')
+export interface IncomingPreset {
+  name: string
+  status: 'new' | 'same' | 'differs'
+}
+/** Writes all presets to a file in Documents and returns its path. */
+export const exportPresets = () => invoke<string>('export_presets')
+export const readPresets = (text: string) => invoke<IncomingPreset[]>('read_presets', { text })
+/** Adds the chosen presets of the file, by position. */
+export const importPresets = (text: string, chosen: number[]) => invoke<number>('import_presets', { text, chosen })
 
 export const onAnswerStart = (cb: (e: AnswerStart) => void): Promise<UnlistenFn> =>
   listen<AnswerStart>('answer://start', (e) => cb(e.payload))
@@ -244,7 +261,10 @@ export const onPresets = (cb: (s: PresetsSnapshot) => void): Promise<UnlistenFn>
 // ---- screenshots ---------------------------------------------------------------------------
 
 export type CaptureMode = 'monitor' | 'window' | 'region'
+/** Screenshots sent with one question. */
+export const MAX_SHOTS = 5
 export interface PendingShot {
+  id: number
   thumbnail: string
   width: number
   height: number
@@ -259,13 +279,17 @@ export interface Selection {
 export const takeScreenshot = (mode: CaptureMode | null = null) => invoke<void>('take_screenshot', { mode })
 export const regionBackground = () => invoke<string>('region_background')
 export const finishRegion = (selection: Selection | null) => invoke<void>('finish_region', { selection })
-export const getPendingScreenshot = () => invoke<PendingShot | null>('get_pending_screenshot')
-export const discardScreenshot = () => invoke<void>('discard_screenshot')
+export const getPendingScreenshots = () => invoke<PendingShot[]>('get_pending_screenshots')
+/** Removes one shot, or all of them. */
+export const discardScreenshot = (id: number | null) => invoke<void>('discard_screenshot', { id })
+/** Whether screenshots are answered as a coding task. */
+export const getScreenshotCode = () => invoke<boolean>('get_screenshot_code')
+export const setScreenshotCode = (code: boolean) => invoke<void>('set_screenshot_code', { code })
 export const sendScreenshot = (note: string | null) => invoke<void>('send_screenshot', { note })
 export const getScreenshotMode = () => invoke<CaptureMode>('get_screenshot_mode')
 export const setScreenshotMode = (mode: CaptureMode) => invoke<void>('set_screenshot_mode', { mode })
-export const onPendingScreenshot = (cb: (s: PendingShot | null) => void): Promise<UnlistenFn> =>
-  listen<PendingShot | null>('screenshot://pending', (e) => cb(e.payload))
+export const onPendingScreenshots = (cb: (s: PendingShot[]) => void): Promise<UnlistenFn> =>
+  listen<PendingShot[]>('screenshot://pending', (e) => cb(e.payload))
 
 // ---- app / settings window -----------------------------------------------------------------
 

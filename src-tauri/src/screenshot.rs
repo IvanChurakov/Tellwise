@@ -1,5 +1,5 @@
-//! Screenshots for Claude: capture (monitor / active window / region), shrinking and the single
-//! pending shot waiting to be sent. Nothing is written to disk.
+//! Screenshots for Claude: capture (monitor / active window / region), shrinking and the shots
+//! waiting to be sent together. Nothing is written to disk.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub const MAX_SIDE: u32 = 1568;
 pub const THUMB_SIDE: u32 = 320;
 pub const JPEG_QUALITY: u8 = 85;
+/// Shots sent with one question.
+pub const MAX_SHOTS: usize = 5;
 /// Selections smaller than this (physical px) are treated as a cancelled click.
 pub const MIN_SELECTION: u32 = 8;
 
@@ -174,9 +176,10 @@ pub const REGION_LABEL: &str = "region";
 /// Time for the compositor to drop the hidden overlay before capturing.
 const HIDE_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// What the overlay shows for the pending shot.
+/// What the overlay shows for a pending shot.
 #[derive(Debug, Clone, Serialize)]
 pub struct PendingView {
+    pub id: u64,
     pub thumbnail: String,
     pub width: u32,
     pub height: u32,
@@ -188,7 +191,7 @@ struct RegionSession {
 
 #[derive(Default)]
 pub struct ScreenshotManager {
-    pending: Mutex<Option<(PreparedImage, PendingView)>>,
+    pending: Mutex<Vec<(PreparedImage, PendingView)>>,
     region: Mutex<Option<RegionSession>>,
 }
 
@@ -256,11 +259,30 @@ fn capture_active_window() -> Result<RgbaImage, String> {
     }
 }
 
-fn set_pending(app: &AppHandle, image: &RgbaImage) -> Result<(), String> {
+fn views(app: &AppHandle) -> Vec<PendingView> {
+    lock(&manager(app).pending).iter().map(|(_, v)| v.clone()).collect()
+}
+
+fn emit_pending(app: &AppHandle) {
+    let _ = app.emit(EVT_PENDING, views(app));
+}
+
+/// Refuses before anything is captured: one shot too many would be taken for nothing.
+fn check_room(app: &AppHandle) -> Result<(), String> {
+    if lock(&manager(app).pending).len() >= MAX_SHOTS {
+        return Err(crate::i18n::tf("shot.err_too_many", &[("max", &MAX_SHOTS)]));
+    }
+    Ok(())
+}
+
+fn add_pending(app: &AppHandle, image: &RgbaImage) -> Result<(), String> {
+    static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let prepared = prepare(image)?;
-    let view = PendingView { thumbnail: thumbnail_data_url(image)?, width: prepared.width, height: prepared.height };
-    *lock(&manager(app).pending) = Some((prepared, view.clone()));
-    let _ = app.emit(EVT_PENDING, Some(view));
+    let id = IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let view = PendingView { id, thumbnail: thumbnail_data_url(image)?, width: prepared.width, height: prepared.height };
+    check_room(app)?;
+    lock(&manager(app).pending).push((prepared, view));
+    emit_pending(app);
     // Make sure the user sees the thumbnail.
     if let Some(w) = app.get_webview_window(OVERLAY_LABEL)
         && !w.is_visible().unwrap_or(true)
@@ -274,11 +296,11 @@ fn set_pending(app: &AppHandle, image: &RgbaImage) -> Result<(), String> {
 pub fn take(app: &AppHandle, mode: CaptureMode) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = match mode {
-            CaptureMode::Monitor => without_overlay(&app, capture_monitor).and_then(|img| set_pending(&app, &img)),
-            CaptureMode::Window => without_overlay(&app, capture_active_window).and_then(|img| set_pending(&app, &img)),
+        let result = check_room(&app).and_then(|()| match mode {
+            CaptureMode::Monitor => without_overlay(&app, capture_monitor).and_then(|img| add_pending(&app, &img)),
+            CaptureMode::Window => without_overlay(&app, capture_active_window).and_then(|img| add_pending(&app, &img)),
             CaptureMode::Region => start_region(&app),
-        };
+        });
         if let Err(e) = result {
             warn(&app, e);
         }
@@ -345,17 +367,17 @@ fn close_region(app: &AppHandle) {
     }
 }
 
-/// Takes the pending shot (for sending).
-pub fn take_pending(app: &AppHandle) -> Option<PreparedImage> {
-    let taken = lock(&manager(app).pending).take().map(|(img, _)| img);
-    if taken.is_some() {
-        let _ = app.emit(EVT_PENDING, None::<PendingView>);
+/// Takes the pending shots (for sending), oldest first.
+pub fn take_pending(app: &AppHandle) -> Vec<PreparedImage> {
+    let taken = std::mem::take(&mut *lock(&manager(app).pending));
+    if !taken.is_empty() {
+        emit_pending(app);
     }
-    taken
+    taken.into_iter().map(|(img, _)| img).collect()
 }
 
 pub fn has_pending(app: &AppHandle) -> bool {
-    lock(&manager(app).pending).is_some()
+    !lock(&manager(app).pending).is_empty()
 }
 
 // ---- Tauri commands -------------------------------------------------------------------------
@@ -389,17 +411,31 @@ pub fn finish_region(app: AppHandle, selection: Option<Selection>) -> Result<(),
         return Ok(()); // Too small: treated as a cancelled click.
     };
     let cropped = image::imageops::crop_imm(&session.frozen, rect.x, rect.y, rect.w, rect.h).to_image();
-    set_pending(&app, &cropped)
+    add_pending(&app, &cropped)
 }
 
 #[tauri::command]
-pub fn get_pending_screenshot(state: tauri::State<'_, ScreenshotManager>) -> Option<PendingView> {
-    lock(&state.pending).as_ref().map(|(_, v)| v.clone())
+pub fn get_pending_screenshots(app: AppHandle) -> Vec<PendingView> {
+    views(&app)
+}
+
+/// Removes one shot, or all of them.
+#[tauri::command]
+pub fn discard_screenshot(app: AppHandle, id: Option<u64>) {
+    lock(&manager(&app).pending).retain(|(_, v)| id.is_some_and(|id| v.id != id));
+    emit_pending(&app);
+}
+
+/// Whether screenshots are answered as a coding task (approach, code, complexity).
+#[tauri::command]
+pub fn get_screenshot_code(state: tauri::State<'_, AppState>) -> bool {
+    lock(&state.settings).screenshot.code
 }
 
 #[tauri::command]
-pub fn discard_screenshot(app: AppHandle) {
-    take_pending(&app);
+pub fn set_screenshot_code(app: AppHandle, code: bool) {
+    lock(&app.state::<AppState>().settings).screenshot.code = code;
+    crate::overlay::persist(&app);
 }
 
 #[tauri::command]

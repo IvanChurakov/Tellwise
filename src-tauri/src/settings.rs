@@ -114,11 +114,19 @@ impl HotkeyMap {
 }
 
 /// Capture devices by cpal device id; `None` = follow the system default.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioSettings {
     pub mic_device: Option<String>,
     pub output_device: Option<String>,
+    /// Leave out what the microphone heard from the speakers (see `crate::audio::echo`).
+    pub drop_echo: bool,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self { mic_device: None, output_device: None, drop_echo: true }
+    }
 }
 
 /// Speech recognition engine: Deepgram (cloud, light) or local Whisper (free, offline, needs
@@ -183,6 +191,8 @@ impl Default for AnswerSettings {
 pub struct ScreenshotSettings {
     /// What Ctrl+Alt+S captures.
     pub default_mode: crate::screenshot::CaptureMode,
+    /// Answer screenshots as a coding task.
+    pub code: bool,
 }
 
 /// Colour theme of all windows; `System` follows the Windows app theme.

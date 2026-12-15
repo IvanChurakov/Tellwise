@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { renderBlock, splitBlocks } from './markdown'
+import { codeOf, renderBlock, splitBlocks } from './markdown'
 
 describe('splitBlocks', () => {
   it('splits paragraphs and keeps fenced code whole, including blank lines inside', () => {
@@ -62,5 +62,14 @@ describe('renderBlock', () => {
     expect(html).toContain('docs')
     expect(html).not.toContain('href=')
     expect(html).toContain('title="https://example.com"')
+  })
+})
+
+describe('codeOf', () => {
+  it('gives the code of a finished block only', () => {
+    const [text, code] = splitBlocks('Спершу так:\n\n```rust\nfn a() {\n\n}\n```')
+    expect(codeOf(text)).toBeNull()
+    expect(codeOf(code)).toBe('fn a() {\n\n}')
+    expect(codeOf(splitBlocks('```rust\nfn a() {')[0])).toBeNull()
   })
 })

@@ -17,6 +17,7 @@
     onSessionState,
     onTranscript,
     onTranscriptCleared,
+    onNotice,
     onWarning,
     setLayout,
     takePendingWarnings,
@@ -31,7 +32,6 @@
   import Transcript from './lib/overlay/Transcript.svelte'
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
-  import PendingShot from './lib/overlay/PendingShot.svelte'
   import AfterCall from './lib/overlay/AfterCall.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
   import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
@@ -126,6 +126,7 @@
       onPresets((p) => (presets = p)),
       onReadiness((r) => (readiness = r)),
       onWarning(toast),
+      onNotice(pushInfo),
       onHotkey((a) => {
         // The selection lives in the webview, so this hotkey is completed here.
         if (a === 'answer_now' && answerView?.submitFocusedAsk()) return
@@ -211,7 +212,6 @@
         onInfo={pushInfo}
         onDismiss={() => (afterDismissed = true)} />
     {/if}
-    <PendingShot onError={toast} />
     <Answer bind:this={answerView} {presets} onEditPresets={() => (editingPresets = !editingPresets)} onError={toast} />
   </section>
   </div>

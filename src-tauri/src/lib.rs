@@ -5,6 +5,7 @@ mod audio_test;
 mod conversation;
 mod cost;
 mod debrief;
+mod devices;
 mod key_check;
 mod export;
 mod geometry;
@@ -72,6 +73,7 @@ pub fn run() {
         .manage(history::Recorder::new(history::sessions_dir()))
         .setup(|app| {
             autostart::refresh();
+            devices::watch(app.handle());
             overlay::setup(app.handle())
         })
         .on_window_event(overlay::on_window_event)
@@ -125,7 +127,9 @@ pub fn run() {
             screenshot::take_screenshot,
             screenshot::region_background,
             screenshot::finish_region,
-            screenshot::get_pending_screenshot,
+            screenshot::get_pending_screenshots,
+            screenshot::get_screenshot_code,
+            screenshot::set_screenshot_code,
             screenshot::discard_screenshot,
             screenshot::get_screenshot_mode,
             screenshot::set_screenshot_mode,
@@ -189,6 +193,9 @@ pub fn run() {
             answer::duplicate_preset,
             answer::set_active_preset,
             answer::reset_presets,
+            answer::export_presets,
+            answer::read_presets,
+            answer::import_presets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Interview Helper");

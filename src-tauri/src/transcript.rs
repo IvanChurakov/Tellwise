@@ -69,6 +69,15 @@ impl TranscriptStore {
         }
     }
 
+    /// Removes the speaker's open utterance without a trace in the history.
+    pub fn discard(&mut self, speaker: Speaker) -> Option<SegmentView> {
+        let mut seg = self.open.remove(&speaker)?;
+        seg.final_text.clear();
+        seg.interim_text.clear();
+        seg.closed = true;
+        Some(seg)
+    }
+
     /// All segments in creation order (closed first by id, then open ones).
     pub fn segments(&self) -> Vec<SegmentView> {
         let mut all: Vec<SegmentView> =
@@ -237,6 +246,18 @@ mod tests {
         s.apply(Me, &interim("е-е"));
         s.apply(Me, &fin("", true));
         assert!(s.segments().is_empty());
+    }
+
+    #[test]
+    fn a_discarded_utterance_leaves_nothing() {
+        let mut s = TranscriptStore::default();
+        assert_eq!(s.discard(Me), None);
+        let a = s.apply(Me, &fin("луна", false)).unwrap();
+        s.apply(Them, &interim("питання"));
+        let b = s.discard(Me).unwrap();
+        assert_eq!((b.id, b.closed, b.final_text.as_str()), (a.id, true, ""));
+        assert_eq!(s.segments().len(), 1, "the other speaker is untouched");
+        assert!(s.closed_lines().is_empty());
     }
 
     #[test]

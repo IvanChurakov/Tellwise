@@ -77,11 +77,16 @@ pub fn export_saved_session(app: AppHandle, id: String) -> Result<String, String
 }
 
 fn write(app: &AppHandle, at: DateTime<Local>, lines: &[Line], answers: &[ExportAnswer]) -> Result<String, String> {
+    write_file(app, &at.format("interview-%Y-%m-%d_%H-%M-%S.md").to_string(), &compose(at, lines, answers))
+}
+
+/// Writes a file the user asked for and selects it in Explorer; returns its path.
+pub fn write_file(app: &AppHandle, name: &str, text: &str) -> Result<String, String> {
     let dir = export_dir(app)?;
-    std::fs::create_dir_all(&dir).map_err(|e| i18n::tf("export.err_write", &[("e", &e.to_string())]))?;
-    let path = dir.join(at.format("interview-%Y-%m-%d_%H-%M-%S.md").to_string());
-    std::fs::write(&path, compose(at, lines, answers))
-        .map_err(|e| i18n::tf("export.err_write", &[("e", &e.to_string())]))?;
+    let failed = |e: std::io::Error| i18n::tf("export.err_write", &[("e", &e.to_string())]);
+    std::fs::create_dir_all(&dir).map_err(failed)?;
+    let path = dir.join(name);
+    std::fs::write(&path, text).map_err(failed)?;
     reveal(&path);
     Ok(path.display().to_string())
 }

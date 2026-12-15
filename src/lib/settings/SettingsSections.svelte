@@ -18,6 +18,7 @@
     getScreenshotMode,
     getAudioConfig,
     listAudioDevices,
+    onAudioDevices,
     listWhisperModels,
     onModelDownload,
     setAnswerSettings,
@@ -125,10 +126,8 @@
       ])
       shotMode = await getScreenshotMode()
     })
-    const unlisten = onModelDownload((p) => (progress = p))
-    return () => {
-      unlisten.then((f) => f())
-    }
+    const unlisten = [onModelDownload((p) => (progress = p)), onAudioDevices((d) => (devices = d))]
+    return () => unlisten.forEach((p) => p.then((f) => f()))
   })
 
   async function download(id: string) {
@@ -305,6 +304,11 @@
           {/each}
         </select>
       </label>
+      <label class="row">
+        <input type="checkbox" checked={config.drop_echo} onchange={(e) => updateConfig({ drop_echo: e.currentTarget.checked })} />
+        <span>{t('menu.drop_echo')}</span>
+      </label>
+      <p class="hint">{t('menu.drop_echo_hint')}</p>
     </section>
   {/if}
 

@@ -14,6 +14,7 @@
     getReadiness,
     getTheme,
     listAudioDevices,
+    onAudioDevices,
     listWhisperModels,
     onLevel,
     onModelDownload,
@@ -102,6 +103,8 @@
     if (step !== 3 || !config) return
     const mic = config.mic_device
     const output = config.output_device
+    // Plugging a device in or out may change which one is heard.
+    void devices
     peak = { me: 0, them: 0 }
     run(() => startAudioTest(mic, output))
     return () => {
@@ -135,6 +138,7 @@
         peak[speaker] = Math.max(peak[speaker], level)
       }),
       onModelDownload((p) => (progress = p)),
+      onAudioDevices((d) => (devices = d)),
       onReadiness((r) => (readiness = r)),
     ]
     return () => un.forEach((p) => p.then((f) => f()))

@@ -36,11 +36,14 @@ pub enum Task {
     Recent { excerpt: String },
     /// The user selected this text in the transcript.
     Selection { text: String },
-    /// A screenshot is attached (as an image block); `note` is the user's optional comment.
-    Screenshot { note: Option<String> },
+    /// Screenshots are attached (as image blocks); `note` is the user's optional comment.
+    /// `code`: they show a coding task, answered as approach, code, complexity, edge cases.
+    Screenshot { note: Option<String>, code: bool },
     /// The user typed a question or picked a quick action; `previous` is the answer it refers to.
     FollowUp { question: String, previous: Option<String> },
 }
+
+const CODE_MAX_TOKENS: u32 = 8_000;
 
 /// Models with server-side refusal fallback (`fallbacks: "default"`).
 pub fn supports_fallback(model: &str) -> bool {
@@ -94,7 +97,14 @@ pub fn task_text(task: &Task) -> String {
         }
         Task::Recent { excerpt } if excerpt.trim().is_empty() => i18n::tf("prompt.task_recent_empty", &[("me", &me)]),
         Task::Recent { excerpt } => i18n::tf("prompt.task_recent", &[("excerpt", &excerpt.trim()), ("me", &me)]),
-        Task::Screenshot { note: Some(note) } if !note.trim().is_empty() => {
+        Task::Screenshot { note, code: true } => {
+            let mut text = i18n::tf("prompt.task_code", &[("me", &me)]);
+            if let Some(note) = note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                text.push_str(&format!("\n\n{}", i18n::tf("prompt.task_code_note", &[("me", &me), ("note", &note)])));
+            }
+            text
+        }
+        Task::Screenshot { note: Some(note), .. } if !note.trim().is_empty() => {
             i18n::tf("prompt.task_screenshot_note", &[("note", &note.trim()), ("me", &me)])
         }
         Task::Screenshot { .. } => i18n::tf("prompt.task_screenshot", &[("me", &me)]),
@@ -115,7 +125,7 @@ pub fn build_request(
     context: Option<&str>,
     ctx: &PromptContext,
     task: &Task,
-    image: Option<&str>,
+    images: &[String],
 ) -> Value {
     let profile = profile.filter(|p| preset.use_profile && !p.is_empty());
     let mut content = profile.map(Profile::document_blocks).unwrap_or_default();
@@ -140,8 +150,11 @@ pub fn build_request(
     if !ctx.recent.is_empty() {
         tail.push_str(&format!("<recent>\n{}\n</recent>\n\n", format_lines(&ctx.recent)));
     }
+    if images.len() > 1 {
+        tail.push_str(&format!("{}\n", i18n::tf("prompt.task_shots", &[("n", &images.len())])));
+    }
     tail.push_str(&task_text(task));
-    if let Some(data) = image {
+    for data in images {
         // Images before the question they belong to.
         content.push(json!({
             "type": "image",
@@ -150,14 +163,18 @@ pub fn build_request(
     }
     content.push(json!({ "type": "text", "text": tail }));
 
+    // A whole solution does not fit into the limit of a spoken answer, and needs some thought.
+    let code = matches!(task, Task::Screenshot { code: true, .. });
+    let max_tokens = if code { preset.max_tokens.max(CODE_MAX_TOKENS) } else { preset.max_tokens };
     let effort = match preset.effort {
+        Effort::Low if code => "medium",
         Effort::Low => "low",
         Effort::Medium => "medium",
         Effort::High => "high",
     };
     let mut body = json!({
         "model": preset.model,
-        "max_tokens": preset.max_tokens,
+        "max_tokens": max_tokens,
         "stream": true,
         "output_config": { "effort": effort },
         "system": [{
@@ -199,8 +216,8 @@ mod tests {
 
     #[test]
     fn screenshot_puts_the_image_before_the_task_text() {
-        let task = Task::Screenshot { note: Some("що тут не так?".into()) };
-        let r = build_request(&preset(), None, None, &ctx(), &task, Some("QUJD"));
+        let task = Task::Screenshot { note: Some("що тут не так?".into()), code: false };
+        let r = build_request(&preset(), None, None, &ctx(), &task, &["QUJD".into()]);
         let content = r["messages"][0]["content"].as_array().unwrap();
         let n = content.len();
         assert_eq!(content[n - 2]["type"], "image");
@@ -215,13 +232,39 @@ mod tests {
 
     #[test]
     fn screenshot_without_note_still_asks_for_help() {
-        let t = task_text(&Task::Screenshot { note: None });
+        let t = task_text(&Task::Screenshot { note: None, code: false });
         assert!(t.contains("скріншот") && !t.contains("«»"));
     }
 
     #[test]
+    fn several_screenshots_go_in_order_with_one_task() {
+        let shots: Vec<String> = ["QQ==", "Qg==", "Qw=="].map(String::from).into();
+        let task = Task::Screenshot { note: Some("мовою Go".into()), code: true };
+        let r = build_request(&preset(), None, None, &PromptContext::default(), &task, &shots);
+        let content = r["messages"][0]["content"].as_array().unwrap();
+        let data: Vec<_> = content[..3].iter().map(|b| b["source"]["data"].as_str().unwrap()).collect();
+        assert_eq!((data, content.len()), (vec!["QQ==", "Qg==", "Qw=="], 4));
+        let text = content[3]["text"].as_str().unwrap();
+        assert!(text.contains('3') && text.contains("мовою Go"));
+        assert_eq!(text.matches("### ").count(), 4, "{text}");
+        assert!(!text.contains('{'), "{text}");
+    }
+
+    #[test]
+    fn a_coding_task_gets_room_for_a_whole_solution() {
+        let ask = |code, max_tokens| {
+            let p = Preset { max_tokens, ..preset() };
+            let r = build_request(&p, None, None, &ctx(), &Task::Screenshot { note: None, code }, &["QQ==".into()]);
+            (r["max_tokens"].as_u64().unwrap(), r["output_config"]["effort"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(ask(false, 1024), (1024, "low".into()));
+        assert_eq!(ask(true, 1024), (8_000, "medium".into()));
+        assert_eq!(ask(true, 12_000).0, 12_000);
+    }
+
+    #[test]
     fn no_image_block_without_an_image() {
-        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert!(content.iter().all(|b| b["type"] == "text"));
     }
@@ -255,7 +298,7 @@ mod tests {
 
     #[test]
     fn request_has_model_tokens_stream_and_effort_but_no_sampling_params() {
-        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         assert_eq!(r["model"], "claude-sonnet-5-5");
         assert_eq!(r["max_tokens"], 1024);
         assert_eq!(r["stream"], true);
@@ -269,25 +312,25 @@ mod tests {
     fn effort_follows_preset() {
         let mut p = preset();
         p.effort = Effort::Medium;
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "medium");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["output_config"]["effort"], "medium");
         p.effort = Effort::High;
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "high");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["output_config"]["effort"], "high");
     }
 
     #[test]
     fn fallbacks_only_for_sonnet_and_opus() {
         let mut p = preset();
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["fallbacks"], "default");
         p.model = "claude-opus-5-5".into();
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["fallbacks"], "default");
         p.model = "claude-haiku-5-5".into();
-        assert!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None).get("fallbacks").is_none());
+        assert!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]).get("fallbacks").is_none());
         assert!(supports_fallback("claude-sonnet-5-5") && !supports_fallback("claude-haiku-5-5"));
     }
 
     #[test]
     fn cache_breakpoints_on_system_and_stable_block_only() {
-        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         assert_eq!(r["system"][0]["cache_control"]["type"], "ephemeral");
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert_eq!(r["messages"].as_array().unwrap().len(), 1);
@@ -305,7 +348,7 @@ mod tests {
     #[test]
     fn tail_carries_recent_lines_and_task() {
         let task = Task::Question { question: "Що таке borrow checker?".into() };
-        let r = build_request(&preset(), None, None, &ctx(), &task, None);
+        let r = build_request(&preset(), None, None, &ctx(), &task, &[]);
         let tail = r["messages"][0]["content"][1]["text"].as_str().unwrap();
         assert!(tail.contains("[Співрозмовник] Що таке borrow checker?"));
         assert!(tail.contains(&task_text(&task)));
@@ -314,7 +357,7 @@ mod tests {
     #[test]
     fn empty_history_sends_only_the_tail_block() {
         let ctx = PromptContext { recent: vec![line(Speaker::Them, "Привіт")], ..Default::default() };
-        let r = build_request(&preset(), None, None, &ctx, &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx, &Task::Recent { excerpt: String::new() }, &[]);
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 1);
         assert!(content[0].get("cache_control").is_none());
@@ -360,7 +403,7 @@ mod tests {
             files: vec![ProfileFile { name: "cv.pdf".into(), kind: FileKind::Pdf, content: "QUJD".into() }],
             ..Default::default()
         };
-        let r = build_request(&preset(), Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         let system = r["system"][0]["text"].as_str().unwrap();
         assert!(system.contains("Senior Rust") && system.ends_with("<interview>Acme</interview>"));
         let content = r["messages"][0]["content"].as_array().unwrap();
@@ -371,7 +414,7 @@ mod tests {
 
         let mut off = preset();
         off.use_profile = false;
-        let r = build_request(&off, Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&off, Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         assert!(!r.to_string().contains("Senior Rust") && !r.to_string().contains("document"));
         assert!(!r.to_string().contains("Acme"));
     }
