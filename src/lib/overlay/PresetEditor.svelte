@@ -70,6 +70,7 @@
       effort: 'low',
       length: 'concise',
       language: 'auto',
+      use_profile: true,
     }
     selectedId = id
     dirty = true
@@ -167,6 +168,10 @@
       </select>
     </label>
   </div>
+  <label class="check">
+    <input type="checkbox" checked={draft.use_profile} onchange={(e) => edit('use_profile', e.currentTarget.checked)} />
+    <span>{t('presets.use_profile')}</span>
+  </label>
 
   <div class="foot">
     <button class="link" onclick={reset}>{t('presets.reset')}</button>
@@ -210,6 +215,13 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--muted);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 8px;
+    font-size: 12px;
   }
   .row {
     display: flex;

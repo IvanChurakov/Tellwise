@@ -1,6 +1,9 @@
 <script lang="ts" module>
   /** Building blocks shared by the quick menu (⚙) and the settings window tabs. */
-  export type SectionId = 'window' | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'text' | 'shots' | 'keys'
+  export type SectionId =
+    | 'budget'
+    | 'window'
+    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'text' | 'shots' | 'keys'
 </script>
 
 <script lang="ts">
@@ -25,6 +28,10 @@
     setCaptureProtection,
     setOpacity,
     stepTextScale,
+    stepAnswerScale,
+    checkApiKey,
+    openKeyConsole,
+    type KeyCheck,
     getTheme,
     onTheme,
     setTheme,
@@ -140,6 +147,17 @@
     run(() => setAudioConfig(next))
   }
 
+  let checks = $state<Partial<Record<SecretName, KeyCheck | 'checking'>>>({})
+
+  async function check(name: SecretName) {
+    checks[name] = 'checking'
+    try {
+      checks[name] = await checkApiKey(name)
+    } catch (e) {
+      checks[name] = { status: 'error', message: String(e) }
+    }
+  }
+
   async function saveKey(name: SecretName) {
     const value = keyDraft[name].trim()
     if (!value) return
@@ -148,12 +166,15 @@
       keyDraft[name] = ''
       keys = await apiKeyStatus()
     })
+    // A fresh key is checked straight away.
+    if (keys[name]) check(name)
   }
 
   async function removeKey(name: SecretName) {
     await run(async () => {
       await deleteApiKey(name)
       keys = await apiKeyStatus()
+      checks[name] = undefined
     })
   }
 </script>
@@ -348,6 +369,7 @@
     <section>
       <h3>{t('menu.text_size')}</h3>
       <div class="row">
+        <span class="what">{t('menu.text_ui')}</span>
         <button
           class="step"
           aria-label={t('action.text_smaller')}
@@ -361,6 +383,22 @@
           title={withKey(t('action.text_bigger'), 'text_bigger')}
           disabled={overlay.text_scale >= 1.6}
           onclick={() => run(() => stepTextScale(1))}>A+</button>
+      </div>
+      <div class="row">
+        <span class="what">{t('menu.text_answer')}</span>
+        <button
+          class="step"
+          aria-label={t('menu.answer_smaller')}
+          title={t('menu.answer_smaller')}
+          disabled={overlay.answer_scale <= 0.8}
+          onclick={() => run(() => stepAnswerScale(-1))}>A−</button>
+        <span class="value scale">{Math.round(overlay.answer_scale * 100)}%</span>
+        <button
+          class="step"
+          aria-label={t('menu.answer_bigger')}
+          title={t('menu.answer_bigger')}
+          disabled={overlay.answer_scale >= 2}
+          onclick={() => run(() => stepAnswerScale(1))}>A+</button>
       </div>
     </section>
   {/if}
@@ -385,6 +423,22 @@
     </section>
   {/if}
 
+  {#if answer && has('budget')}
+    <section>
+      <h3>{t('cost.budget')}</h3>
+      <label class="field">
+        <input
+          type="number"
+          min="0"
+          max="1000"
+          step="0.5"
+          value={answer.session_budget_usd}
+          onchange={(e) => updateAnswer({ session_budget_usd: Math.max(0, Number(e.currentTarget.value) || 0) })} />
+      </label>
+      <p class="hint">{t('cost.budget_tip')}</p>
+    </section>
+  {/if}
+
   {#if has('keys')}
   <section>
     <h3>{t('menu.keys')}</h3>
@@ -394,7 +448,10 @@
         <span class="label">{label}</span>
         {#if keys[key]}
           <span class="ok">{t('common.saved')}</span>
-          <button class="link" onclick={() => removeKey(key)}>{t('menu.key_delete')}</button>
+          <span class="key-actions">
+            <button onclick={() => check(key)} disabled={checks[key] === 'checking'}>{checks[key] === 'checking' ? t('keys.checking') : t('keys.check')}</button>
+            <button class="link" onclick={() => removeKey(key)}>{t('menu.key_delete')}</button>
+          </span>
         {:else}
           <input
             type="password"
@@ -405,6 +462,16 @@
             onkeydown={(e) => e.key === 'Enter' && saveKey(key)} />
           <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>{t('common.save')}</button>
         {/if}
+      </div>
+      {@const result = checks[key]}
+      <div class="key-foot">
+        {#if result && result !== 'checking'}
+          <span class:ok={result.status === 'ok'} class:bad={result.status !== 'ok'}>
+            {result.status === 'ok' ? t('keys.ok') : result.status === 'invalid' ? t('keys.invalid') : result.status === 'missing' ? t('keys.missing') : result.message}
+          </span>
+        {/if}
+        <span class="spacer"></span>
+        <button class="link" onclick={() => run(() => openKeyConsole(key))}>{t('keys.where')}</button>
       </div>
     {/each}
     <p class="hint">{t('menu.keys_hint')}</p>
@@ -422,6 +489,11 @@
   .step {
     min-width: 36px;
     font-family: var(--font-mono);
+  }
+  .what {
+    width: 76px;
+    color: var(--muted);
+    font-size: 12px;
   }
   .scale {
     width: 48px;
@@ -479,6 +551,22 @@
     background: var(--hover);
     color: var(--text);
     font: inherit;
+  }
+  .key-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .key-foot {
+    display: flex;
+    gap: 8px;
+    margin: -6px 0 4px 76px;
+    font-size: 11.5px;
+  }
+  .key-foot .bad {
+    color: var(--danger-text);
+  }
+  .spacer {
+    flex: 1;
   }
   .key {
     display: grid;

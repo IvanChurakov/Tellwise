@@ -11,26 +11,35 @@
     quitApp,
     setSaveHistory,
     setShowTray,
+    setAutostart,
+    deleteAllData,
     openOnboarding,
     type AppFlags,
     type OverlayState,
     type PresetsSnapshot,
   } from '../ipc'
   import SettingsSections from './SettingsSections.svelte'
+  import ProfileEditor from './ProfileEditor.svelte'
   import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from './HotkeyEditor.svelte'
   import WindowTitleBar from '../WindowTitleBar.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
-  import Toasts, { pushToast } from '../Toasts.svelte'
+  import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
+  import { hk } from '../hotkeyStore.svelte'
 
-  type Tab = 'general' | 'audio' | 'answers' | 'presets' | 'screenshots' | 'hotkeys' | 'keys' | 'about'
-  const tabs: Tab[] = ['general', 'audio', 'answers', 'presets', 'screenshots', 'hotkeys', 'keys', 'about']
+  type Tab = 'general' | 'audio' | 'answers' | 'profile' | 'presets' | 'screenshots' | 'hotkeys' | 'keys' | 'about'
+  const tabs: Tab[] = ['general', 'audio', 'answers', 'profile', 'presets', 'screenshots', 'hotkeys', 'keys', 'about']
   let tab = $state<Tab>('general')
   let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
   let flags = $state<AppFlags | null>(null)
+  let confirmDelete = $state(false)
+  $effect(() => {
+    void tab
+    confirmDelete = false
+  })
   const toast = (text: string, action?: string) => pushToast(text, action)
 
   async function run(action: () => Promise<unknown>) {
@@ -95,6 +104,42 @@
           <label class="row">
             <input
               type="checkbox"
+              checked={flags.autostart}
+              onchange={(e) => {
+                const on = e.currentTarget.checked
+                run(async () => {
+                  await setAutostart(on)
+                  flags!.autostart = on
+                })
+              }} />
+            <span>{t('settings.autostart')}</span>
+          </label>
+          {#if flags.autostart}<p class="hint">{t('settings.autostart_hint', { key: hk('toggle_visibility') || '—' })}</p>{/if}
+          <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
+        </section>
+      {/if}
+    {:else if tab === 'audio' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} />
+    {:else if tab === 'answers' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['answers', 'budget', 'text']} />
+    {:else if tab === 'profile'}
+      <ProfileEditor onError={toast} />
+    {:else if tab === 'presets'}
+      {#if presets}
+        <PresetEditor snapshot={presets} onClose={() => (tab = 'general')} onError={toast} page />
+      {/if}
+    {:else if tab === 'screenshots' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['shots']} />
+    {:else if tab === 'hotkeys'}
+      <HotkeyEditor onError={toast} />
+    {:else if tab === 'keys' && overlay}
+      <SettingsSections {overlay} onError={toast} sections={['keys']} />
+      {#if flags}
+        <section>
+          <h3>{t('privacy.title')}</h3>
+          <label class="row">
+            <input
+              type="checkbox"
               checked={flags.save_history}
               onchange={(e) => {
                 const on = e.currentTarget.checked
@@ -106,23 +151,25 @@
             <span>{t('settings.history')}</span>
           </label>
           {#if flags.save_history}<p class="hint">{t('settings.history_dir', { dir: flags.history_dir })}</p>{/if}
-          <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
+          <p class="hint">{t('privacy.capture_hint')}</p>
+          {#if confirmDelete}
+            <p class="warn-text">{t('privacy.delete_confirm')}</p>
+            <div class="row">
+              <button
+                class="rerun danger"
+                onclick={() =>
+                  run(async () => {
+                    confirmDelete = false
+                    await deleteAllData()
+                    pushInfo(t('privacy.deleted'))
+                  })}>{t('privacy.delete_now')}</button>
+              <button class="rerun" onclick={() => (confirmDelete = false)}>{t('common.cancel')}</button>
+            </div>
+          {:else}
+            <button class="rerun" onclick={() => (confirmDelete = true)}>{t('privacy.delete')}</button>
+          {/if}
         </section>
       {/if}
-    {:else if tab === 'audio' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} />
-    {:else if tab === 'answers' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['answers', 'text']} />
-    {:else if tab === 'presets'}
-      {#if presets}
-        <PresetEditor snapshot={presets} onClose={() => (tab = 'general')} onError={toast} page />
-      {/if}
-    {:else if tab === 'screenshots' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['shots']} />
-    {:else if tab === 'hotkeys'}
-      <HotkeyEditor onError={toast} />
-    {:else if tab === 'keys' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['keys']} />
     {:else if tab === 'about'}
       <section class="about">
         <h2>Interview Helper</h2>
@@ -234,6 +281,16 @@
     margin: 0;
     color: var(--muted);
     line-height: 1.6;
+  }
+  .warn-text {
+    margin: 0;
+    color: var(--danger-text);
+    font-size: 12px;
+  }
+  .rerun.danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
   }
   .rerun {
     align-self: flex-start;

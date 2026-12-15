@@ -25,6 +25,11 @@
     'opacity_down',
     'text_bigger',
     'text_smaller',
+    'move_left',
+    'move_right',
+    'move_up',
+    'move_down',
+    'snap_corner',
   ]
 
   function edit() {

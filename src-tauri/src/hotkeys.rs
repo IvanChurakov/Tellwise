@@ -30,6 +30,11 @@ pub enum HotkeyAction {
     NextAnswer,
     TextBigger,
     TextSmaller,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
+    MoveDown,
+    SnapCorner,
 }
 
 impl HotkeyAction {
@@ -52,6 +57,11 @@ impl HotkeyAction {
             Self::NextAnswer => "action.next_answer",
             Self::TextBigger => "action.text_bigger",
             Self::TextSmaller => "action.text_smaller",
+            Self::MoveLeft => "action.move_left",
+            Self::MoveRight => "action.move_right",
+            Self::MoveUp => "action.move_up",
+            Self::MoveDown => "action.move_down",
+            Self::SnapCorner => "action.snap_corner",
         }
     }
 
@@ -171,11 +181,16 @@ mod tests {
         assert!(find_conflicts(&HotkeyMap::default()).is_empty());
     }
 
+    fn bound_by_default() -> usize {
+        HotkeyMap::default().iter().filter(|(_, k)| !k.trim().is_empty()).count()
+    }
+
     #[test]
     fn all_defaults_parse() {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
-        assert_eq!(plan.bindings.len(), 14);
+        assert_eq!(plan.bindings.len(), bound_by_default());
+        assert_eq!(bound_by_default(), 18, "text size and snap are unbound by default");
     }
 
     #[test]
@@ -193,7 +208,7 @@ mod tests {
         let mut map = HotkeyMap::default();
         map.clear_session = map.toggle_click_through.clone();
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 13);
+        assert_eq!(plan.bindings.len(), bound_by_default() - 1);
         assert!(plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ToggleClickThrough));
         assert!(!plan.bindings.iter().any(|(a, _)| *a == HotkeyAction::ClearSession));
         assert_eq!(plan.warnings.len(), 1);
@@ -205,7 +220,7 @@ mod tests {
     fn invalid_accelerator_skipped_with_warning() {
         let map = HotkeyMap { answer_now: "Ctrl+Alt+NoSuchKey".into(), ..Default::default() };
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 13);
+        assert_eq!(plan.bindings.len(), bound_by_default() - 1);
         assert_eq!(plan.warnings.len(), 1);
         assert!(plan.warnings[0].contains("NoSuchKey"));
     }
@@ -214,7 +229,7 @@ mod tests {
     fn empty_binding_is_disabled_silently() {
         let map = HotkeyMap { toggle_pause: "  ".into(), ..Default::default() };
         let plan = plan_registration(&map);
-        assert_eq!(plan.bindings.len(), 13);
+        assert_eq!(plan.bindings.len(), bound_by_default() - 1);
         assert!(plan.warnings.is_empty());
     }
 }

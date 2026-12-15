@@ -20,6 +20,9 @@
     onAnswerPending,
     cancelPendingAnswer,
     ask,
+    takeScreenshot,
+    onPendingScreenshot,
+    getPendingScreenshot,
     type AnswerSettings,
     type Trigger,
   } from '../ipc'
@@ -57,6 +60,13 @@
   /** Answers of this session (cleared with the transcript); the newest is last. */
   const MAX_ANSWERS = 50
   let answers = $state<Current[]>([])
+
+  /** Finished answers of this session, for "Export". */
+  export function exportable() {
+    return answers
+      .filter((a) => a.text.trim())
+      .map((a) => ({ preset: a.preset, question: a.question, text: a.text }))
+  }
   /** Index of the answer on screen; a new answer always jumps to the newest. */
   let view = $state(-1)
   const answer = $derived(view >= 0 ? (answers[view] ?? null) : null)
@@ -68,6 +78,16 @@
   let pendingQuestion = $state<string | null>(null)
 
   let question = $state('')
+  let askInput: HTMLInputElement | undefined = $state()
+  /** A screenshot is waiting: the next question is sent with it. */
+  let shotPending = $state(false)
+
+  /** Ctrl+Alt+Enter while the ask field has focus and text sends the question. */
+  export function submitFocusedAsk(): boolean {
+    if (document.activeElement !== askInput || !question.trim()) return false
+    submit()
+    return true
+  }
   const quick: { label: MsgKey; q: MsgKey }[] = [
     { label: 'followup.shorter', q: 'followup.shorter_q' },
     { label: 'followup.more', q: 'followup.more_q' },
@@ -186,6 +206,7 @@
       }),
       onAnswerSettings((s) => (settings = s)),
       onAnswerPending((p) => (pendingQuestion = p?.question ?? null)),
+      onPendingScreenshot((s) => (shotPending = !!s)),
       onTranscriptCleared(() => {
         answers = []
         view = -1
@@ -197,6 +218,9 @@
     ]
     getAnswerSettings()
       .then((s) => (settings = s))
+      .catch(() => {})
+    getPendingScreenshot()
+      .then((s) => (shotPending = !!s))
       .catch(() => {})
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -301,10 +325,18 @@
       e.preventDefault()
       submit()
     }}>
+    <button
+      class="icon"
+      type="button"
+      class:on={shotPending}
+      title={t('ask.shot')}
+      aria-label={t('ask.shot')}
+      onclick={() => run(() => takeScreenshot())}><Icon name="image" size={13} /></button>
     <input
       type="text"
+      bind:this={askInput}
       bind:value={question}
-      placeholder={t('ask.placeholder')}
+      placeholder={shotPending ? t('ask.placeholder_shot') : t('ask.placeholder')}
       aria-label={t('ask.placeholder')}
       spellcheck="false"
       onkeydown={(e) => {
@@ -531,7 +563,7 @@
     align-items: center;
     gap: 4px;
     margin: 8px 10px 0 14px;
-    padding: 2px 2px 2px 10px;
+    padding: 2px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--field);
@@ -549,6 +581,9 @@
     background: transparent;
     color: var(--text);
     font-size: 12.5px;
+  }
+  .ask .icon.on {
+    color: var(--accent);
   }
   .ask .icon:disabled {
     opacity: 0.35;

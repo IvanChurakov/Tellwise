@@ -57,6 +57,13 @@ pub struct Preset {
     pub length: Length,
     #[serde(default)]
     pub language: AnswerLanguage,
+    /// Send the context profile with this preset's answers.
+    #[serde(default = "default_true")]
+    pub use_profile: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_model() -> String {
@@ -109,6 +116,8 @@ pub fn default_presets() -> Vec<Preset> {
         effort,
         length,
         language: AnswerLanguage::Auto,
+        // Translation needs no résumé.
+        use_profile: id != "translate-uk-en",
     };
     vec![
         p("tech-interview", Length::Concise, Effort::Low, 1024),

@@ -29,8 +29,10 @@ const responses: Record<string, unknown> = {
     click_through: false,
     capture_protection: params.get('protect') !== 'off',
     text_scale: Number(params.get('scale') ?? 1),
+    answer_scale: Number(params.get('ascale') ?? 1),
+    layout: { transcript_share: Number(params.get('share') ?? 0.4), answer_only: params.has('folded') },
   },
-  get_session_state: { listening: true, me: 'live', them: 'live' },
+  get_session_state: params.has('paused') ? { listening: false, me: 'off', them: 'off' } : { listening: true, me: 'live', them: 'live' },
   get_transcript: [
     { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
     { id: 2, speaker: 'me', final_text: 'Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', interim_text: '', closed: true, at_ms: now - 9000 },
@@ -48,8 +50,15 @@ const responses: Record<string, unknown> = {
       { code: 'en', name: 'English' },
     ],
   },
-  api_key_status: { deepgram: true, anthropic: false },
+  api_key_status: { deepgram: true, anthropic: params.has('key') },
   'plugin:app|version': '0.1.0',
+  get_profile: {
+    about: '6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.',
+    job: '',
+    company: '',
+    notes: '',
+    files: [{ name: 'cv.pdf', kind: 'pdf', content: '' }],
+  },
   get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60 },
   get_screenshot_mode: 'monitor',
   get_readiness: {
@@ -80,7 +89,9 @@ const responses: Record<string, unknown> = {
     opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
     toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
   },
-  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions' },
+  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false },
+  get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
+  check_api_key: { status: 'invalid' },
 }
 
 const answer =

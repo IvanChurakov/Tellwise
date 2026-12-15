@@ -37,6 +37,8 @@ pub struct OverlayState {
     pub click_through: bool,
     pub capture_protection: bool,
     pub text_scale: f64,
+    pub answer_scale: f64,
+    pub layout: crate::settings::LayoutSettings,
 }
 
 pub struct AppState {
@@ -67,6 +69,8 @@ impl AppState {
             click_through: *lock(&self.click_through),
             capture_protection: s.capture_protection,
             text_scale: s.text_scale,
+            answer_scale: s.answer_scale,
+            layout: s.layout.clone(),
         }
     }
 }
@@ -166,7 +170,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
+/// Monitors (physical pixels) and the index of the primary one.
+fn monitor_rects(window: &WebviewWindow) -> (Vec<Rect>, usize) {
     let monitors: Vec<Rect> = window
         .available_monitors()
         .unwrap_or_default()
@@ -184,6 +189,53 @@ fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
         .flatten()
         .and_then(|p| monitors.iter().position(|m| m.x == p.position().x && m.y == p.position().y))
         .unwrap_or(0);
+    (monitors, primary)
+}
+
+fn window_rect(window: &WebviewWindow) -> Option<Rect> {
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(Rect { x: pos.x, y: pos.y, w: size.width, h: size.height })
+}
+
+fn place(window: &WebviewWindow, r: Rect) {
+    if let Err(e) = window.set_position(PhysicalPosition::new(r.x, r.y)) {
+        log::warn!("failed to move overlay: {e}");
+    }
+}
+
+/// Keyboard move (40 px, scaled to the monitor's DPI).
+fn move_overlay(app: &AppHandle, dx: i32, dy: i32) {
+    let Some(window) = overlay_window(app) else { return };
+    let Some(r) = window_rect(&window) else { return };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let step = (40.0 * scale).round() as i32;
+    let (monitors, _) = monitor_rects(&window);
+    place(&window, geometry::moved(r, dx * step, dy * step, &monitors));
+}
+
+fn snap_overlay(app: &AppHandle) {
+    let Some(window) = overlay_window(app) else { return };
+    let Some(r) = window_rect(&window) else { return };
+    let (monitors, _) = monitor_rects(&window);
+    if let Some(m) = geometry::monitor_of(r, &monitors) {
+        place(&window, geometry::next_corner(r, m));
+    }
+}
+
+/// Pulls the overlay back if its monitor went away while it was hidden.
+fn ensure_on_screen(window: &WebviewWindow) {
+    let Some(r) = window_rect(window) else { return };
+    let (monitors, primary) = monitor_rects(window);
+    let fitted = geometry::fit_to_monitors(r, &monitors, primary);
+    if fitted != r {
+        let _ = window.set_size(PhysicalSize::new(fitted.w, fitted.h));
+        place(window, fitted);
+    }
+}
+
+fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
+    let (monitors, primary) = monitor_rects(window);
     let Some(primary_rect) = monitors.get(primary).copied() else {
         return; // No monitor info: keep Tauri's default placement.
     };
@@ -241,7 +293,10 @@ pub fn toggle_visibility(app: &AppHandle) {
     let Some(window) = overlay_window(app) else { return };
     let result = match window.is_visible() {
         Ok(true) => window.hide(),
-        Ok(false) => show_without_stealing_focus(app, &window),
+        Ok(false) => {
+            ensure_on_screen(&window);
+            show_without_stealing_focus(app, &window)
+        }
         Err(e) => Err(e),
     };
     if let Err(e) = result {
@@ -437,6 +492,11 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         }
         HotkeyAction::TextBigger => apply_text_scale(app, 1),
         HotkeyAction::TextSmaller => apply_text_scale(app, -1),
+        HotkeyAction::MoveLeft => move_overlay(app, -1, 0),
+        HotkeyAction::MoveRight => move_overlay(app, 1, 0),
+        HotkeyAction::MoveUp => move_overlay(app, 0, -1),
+        HotkeyAction::MoveDown => move_overlay(app, 0, 1),
+        HotkeyAction::SnapCorner => snap_overlay(app),
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
@@ -486,6 +546,31 @@ pub fn apply_text_scale(app: &AppHandle, delta_steps: i32) {
     }
     emit_state(app);
     persist(app);
+}
+
+#[tauri::command]
+pub fn step_answer_scale(app: AppHandle, delta_steps: i32) {
+    {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        s.answer_scale = crate::settings::step_answer_scale(s.answer_scale, delta_steps);
+    }
+    emit_state(&app);
+    persist(&app);
+}
+
+#[tauri::command]
+pub fn set_layout(app: AppHandle, layout: crate::settings::LayoutSettings) {
+    {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        s.layout = crate::settings::LayoutSettings {
+            transcript_share: crate::settings::clamp_share(layout.transcript_share),
+            ..layout
+        };
+    }
+    emit_state(&app);
+    persist(&app);
 }
 
 #[tauri::command]
@@ -561,6 +646,7 @@ pub struct AppFlags {
     pub show_tray: bool,
     pub save_history: bool,
     pub history_dir: String,
+    pub autostart: bool,
 }
 
 #[tauri::command]
@@ -570,6 +656,7 @@ pub fn get_app_flags(state: State<'_, AppState>) -> AppFlags {
         show_tray: s.show_tray,
         save_history: s.save_history,
         history_dir: crate::history::sessions_dir().to_string_lossy().into_owned(),
+        autostart: crate::autostart::is_enabled(),
     }
 }
 

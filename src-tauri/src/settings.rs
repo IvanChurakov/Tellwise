@@ -39,6 +39,11 @@ pub struct HotkeyMap {
     pub next_answer: String,
     pub text_bigger: String,
     pub text_smaller: String,
+    pub move_left: String,
+    pub move_right: String,
+    pub move_up: String,
+    pub move_down: String,
+    pub snap_corner: String,
 }
 
 impl Default for HotkeyMap {
@@ -61,6 +66,12 @@ impl Default for HotkeyMap {
             // Unbound by default: Ctrl+Alt+arrows rotate the screen on some graphics drivers.
             text_bigger: String::new(),
             text_smaller: String::new(),
+            // With Shift, so they do not collide with the drivers' screen rotation.
+            move_left: "Ctrl+Alt+Shift+Left".into(),
+            move_right: "Ctrl+Alt+Shift+Right".into(),
+            move_up: "Ctrl+Alt+Shift+Up".into(),
+            move_down: "Ctrl+Alt+Shift+Down".into(),
+            snap_corner: String::new(),
         }
     }
 }
@@ -86,6 +97,11 @@ impl HotkeyMap {
             (NextAnswer, self.next_answer.as_str()),
             (TextBigger, self.text_bigger.as_str()),
             (TextSmaller, self.text_smaller.as_str()),
+            (MoveLeft, self.move_left.as_str()),
+            (MoveRight, self.move_right.as_str()),
+            (MoveUp, self.move_up.as_str()),
+            (MoveDown, self.move_down.as_str()),
+            (SnapCorner, self.snap_corner.as_str()),
         ]
         .into_iter()
     }
@@ -138,7 +154,7 @@ pub enum AutoSensitivity {
     Any,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnswerSettings {
     /// Answer automatically when the interviewer finishes speaking.
@@ -146,11 +162,13 @@ pub struct AnswerSettings {
     pub sensitivity: AutoSensitivity,
     /// Manual answers look at this much of the latest conversation.
     pub manual_window_secs: u32,
+    /// Auto answers stop once the session's estimated cost reaches this (USD, 0 = no limit).
+    pub session_budget_usd: f64,
 }
 
 impl Default for AnswerSettings {
     fn default() -> Self {
-        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60 }
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0 }
     }
 }
 
@@ -184,6 +202,9 @@ pub struct Settings {
     pub onboarded: bool,
     /// Overlay text size multiplier (0.8–1.6).
     pub text_scale: f64,
+    /// Extra size of the answer text on top of `text_scale` (0.8–2.0): it is read at a glance.
+    pub answer_scale: f64,
+    pub layout: LayoutSettings,
     pub show_tray: bool,
     /// Save transcripts and answers to `sessions\*.md` (off by default).
     pub save_history: bool,
@@ -204,6 +225,8 @@ impl Default for Settings {
             language: None,
             onboarded: false,
             text_scale: 1.0,
+            answer_scale: 1.0,
+            layout: LayoutSettings::default(),
             show_tray: false,
             save_history: false,
             hotkeys: HotkeyMap::default(),
@@ -233,6 +256,8 @@ pub fn load(path: &Path) -> Settings {
     let mut s: Settings = jsonfile::load(path, "settings").unwrap_or_default();
     s.opacity = clamp_opacity(s.opacity);
     s.text_scale = step_text_scale(s.text_scale, 0);
+    s.answer_scale = step_answer_scale(s.answer_scale, 0);
+    s.layout.transcript_share = clamp_share(s.layout.transcript_share);
     s
 }
 
@@ -272,6 +297,41 @@ pub fn step_text_scale(current: f64, delta_steps: i32) -> f64 {
     let tenths = if current.is_finite() { (current * 10.0).round() as i32 } else { 10 };
     let (lo, hi) = ((MIN_TEXT_SCALE * 10.0).round() as i32, (MAX_TEXT_SCALE * 10.0).round() as i32);
     f64::from((tenths + delta_steps).clamp(lo, hi)) / 10.0
+}
+
+pub const MAX_ANSWER_SCALE: f64 = 2.0;
+
+/// Answer text size, in tenths between 0.8 and 2.0; NaN or junk becomes 1.0.
+pub fn step_answer_scale(current: f64, delta_steps: i32) -> f64 {
+    let tenths = if current.is_finite() { (current * 10.0).round() as i32 } else { 10 };
+    let (lo, hi) = ((MIN_TEXT_SCALE * 10.0).round() as i32, (MAX_ANSWER_SCALE * 10.0).round() as i32);
+    f64::from((tenths + delta_steps).clamp(lo, hi)) / 10.0
+}
+
+/// How the overlay splits its height between the transcript and the answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutSettings {
+    /// Part of the height for the transcript (0.15–0.85); the answer gets the rest.
+    pub transcript_share: f64,
+    /// The transcript is folded into one line.
+    pub answer_only: bool,
+}
+
+impl Default for LayoutSettings {
+    fn default() -> Self {
+        Self { transcript_share: 0.4, answer_only: false }
+    }
+}
+
+pub const MIN_SHARE: f64 = 0.15;
+pub const MAX_SHARE: f64 = 0.85;
+
+pub fn clamp_share(value: f64) -> f64 {
+    if !value.is_finite() {
+        return LayoutSettings::default().transcript_share;
+    }
+    (value.clamp(MIN_SHARE, MAX_SHARE) * 1000.0).round() / 1000.0
 }
 
 pub fn clamp_opacity(value: f64) -> f64 {
@@ -435,6 +495,30 @@ mod tests {
         assert!(!explicit.onboarded);
         write(&path, r#"{"language":"en","onboarded":true}"#);
         assert_eq!(load_migrated(&path).language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn answer_scale_steps_up_to_double() {
+        assert_eq!(Settings::default().answer_scale, 1.0);
+        assert_eq!(step_answer_scale(1.9, 1), MAX_ANSWER_SCALE);
+        assert_eq!(step_answer_scale(2.0, 1), 2.0);
+        assert_eq!(step_answer_scale(0.8, -1), 0.8);
+        assert_eq!(step_answer_scale(f64::INFINITY, 0), 1.0);
+    }
+
+    #[test]
+    fn layout_share_is_clamped_and_old_files_get_defaults() {
+        assert_eq!(LayoutSettings::default(), LayoutSettings { transcript_share: 0.4, answer_only: false });
+        assert_eq!(clamp_share(0.01), MIN_SHARE);
+        assert_eq!(clamp_share(0.99), MAX_SHARE);
+        assert_eq!(clamp_share(f64::NAN), 0.4);
+        assert_eq!(clamp_share(0.5555), 0.556);
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"layout":{"transcript_share":5},"answer_scale":9}"#);
+        let s = load(&path);
+        assert_eq!(s.layout.transcript_share, MAX_SHARE);
+        assert_eq!(s.answer_scale, MAX_ANSWER_SCALE);
     }
 
     #[test]

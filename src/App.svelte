@@ -18,6 +18,7 @@
     onTranscript,
     onTranscriptCleared,
     onWarning,
+    setLayout,
     takePendingWarnings,
     type OverlayState,
     type PresetsSnapshot,
@@ -31,10 +32,62 @@
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
   import PendingShot from './lib/overlay/PendingShot.svelte'
+  import AfterCall from './lib/overlay/AfterCall.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
-  import Toasts, { pushToast } from './lib/Toasts.svelte'
+  import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
+  import Icon from './lib/Icon.svelte'
 
-  let overlay = $state<OverlayState>({ opacity: 0.9, click_through: false, capture_protection: true, text_scale: 1 })
+  let overlay = $state<OverlayState>({
+    opacity: 0.9,
+    click_through: false,
+    capture_protection: true,
+    text_scale: 1,
+    answer_scale: 1,
+    layout: { transcript_share: 0.4, answer_only: false },
+  })
+  /** Transcript share while the divider is being dragged (saved on release). */
+  let dragShare = $state<number | null>(null)
+  let zones: HTMLElement | undefined = $state()
+  const share = $derived(dragShare ?? overlay.layout.transcript_share)
+  const lastLine = $derived.by(() => {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const s = segments[i]
+      const text = (s.final_text + ' ' + s.interim_text).trim()
+      if (text) return { speaker: s.speaker, text }
+    }
+    return null
+  })
+
+  function saveLayout(layout: OverlayState['layout']) {
+    overlay.layout = layout
+    setLayout(layout).catch((e) => toast(String(e)))
+  }
+
+  function startDrag(e: PointerEvent) {
+    if (!zones) return
+    const target = e.currentTarget as HTMLElement
+    target.setPointerCapture(e.pointerId)
+    const box = zones.getBoundingClientRect()
+    const move = (ev: PointerEvent) => {
+      dragShare = Math.min(0.85, Math.max(0.15, (ev.clientY - box.top) / box.height))
+    }
+    const up = () => {
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+      if (dragShare !== null) saveLayout({ ...overlay.layout, transcript_share: Math.round(dragShare * 1000) / 1000 })
+      dragShare = null
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+  }
+
+  function nudge(e: KeyboardEvent) {
+    const step = e.key === 'ArrowUp' ? -0.05 : e.key === 'ArrowDown' ? 0.05 : 0
+    if (!step) return
+    e.preventDefault()
+    const next = Math.min(0.85, Math.max(0.15, overlay.layout.transcript_share + step))
+    saveLayout({ ...overlay.layout, transcript_share: Math.round(next * 1000) / 1000 })
+  }
   let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
@@ -42,6 +95,13 @@
   let readiness = $state<Readiness | null>(null)
   let editingPresets = $state(false)
   let transcript: Transcript | undefined = $state()
+  let answerView: Answer | undefined = $state()
+  /** The after-call bar was closed; it comes back after the next listening stretch. */
+  let afterDismissed = $state(false)
+  const hasTranscript = $derived(segments.some((s) => (s.final_text + s.interim_text).trim()))
+  $effect(() => {
+    if (session.listening) afterDismissed = false
+  })
   const toast = (text: string, action?: string) => pushToast(text, action)
 
   function upsertSegment(s: Segment) {
@@ -68,6 +128,7 @@
       onWarning(toast),
       onHotkey((a) => {
         // The selection lives in the webview, so this hotkey is completed here.
+        if (a === 'answer_now' && answerView?.submitFocusedAsk()) return
         if (a === 'answer_now') answerNow(transcript?.selectedText() ?? null).catch((e) => toast(String(e)))
       }),
     ]
@@ -93,15 +154,67 @@
 
   <Toasts />
 
-  <section class="zone transcript" aria-label={t('transcript.title')}>
-    <div class="zone-head"><span class="label-caps">{t('transcript.title')}</span></div>
-    <Transcript bind:this={transcript} {segments} listening={session.listening} onError={toast} />
-  </section>
+  <div class="zones" bind:this={zones}>
+  {#if overlay.layout.answer_only}
+    <section class="zone folded" aria-label={t('transcript.title')}>
+      <span class="label-caps">{t('transcript.title')}</span>
+      <span class="last" title={lastLine?.text ?? ''}>
+        {#if lastLine}<b class:them={lastLine.speaker === 'them'}>{lastLine.speaker === 'me' ? t('speaker.me') : t('transcript.them')}</b>
+          {lastLine.text}{:else}{t('layout.empty')}{/if}
+      </span>
+      <button
+        class="fold"
+        title={t('layout.show_transcript')}
+        aria-label={t('layout.show_transcript')}
+        onclick={() => saveLayout({ ...overlay.layout, answer_only: false })}><Icon name="chevron" size={14} /></button>
+    </section>
+  {:else}
+    <section class="zone transcript" aria-label={t('transcript.title')} style:flex="{share} 1 0">
+      <div class="zone-head">
+        <span class="label-caps">{t('transcript.title')}</span>
+        <span class="spacer"></span>
+        <button
+          class="fold"
+          title={t('layout.answer_only')}
+          aria-label={t('layout.answer_only')}
+          onclick={() => saveLayout({ ...overlay.layout, answer_only: true })}><span class="up"><Icon name="chevron" size={14} /></span></button>
+      </div>
+      <Transcript bind:this={transcript} {segments} listening={session.listening} onError={toast} />
+    </section>
+    <!-- A focusable separator is the ARIA window-splitter pattern. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="divider"
+      class:dragging={dragShare !== null}
+      role="separator"
+      aria-orientation="horizontal"
+      aria-valuemin={15}
+      aria-valuemax={85}
+      aria-valuenow={Math.round(share * 100)}
+      aria-label={t('layout.resize')}
+      title={t('layout.resize')}
+      tabindex="0"
+      onpointerdown={startDrag}
+      onkeydown={nudge}></div>
+  {/if}
 
-  <section class="zone answer" aria-label={t('answer.title')}>
+  <section
+    class="zone answer"
+    aria-label={t('answer.title')}
+    style:flex={overlay.layout.answer_only ? '1 1 0' : `${1 - share} 1 0`}
+    style:font-size="{overlay.answer_scale}em">
+    {#if !session.listening && hasTranscript && !afterDismissed}
+      <AfterCall
+        {segments}
+        answers={() => answerView?.exportable() ?? []}
+        onError={toast}
+        onInfo={pushInfo}
+        onDismiss={() => (afterDismissed = true)} />
+    {/if}
     <PendingShot onError={toast} />
-    <Answer {presets} onEditPresets={() => (editingPresets = !editingPresets)} onError={toast} />
+    <Answer bind:this={answerView} {presets} onEditPresets={() => (editingPresets = !editingPresets)} onError={toast} />
   </section>
+  </div>
 
   <StatusBar
     {session}
@@ -133,11 +246,86 @@
   .zone {
     min-height: 0;
   }
+  .zones {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
   .transcript {
     display: flex;
-    flex: 2;
     flex-direction: column;
+    min-height: 60px;
+  }
+  .divider {
+    position: relative;
+    flex: none;
+    height: 1px;
+    background: var(--divider);
+    cursor: row-resize;
+    outline: none;
+  }
+  .divider::after {
+    position: absolute;
+    inset: -4px 0;
+    content: '';
+  }
+  .divider:hover,
+  .divider:focus-visible,
+  .divider.dragging {
+    background: var(--accent);
+  }
+  .folded {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    padding: 0 8px 0 14px;
     border-bottom: 1px solid var(--divider);
+    flex: none;
+    font-size: 12px;
+  }
+  .last {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .last b {
+    margin-right: 6px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .last b.them {
+    color: var(--accent);
+  }
+  .spacer {
+    flex: 1;
+  }
+  .fold {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .fold:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .up {
+    display: grid;
+    transform: rotate(180deg);
   }
   .transcript > :global(.transcript) {
     flex: 1;
@@ -152,7 +340,7 @@
   }
   .answer {
     display: flex;
-    flex: 3;
     flex-direction: column;
+    min-height: 120px;
   }
 </style>

@@ -65,11 +65,102 @@ fn intersection(a: Rect, b: Rect) -> (u32, u32) {
     ((x2 - x1).max(0) as u32, (y2 - y1).max(0) as u32)
 }
 
+/// Shifts the window by (dx, dy) unless that would leave its drag strip unreachable.
+pub fn moved(r: Rect, dx: i32, dy: i32, monitors: &[Rect]) -> Rect {
+    let candidate = Rect { x: r.x + dx, y: r.y + dy, ..r };
+    if monitors.is_empty() || fit_to_monitors(candidate, monitors, 0) == candidate { candidate } else { r }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+}
+
+const CLOCKWISE: [Corner; 4] = [Corner::TopLeft, Corner::TopRight, Corner::BottomRight, Corner::BottomLeft];
+
+/// The window in `corner` of `monitor`, `EDGE_MARGIN` from its edges.
+pub fn corner_rect(monitor: Rect, w: u32, h: u32, corner: Corner) -> Rect {
+    let (w, h) = (w.min(monitor.w), h.min(monitor.h));
+    let left = monitor.x + EDGE_MARGIN.min(((monitor.w - w) / 2) as i32);
+    let top = monitor.y + EDGE_MARGIN.min(((monitor.h - h) / 2) as i32);
+    let right = monitor.x + monitor.w as i32 - w as i32 - (left - monitor.x);
+    let bottom = monitor.y + monitor.h as i32 - h as i32 - (top - monitor.y);
+    let (x, y) = match corner {
+        Corner::TopLeft => (left, top),
+        Corner::TopRight => (right, top),
+        Corner::BottomRight => (right, bottom),
+        Corner::BottomLeft => (left, bottom),
+    };
+    Rect { x, y, w, h }
+}
+
+/// The monitor the window overlaps most (the first one if it overlaps none).
+pub fn monitor_of(r: Rect, monitors: &[Rect]) -> Option<Rect> {
+    monitors
+        .iter()
+        .copied()
+        .max_by_key(|m| {
+            let (w, h) = intersection(r, *m);
+            u64::from(w) * u64::from(h)
+        })
+}
+
+/// Next spot of "snap to corner": from a corner, the next one clockwise; from anywhere else,
+/// the nearest corner.
+pub fn next_corner(r: Rect, monitor: Rect) -> Rect {
+    if let Some(i) = CLOCKWISE.iter().position(|c| corner_rect(monitor, r.w, r.h, *c) == r) {
+        return corner_rect(monitor, r.w, r.h, CLOCKWISE[(i + 1) % 4]);
+    }
+    let centre = |q: Rect| (q.x as i64 + q.w as i64 / 2, q.y as i64 + q.h as i64 / 2);
+    let (cx, cy) = centre(r);
+    CLOCKWISE
+        .iter()
+        .map(|c| corner_rect(monitor, r.w, r.h, *c))
+        .min_by_key(|q| {
+            let (qx, qy) = centre(*q);
+            (qx - cx).pow(2) + (qy - cy).pow(2)
+        })
+        .unwrap_or(r)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const FHD: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
+    #[test]
+    fn moving_stops_before_the_window_becomes_unreachable() {
+        let r = Rect { x: 100, y: 100, w: 400, h: 600 };
+        assert_eq!(moved(r, 40, 0, &[FHD]), Rect { x: 140, ..r });
+        let edge = Rect { x: 1920 - 100, y: 100, w: 400, h: 600 };
+        assert_eq!(moved(edge, 40, 0, &[FHD]), edge, "strip would go below the visible minimum");
+        let top = Rect { x: 100, y: 0, w: 400, h: 600 };
+        assert_eq!(moved(top, 0, -40, &[FHD]), top);
+    }
+
+    #[test]
+    fn corners_cycle_clockwise_and_snap_to_the_nearest_first() {
+        let r = Rect { x: 900, y: 700, w: 400, h: 300 };
+        let br = next_corner(r, FHD);
+        assert_eq!(br, Rect { x: 1920 - 400 - EDGE_MARGIN, y: 1080 - 300 - EDGE_MARGIN, w: 400, h: 300 });
+        let bl = next_corner(br, FHD);
+        assert_eq!(bl, Rect { x: EDGE_MARGIN, ..br });
+        let tl = next_corner(bl, FHD);
+        assert_eq!(tl, Rect { x: EDGE_MARGIN, y: EDGE_MARGIN, w: 400, h: 300 });
+        assert_eq!(next_corner(tl, FHD).x, 1920 - 400 - EDGE_MARGIN);
+    }
+
+    #[test]
+    fn monitor_of_picks_the_biggest_overlap() {
+        let right = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
+        let r = Rect { x: 1800, y: 100, w: 400, h: 300 };
+        assert_eq!(monitor_of(r, &[FHD, right]), Some(right));
+        assert_eq!(monitor_of(r, &[]), None);
+    }
 
     #[test]
     fn fully_visible_unchanged() {

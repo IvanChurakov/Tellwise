@@ -2,7 +2,8 @@
   import { hk, withKey } from '../hotkeyStore.svelte'
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
-  import type { ChannelStatus, PresetsSnapshot, SessionState } from '../ipc'
+  import { onMount } from 'svelte'
+  import { getSessionCost, onSessionCost, type ChannelStatus, type PresetsSnapshot, type SessionCost, type SessionState } from '../ipc'
 
   let {
     micLevel = 0,
@@ -35,6 +36,30 @@
     session.listening && [session.me, session.them].some((s) => s === 'error' || s === 'reconnecting'),
   )
 
+  let cost = $state<SessionCost | null>(null)
+  onMount(() => {
+    getSessionCost()
+      .then((c) => (cost = c))
+      .catch(() => {})
+    const unlisten = onSessionCost((c) => (cost = c))
+    return () => {
+      unlisten.then((f) => f())
+    }
+  })
+  const costText = $derived(
+    !cost || cost.requests === 0 ? '' : t('cost.label', { usd: cost.usd < 0.01 ? cost.usd.toFixed(3) : cost.usd.toFixed(2) }),
+  )
+  const costTip = $derived.by(() => {
+    if (!cost) return ''
+    const input = cost.input_tokens + cost.cache_read_tokens + cost.cache_write_tokens
+    return t('cost.tip', {
+      requests: cost.requests,
+      input: input.toLocaleString(),
+      cached: input ? Math.round((cost.cache_read_tokens / input) * 100) : 0,
+      output: cost.output_tokens.toLocaleString(),
+    })
+  })
+
   const lit = (level: number) => Math.round(Math.min(1, Math.max(0, level)) * SEGMENTS)
 </script>
 
@@ -56,6 +81,7 @@
     <span class="badge" title={t('statusbar.click_through_tip', { key: hk('toggle_click_through') || '—' })}>click-through</span>
   {/if}
   <span class="item" class:warn={problem}>{status}</span>
+  {#if costText}<span class="item cost" title={costTip}>{costText}</span>{/if}
   <span class="item model" title={t('statusbar.model_tip')}>{modelLabel}</span>
 </footer>
 

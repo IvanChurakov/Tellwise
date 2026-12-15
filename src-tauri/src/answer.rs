@@ -49,6 +49,8 @@ pub enum Trigger {
     Screenshot,
     /// A typed question or a quick action under an answer.
     Ask,
+    /// "Call summary" after the session.
+    Summary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,7 +171,15 @@ pub fn on_them_speech_started(app: &AppHandle) {
 
 /// The interviewer finished an utterance.
 pub fn on_them_utterance(app: &AppHandle, text: String) {
-    if !should_auto_answer(&answer_settings(app), &text) {
+    let settings = answer_settings(app);
+    if !should_auto_answer(&settings, &text) {
+        return;
+    }
+    let tracker = app.state::<crate::cost::CostTracker>();
+    if tracker.snapshot().over(settings.session_budget_usd) {
+        if tracker.take_budget_warning(settings.session_budget_usd) {
+            warn(app, i18n::tf("cost.budget_reached", &[("usd", &format!("{:.2}", settings.session_budget_usd))]));
+        }
         return;
     }
     let token = {
@@ -194,6 +204,7 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
 /// The transcript was cleared: forget context and stop answering.
 pub fn on_cleared(app: &AppHandle) {
     stop(app);
+    crate::cost::reset(app);
     let m = manager(app);
     lock(&m.inner).window.reset();
 }
@@ -218,7 +229,11 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let preset = {
         let m = manager(app);
         let p = lock(&m.presets);
-        p.active().clone()
+        // The summary uses the starter "call summary" preset while it exists.
+        let summary = matches!(task, Task::CallSummary { .. })
+            .then(|| p.list().iter().find(|x| x.id == SUMMARY_PRESET_ID).cloned())
+            .flatten();
+        summary.unwrap_or_else(|| p.active().clone())
     };
     let (closed, open) = {
         let session = app.state::<SessionManager>();
@@ -229,8 +244,14 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
 
     let m = manager(app);
     let mut inner = lock(&m.inner);
-    let ctx = inner.window.build(&closed, &open);
-    let body = build_request(&preset, &ctx, &task, image.as_deref());
+    // The summary task already carries the whole transcript.
+    let ctx = if matches!(task, Task::CallSummary { .. }) {
+        prompt::PromptContext::default()
+    } else {
+        inner.window.build(&closed, &open)
+    };
+    let profile = app.state::<crate::profile::ProfileStore>().get();
+    let body = build_request(&preset, Some(&profile), &ctx, &task, image.as_deref());
     if let Some((old_id, handle)) = inner.current.take() {
         handle.abort();
         emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
@@ -245,6 +266,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
 
     let task_app = app.clone();
     let preset_name = preset.name.clone();
+    let model = preset.model.clone();
     let history_question = history_question(&task);
     let handle = tauri::async_runtime::spawn(async move {
         let client = ClaudeClient::new(api_key.clone());
@@ -261,6 +283,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &full_text);
         match result {
             Ok(outcome) => {
+                crate::cost::add(&task_app, &model, &outcome.usage);
                 log::info!(
                     "answer {id}: {:?}, in {} (cache read {}, write {}), out {}",
                     outcome.stop_reason,
@@ -294,6 +317,7 @@ fn history_question(task: &Task) -> Option<String> {
             None => i18n::t("history.screenshot"),
         }),
         Task::Recent { .. } => None,
+        Task::CallSummary { .. } => Some(i18n::t("history.call_summary")),
     }
 }
 
@@ -338,8 +362,14 @@ fn maybe_summarise(app: &AppHandle, api_key: String) {
         let mut inner = lock(&m.inner);
         inner.summarising = false;
         match result {
-            Ok(_) if !text.trim().is_empty() => inner.window.apply_summary(job.upto, text),
-            Ok(_) => log::warn!("summary came back empty"),
+            Ok(outcome) => {
+                crate::cost::add(&app, prompt::SUMMARY_MODEL, &outcome.usage);
+                if text.trim().is_empty() {
+                    log::warn!("summary came back empty");
+                } else {
+                    inner.window.apply_summary(job.upto, text);
+                }
+            }
             Err(e) => log::warn!("summary failed: {e}"),
         }
     });
@@ -413,11 +443,33 @@ pub fn cancel_pending(app: &AppHandle) {
 
 // ---- Tauri commands -------------------------------------------------------------------------
 
+const SUMMARY_PRESET_ID: &str = "call-summary";
+
+/// Summary of the whole call (after the session).
+#[tauri::command]
+pub fn summarize_call(app: AppHandle) -> Result<(), String> {
+    let transcript = {
+        let session = app.state::<SessionManager>();
+        let store = session.transcript();
+        let t = lock(&store);
+        prompt::format_lines(&t.lines_since(0))
+    };
+    if transcript.trim().is_empty() {
+        return Err(i18n::t("export.err_empty"));
+    }
+    start(&app, Trigger::Summary, Task::CallSummary { transcript }, None, None);
+    Ok(())
+}
+
 /// A typed question or quick action; `previous` is the answer shown (for "shorter", "example"…).
 #[tauri::command]
 pub fn ask(app: AppHandle, question: String, previous: Option<String>) -> Result<(), String> {
     let question = question.trim().to_string();
     if question.is_empty() {
+        return Ok(());
+    }
+    // A screenshot waiting to be sent goes with the question (the 📷 button in the ask field).
+    if crate::screenshot::has_pending(&app) && send_pending_screenshot(&app, Some(question.clone())) {
         return Ok(());
     }
     let previous = previous.filter(|p| !p.trim().is_empty());
@@ -477,7 +529,12 @@ pub fn get_answer_settings(state: tauri::State<'_, AppState>) -> AnswerSettings 
 
 #[tauri::command]
 pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
-    let saved = AnswerSettings { manual_window_secs: settings.manual_window_secs.clamp(10, 600), ..settings };
+    let budget = if settings.session_budget_usd.is_finite() { settings.session_budget_usd.clamp(0.0, 1000.0) } else { 0.0 };
+    let saved = AnswerSettings {
+        manual_window_secs: settings.manual_window_secs.clamp(10, 600),
+        session_budget_usd: budget,
+        ..settings
+    };
     lock(&app.state::<AppState>().settings).answer = saved.clone();
     crate::overlay::persist(&app);
     if !saved.auto {

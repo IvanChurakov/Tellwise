@@ -1,9 +1,13 @@
 use tauri::Manager;
 
 mod answer;
+mod autostart;
 mod audio;
 mod audio_test;
 mod conversation;
+mod cost;
+mod key_check;
+mod export;
 mod geometry;
 mod history;
 mod i18n;
@@ -13,6 +17,8 @@ mod jsonfile;
 mod llm;
 mod overlay;
 mod presets;
+mod privacy;
+mod profile;
 mod readiness;
 mod screenshot;
 mod secrets;
@@ -51,16 +57,23 @@ pub fn run() {
         )
         .manage(session::SessionManager::default())
         .manage(answer::AnswerManager::load())
+        .manage(profile::ProfileStore::load())
+        .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
         .manage(history::HistoryWriter::new(history::sessions_dir()))
-        .setup(|app| overlay::setup(app.handle()))
+        .setup(|app| {
+            autostart::refresh();
+            overlay::setup(app.handle())
+        })
         .on_window_event(overlay::on_window_event)
         .invoke_handler(tauri::generate_handler![
             overlay::get_overlay_state,
             overlay::take_pending_warnings,
             overlay::set_opacity,
             overlay::step_text_scale,
+            overlay::step_answer_scale,
+            overlay::set_layout,
             overlay::set_click_through,
             overlay::set_capture_protection,
             overlay::hide_overlay,
@@ -108,6 +121,15 @@ pub fn run() {
             answer::stop_answer,
             answer::cancel_pending_answer,
             answer::ask,
+            answer::summarize_call,
+            export::export_session,
+            cost::get_session_cost,
+            key_check::check_api_key,
+            key_check::open_key_console,
+            autostart::set_autostart,
+            privacy::delete_all_data,
+            profile::get_profile,
+            profile::set_profile,
             answer::get_answer_settings,
             answer::set_answer_settings,
             answer::get_presets,

@@ -5,6 +5,8 @@ export interface ToastItem {
   action?: string
   /** How many times this message arrived. */
   count: number
+  /** Info toasts are neutral and close by themselves. */
+  info?: boolean
 }
 
 export const MAX_TOASTS = 3

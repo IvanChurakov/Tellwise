@@ -10,6 +10,14 @@ export interface OverlayState {
   capture_protection: boolean
   /** Overlay text size multiplier, 0.8–1.6. */
   text_scale: number
+  /** Answer text size on top of text_scale, 0.8–2.0. */
+  answer_scale: number
+  layout: Layout
+}
+export interface Layout {
+  /** Part of the height for the transcript, 0.15–0.85. */
+  transcript_share: number
+  answer_only: boolean
 }
 
 export type HotkeyAction =
@@ -29,6 +37,11 @@ export type HotkeyAction =
   | 'next_answer'
   | 'text_bigger'
   | 'text_smaller'
+  | 'move_left'
+  | 'move_right'
+  | 'move_up'
+  | 'move_down'
+  | 'snap_corner'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -143,7 +156,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 
 // ---- answers / presets ---------------------------------------------------------------------
 
-export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
+export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask' | 'summary'
 export type Effort = 'low' | 'medium' | 'high'
 export type Length = 'concise' | 'detailed'
 export type AnswerLanguage = 'auto' | 'uk' | 'en'
@@ -185,6 +198,7 @@ export interface Preset {
   effort: Effort
   length: Length
   language: AnswerLanguage
+  use_profile: boolean
 }
 export interface PresetsSnapshot {
   presets: Preset[]
@@ -195,6 +209,8 @@ export interface AnswerSettings {
   auto: boolean
   sensitivity: 'questions' | 'any'
   manual_window_secs: number
+  /** Auto answers stop past this session cost (USD); 0 = no limit. */
+  session_budget_usd: number
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
@@ -253,6 +269,7 @@ export interface AppFlags {
   show_tray: boolean
   save_history: boolean
   history_dir: string
+  autostart: boolean
 }
 export type HotkeyMap = Record<
   | 'toggle_visibility'
@@ -270,13 +287,20 @@ export type HotkeyMap = Record<
   | 'prev_answer'
   | 'next_answer'
   | 'text_bigger'
-  | 'text_smaller',
+  | 'text_smaller'
+  | 'move_left'
+  | 'move_right'
+  | 'move_up'
+  | 'move_down'
+  | 'snap_corner',
   string
 >
 
 export const getAppFlags = () => invoke<AppFlags>('get_app_flags')
 export const setShowTray = (enabled: boolean) => invoke<void>('set_show_tray', { enabled })
 export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_history', { enabled })
+export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
+export const deleteAllData = () => invoke<void>('delete_all_data')
 export const openSettings = () => invoke<void>('open_settings')
 export const quitApp = () => invoke<void>('quit_app')
 export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
@@ -328,9 +352,55 @@ export const playTestTone = (output: string | null) => invoke<void>('play_test_t
 export const finishOnboarding = () => invoke<void>('finish_onboarding')
 
 export const stepTextScale = (deltaSteps: number) => invoke<void>('step_text_scale', { deltaSteps })
+export const stepAnswerScale = (deltaSteps: number) => invoke<void>('step_answer_scale', { deltaSteps })
+export const setLayout = (layout: Layout) => invoke<void>('set_layout', { layout })
 export const onAnswerSettings = (cb: (s: AnswerSettings) => void) =>
   listen<AnswerSettings>('answer://settings', (e) => cb(e.payload))
 export const onAnswerPending = (cb: (p: { question: string } | null) => void) =>
   listen<{ question: string } | null>('answer://pending', (e) => cb(e.payload))
 export const cancelPendingAnswer = () => invoke<void>('cancel_pending_answer')
 export const ask = (question: string, previous: string | null) => invoke<void>('ask', { question, previous })
+
+export interface ProfileFile {
+  name: string
+  kind: 'text' | 'pdf'
+  /** Text, or base64 for PDFs. */
+  content: string
+}
+export interface Profile {
+  about: string
+  job: string
+  company: string
+  notes: string
+  files: ProfileFile[]
+}
+export const PROFILE_MAX_TEXT = 60_000
+export const PROFILE_MAX_PDFS = 3
+export const PROFILE_MAX_PDF_MB = 4
+export const getProfile = () => invoke<Profile>('get_profile')
+export const setProfile = (profile: Profile) => invoke<void>('set_profile', { profile })
+export interface ExportAnswer {
+  preset: string
+  question: string | null
+  text: string
+}
+export const summarizeCall = () => invoke<void>('summarize_call')
+/** Writes the export to Documents\\Interview Helper and returns the file path. */
+export const exportSession = (answers: ExportAnswer[]) => invoke<string>('export_session', { answers })
+export type KeyCheck =
+  | { status: 'ok' }
+  | { status: 'invalid' }
+  | { status: 'missing' }
+  | { status: 'error'; message: string }
+export const checkApiKey = (name: SecretName) => invoke<KeyCheck>('check_api_key', { name })
+export const openKeyConsole = (name: SecretName) => invoke<void>('open_key_console', { name })
+export interface SessionCost {
+  usd: number
+  requests: number
+  input_tokens: number
+  output_tokens: number
+  cache_read_tokens: number
+  cache_write_tokens: number
+}
+export const getSessionCost = () => invoke<SessionCost>('get_session_cost')
+export const onSessionCost = (cb: (c: SessionCost) => void) => listen<SessionCost>('cost://changed', (e) => cb(e.payload))

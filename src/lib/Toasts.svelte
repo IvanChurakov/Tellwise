@@ -9,6 +9,13 @@
   export function pushToast(text: string, action?: string) {
     items = addToast(items, text, action, nextId++)
   }
+
+  /** A neutral confirmation ("copied", "saved") that closes after a few seconds. */
+  export function pushInfo(text: string) {
+    const id = nextId++
+    items = addToast(items, text, undefined, id).map((x) => (x.id === id ? { ...x, info: true } : x))
+    setTimeout(() => (items = items.filter((x) => x.id !== id)), 4000)
+  }
 </script>
 
 <script lang="ts">
@@ -29,7 +36,7 @@
 {#if items.length}
   <div class="toasts" role="status">
     {#each items as item (item.id)}
-      <div class="toast">
+      <div class="toast" class:info={item.info}>
         <span class="text">{item.text}{#if item.count > 1}<span class="count">&nbsp;×{item.count}</span>{/if}</span>
         {#if item.action === 'setup'}
           <button class="act" onclick={() => act(item)}>{t('ready.setup')}</button>
@@ -59,6 +66,14 @@
     background: var(--warn-bg);
     color: var(--warn);
     font-size: 12px;
+  }
+  .toast.info {
+    border-color: var(--border);
+    background: var(--field);
+    color: var(--text);
+  }
+  .toast.info .close {
+    color: var(--muted);
   }
   .text {
     flex: 1;
