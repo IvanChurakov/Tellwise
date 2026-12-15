@@ -28,6 +28,15 @@ export function isEmptySheet(s: SheetContent): boolean {
   return !s.facts.length && !s.stories.length && !s.questions.length && !s.ask.length
 }
 
+/** Markdown without its marks, for a line of plain text. */
+export function plain(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/^\s*(?:#+|[-*+]|\d+\.|>)\s+/gm, '')
+    .replace(/(\*\*|__|`)/g, '')
+    .trim()
+}
+
 /** Enough of an answer to remember the rest by. */
 export function firstSentence(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()

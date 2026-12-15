@@ -4,6 +4,7 @@ mod audio;
 mod audio_test;
 mod conversation;
 mod cost;
+mod debrief;
 mod key_check;
 mod export;
 mod geometry;
@@ -66,7 +67,7 @@ pub fn run() {
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
-        .manage(history::HistoryWriter::new(history::sessions_dir()))
+        .manage(history::Recorder::new(history::sessions_dir()))
         .setup(|app| {
             autostart::refresh();
             overlay::setup(app.handle())
@@ -129,8 +130,19 @@ pub fn run() {
             answer::stop_answer,
             answer::cancel_pending_answer,
             answer::ask,
-            answer::summarize_call,
+            answer::regenerate_answer,
             export::export_session,
+            export::export_saved_session,
+            history::list_sessions,
+            history::get_session,
+            history::search_sessions,
+            history::delete_session,
+            history::keep_session,
+            history::save_letter,
+            debrief::debrief_session,
+            debrief::write_letter,
+            debrief::add_weak_question,
+            debrief::next_stage_card,
             cost::get_session_cost,
             key_check::check_api_key,
             key_check::open_key_console,

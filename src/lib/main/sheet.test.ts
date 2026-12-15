@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Interview, PrepQuestion, Story } from '../ipc'
-import { emphasize, firstSentence, isEmptySheet, sheetOf } from './sheet'
+import { emphasize, firstSentence, isEmptySheet, plain, sheetOf } from './sheet'
 
 const strong = (text: string) => emphasize(text).filter((p) => p.strong).map((p) => p.text)
 const question = (patch: Partial<PrepQuestion>): PrepQuestion => ({
@@ -29,6 +29,13 @@ describe('firstSentence', () => {
     expect(firstSentence('Ліміт 99.95 відсотка. Далі деталі.')).toBe('Ліміт 99.95 відсотка.')
     expect(firstSentence('Без крапки')).toBe('Без крапки')
     expect(firstSentence('  Рядок\nдругий. Ні.')).toBe('Рядок другий.')
+  })
+})
+
+describe('plain', () => {
+  it('drops markdown marks and code blocks', () => {
+    expect(plain('## Суть\n**Так**, бо `Lua`.\n- раз')).toBe('Суть\nТак, бо Lua.\nраз')
+    expect(plain('До\n```lua\nx = 1\n```\nпісля').replace(/\s+/g, ' ')).toBe('До після')
   })
 })
 

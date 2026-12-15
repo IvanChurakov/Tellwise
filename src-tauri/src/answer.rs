@@ -2,7 +2,7 @@
 //! interviewer finished a question), manually (hotkey/button) or for selected text.
 //! Events to the UI: `answer://start|delta|done|error`, `presets://changed`.
 
-use std::sync::Mutex;
+use std::{collections::VecDeque, sync::Mutex};
 
 use serde::Serialize;
 use crate::i18n;
@@ -52,8 +52,6 @@ pub enum Trigger {
     Screenshot,
     /// A typed question or a quick action under an answer.
     Ask,
-    /// "Call summary" after the session.
-    Summary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,8 +113,33 @@ pub fn should_auto_answer(settings: &AnswerSettings, text: &str) -> bool {
     }
 }
 
+/// What an answer was asked with, to ask it again.
+struct Asked {
+    id: u64,
+    trigger: Trigger,
+    task: Task,
+    question: Option<String>,
+    image: Option<String>,
+}
+
+/// The overlay keeps as many answers.
+const MAX_ASKED: usize = 50;
+/// Screenshots are big; only the latest requests keep theirs.
+const MAX_ASKED_IMAGES: usize = 3;
+
+fn remember(asked: &mut VecDeque<Asked>, new: Asked) {
+    asked.push_back(new);
+    if asked.len() > MAX_ASKED {
+        asked.pop_front();
+    }
+    for old in asked.iter_mut().rev().filter(|a| a.image.is_some()).skip(MAX_ASKED_IMAGES) {
+        old.image = None;
+    }
+}
+
 struct Inner {
     next_id: u64,
+    asked: VecDeque<Asked>,
     current: Option<(u64, JoinHandle<()>)>,
     /// Bumped on every interviewer speech start / utterance; a pending auto answer fires
     /// only if it is still the latest.
@@ -135,6 +158,7 @@ impl AnswerManager {
         Self {
             inner: Mutex::new(Inner {
                 next_id: 0,
+                asked: VecDeque::new(),
                 current: None,
                 debounce_token: 0,
                 window: ContextWindow::default(),
@@ -215,7 +239,9 @@ pub fn on_cleared(app: &AppHandle) {
     stop(app);
     crate::cost::reset(app);
     let m = manager(app);
-    lock(&m.inner).window.reset();
+    let mut inner = lock(&m.inner);
+    inner.window.reset();
+    inner.asked.clear();
 }
 
 // ---- generation -----------------------------------------------------------------------------
@@ -238,11 +264,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let preset = {
         let m = manager(app);
         let p = lock(&m.presets);
-        // The summary uses the starter "call summary" preset while it exists.
-        let summary = matches!(task, Task::CallSummary { .. })
-            .then(|| p.list().iter().find(|x| x.id == SUMMARY_PRESET_ID).cloned())
-            .flatten();
-        summary.unwrap_or_else(|| p.active().clone())
+        p.active().clone()
     };
     let (closed, open) = {
         let session = app.state::<SessionManager>();
@@ -253,12 +275,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
 
     let m = manager(app);
     let mut inner = lock(&m.inner);
-    // The summary task already carries the whole transcript.
-    let ctx = if matches!(task, Task::CallSummary { .. }) {
-        prompt::PromptContext::default()
-    } else {
-        inner.window.build(&closed, &open)
-    };
+    let ctx = inner.window.build(&closed, &open);
     let profile = app.state::<crate::profile::ProfileStore>().get();
     let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
     let stories = app.state::<crate::stories::StoryStore>().all();
@@ -279,13 +296,14 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     emit(
         app,
         EVT_START,
-        StartEvent { id, trigger, preset: preset.name.clone(), model: preset.model.clone(), question },
+        StartEvent { id, trigger, preset: preset.name.clone(), model: preset.model.clone(), question: question.clone() },
     );
 
     let task_app = app.clone();
     let preset_name = preset.name.clone();
     let model = preset.model.clone();
     let history_question = history_question(&task);
+    remember(&mut inner.asked, Asked { id, trigger, task, question, image });
     let handle = tauri::async_runtime::spawn(async move {
         let client = ClaudeClient::new(api_key.clone());
         let delta_app = task_app.clone();
@@ -347,7 +365,6 @@ fn history_question(task: &Task) -> Option<String> {
             None => i18n::t("history.screenshot"),
         }),
         Task::Recent { .. } => None,
-        Task::CallSummary { .. } => Some(i18n::t("history.call_summary")),
     }
 }
 
@@ -473,24 +490,6 @@ pub fn cancel_pending(app: &AppHandle) {
 
 // ---- Tauri commands -------------------------------------------------------------------------
 
-const SUMMARY_PRESET_ID: &str = "call-summary";
-
-/// Summary of the whole call (after the session).
-#[tauri::command]
-pub fn summarize_call(app: AppHandle) -> Result<(), String> {
-    let transcript = {
-        let session = app.state::<SessionManager>();
-        let store = session.transcript();
-        let t = lock(&store);
-        prompt::format_lines(&t.lines_since(0))
-    };
-    if transcript.trim().is_empty() {
-        return Err(i18n::t("export.err_empty"));
-    }
-    start(&app, Trigger::Summary, Task::CallSummary { transcript }, None, None);
-    Ok(())
-}
-
 /// A typed question or quick action; `previous` is the answer shown (for "shorter", "example"…).
 #[tauri::command]
 pub fn ask(app: AppHandle, question: String, previous: Option<String>) -> Result<(), String> {
@@ -504,6 +503,28 @@ pub fn ask(app: AppHandle, question: String, previous: Option<String>) -> Result
     }
     let previous = previous.filter(|p| !p.trim().is_empty());
     start(&app, Trigger::Ask, Task::FollowUp { question: question.clone(), previous }, Some(question), None);
+    Ok(())
+}
+
+/// Asks for the answer again, with the conversation and the preset as they are now.
+#[tauri::command]
+pub fn regenerate_answer(app: AppHandle, id: u64) -> Result<(), String> {
+    let again = {
+        let m = manager(&app);
+        let inner = lock(&m.inner);
+        inner
+            .asked
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| (a.trigger, a.task.clone(), a.question.clone(), a.image.clone()))
+    };
+    let (trigger, task, question, image) = again.ok_or_else(|| i18n::t("answer.err_too_old"))?;
+    if trigger == Trigger::Screenshot && image.is_none() {
+        return Err(i18n::t("answer.err_too_old"));
+    }
+    // Asked for by hand, whatever started it the first time: a missing key must be reported.
+    let trigger = if trigger == Trigger::Auto { Trigger::Manual } else { trigger };
+    start(&app, trigger, task, question, image);
     Ok(())
 }
 
@@ -620,6 +641,18 @@ pub fn reset_presets(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_latest_requests_and_images_are_remembered() {
+        let mut asked = VecDeque::new();
+        for id in 0..60 {
+            let image = (id % 2 == 0).then(|| "img".to_string());
+            remember(&mut asked, Asked { id, trigger: Trigger::Screenshot, task: Task::Screenshot { note: None }, question: None, image });
+        }
+        assert_eq!((asked.len(), asked[0].id), (MAX_ASKED, 10));
+        let with_image: Vec<u64> = asked.iter().filter(|a| a.image.is_some()).map(|a| a.id).collect();
+        assert_eq!(with_image, [54, 56, 58]);
+    }
 
     #[test]
     fn auto_answers_questions_only_by_default() {

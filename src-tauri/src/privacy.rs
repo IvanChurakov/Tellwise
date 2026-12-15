@@ -22,7 +22,7 @@ pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => errors.push(format!("{}: {e}", sessions.display())),
         _ => {}
     }
-    crate::history::new_session(&app);
+    crate::history::forget(&app);
     if let Err(e) = app.state::<ProfileStore>().clear() {
         errors.push(e.to_string());
     }

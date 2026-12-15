@@ -27,7 +27,7 @@
   )
 
   function detail(i: Interview) {
-    const when = formatWhen(i.at, new Date(), currentLang(), { today: t('interview.today'), tomorrow: t('interview.tomorrow') })
+    const when = formatWhen(i.at, new Date(), currentLang(), { yesterday: t('interview.yesterday'), today: t('interview.today'), tomorrow: t('interview.tomorrow') })
     return [t(`stage.${i.stage}`), when].filter(Boolean).join(', ')
   }
 

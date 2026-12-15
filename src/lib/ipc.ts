@@ -158,7 +158,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 
 // ---- answers / presets ---------------------------------------------------------------------
 
-export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask' | 'summary'
+export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
 export type Effort = 'low' | 'medium' | 'high'
 export type Length = 'concise' | 'detailed'
 export type AnswerLanguage = 'auto' | 'uk' | 'en'
@@ -216,6 +216,8 @@ export interface AnswerSettings {
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
+/** Asks for this answer again, with the conversation and preset as they are now. */
+export const regenerateAnswer = (id: number) => invoke<void>('regenerate_answer', { id })
 export const stopAnswer = () => invoke<void>('stop_answer')
 export const getAnswerSettings = () => invoke<AnswerSettings>('get_answer_settings')
 export const setAnswerSettings = (settings: AnswerSettings) =>
@@ -308,7 +310,8 @@ export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', 
 export const deleteAllData = () => invoke<void>('delete_all_data')
 /** Opens (or focuses) the main window, optionally on one of its settings sections. */
 export const openMain = (section: 'general' | 'hotkeys' | null = null) => invoke<void>('open_main', { section })
-export const onMainSection = (cb: (section: string) => void) => listen<string>('main://section', (e) => cb(e.payload))
+export const onMainSection = (cb: (section: string, session: string | null) => void) =>
+  listen<{ section: string; session: string | null }>('main://section', (e) => cb(e.payload.section, e.payload.session))
 export const showOverlay = () => invoke<void>('show_overlay')
 export const setOpenMainOnStart = (enabled: boolean) => invoke<void>('set_open_main_on_start', { enabled })
 export const quitApp = () => invoke<void>('quit_app')
@@ -396,7 +399,6 @@ export interface ExportAnswer {
   question: string | null
   text: string
 }
-export const summarizeCall = () => invoke<void>('summarize_call')
 /** Writes the export to Documents\\Interview Helper and returns the file path. */
 export const exportSession = (answers: ExportAnswer[]) => invoke<string>('export_session', { answers })
 export type KeyCheck =
@@ -510,3 +512,71 @@ export const saveSheet = (interviewId: string, sheet: Sheet) => invoke<void>('sa
 /** The answer being streamed relies on this story. */
 export const onAnswerSource = (cb: (s: { id: number; title: string }) => void) =>
   listen<{ id: number; title: string }>('answer://source', (e) => cb(e.payload))
+
+// ---- history and debrief ---------------------------------------------------------------------
+
+export interface SessionCard {
+  id: string
+  company: string
+  role: string
+  stage: Stage
+}
+export interface SessionSummary {
+  id: string
+  started_ms: number
+  ended_ms: number
+  card: SessionCard | null
+  /** The debrief's conclusion; null before a debrief. */
+  conclusion: string | null
+}
+export interface WeakAnswer {
+  topic: Topic
+  question: string
+  /** Index of the transcript line to show. */
+  line: number | null
+  quote: string
+  issue: string
+  advice: string
+  answer: string
+  story: string
+  added: boolean
+}
+export interface Debrief {
+  summary: string
+  weak: WeakAnswer[]
+  strong: string[]
+  agreed: string[]
+  /** How many lines it covered. */
+  lines: number
+}
+export interface SavedSession {
+  id: string
+  card: SessionCard | null
+  lines: { speaker: Speaker; text: string; at_ms: number }[]
+  answers: { at_ms: number; preset: string; question: string | null; text: string }[]
+  debrief: Debrief | null
+  letter: string
+  started_ms: number
+  ended_ms: number
+  stats: { my_share: number; questions: number; longest_answer_ms: number }
+}
+export interface SessionHit {
+  id: string
+  count: number
+  snippet: string
+}
+export const listSessions = () => invoke<SessionSummary[]>('list_sessions')
+export const getSession = (id: string) => invoke<SavedSession>('get_session', { id })
+export const searchSessions = (query: string) => invoke<SessionHit[]>('search_sessions', { query })
+export const deleteSession = (id: string) => invoke<void>('delete_session', { id })
+export const exportSavedSession = (id: string) => invoke<string>('export_saved_session', { id })
+/** Saves the current conversation and opens it in the main window. */
+export const keepSession = () => invoke<void>('keep_session')
+/** Returns the cost in USD. */
+export const debriefSession = (id: string) => invoke<number>('debrief_session', { id })
+export const writeLetter = (id: string, language: SttLanguage) => invoke<string>('write_letter', { id, language })
+export const saveLetter = (id: string, text: string) => invoke<void>('save_letter', { id, text })
+export const addWeakQuestion = (id: string, index: number) => invoke<void>('add_weak_question', { id, index })
+export const nextStageCard = (interviewId: string) => invoke<Interview>('next_stage_card', { interviewId })
+/** A conversation was added, changed or deleted. */
+export const onSessions = (cb: () => void) => listen<null>('sessions://changed', () => cb())

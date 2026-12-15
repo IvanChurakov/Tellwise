@@ -51,17 +51,19 @@ export function pickInitial(list: Interview[], activeId: string | null, now: Dat
 }
 
 export interface DayWords {
+  yesterday: string
   today: string
   tomorrow: string
 }
 
-/** "сьогодні 15:00", "завтра 11:30", "чт, 17 груд., 16:00"; '' without a date. */
+/** "вчора 18:20", "сьогодні 15:00", "завтра 11:30", "чт, 17 груд., 16:00"; '' without a date. */
 export function formatWhen(at: string | null, now: Date, lang: string, words: DayWords): string {
   const d = startOf(at)
   if (!d) return ''
   const time = formatTime(at, lang)
   const diff = dayDiff(d, now)
   if (diff === 0) return `${words.today} ${time}`
+  if (diff === -1) return `${words.yesterday} ${time}`
   if (diff === 1) return `${words.tomorrow} ${time}`
   const sameYear = d.getFullYear() === now.getFullYear()
   const date = d.toLocaleDateString(lang, {

@@ -26,6 +26,7 @@
   import ProfileEditor from '../settings/ProfileEditor.svelte'
   import Interviews from './Interviews.svelte'
   import Stories from './Stories.svelte'
+  import History from './History.svelte'
   import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from '../settings/HotkeyEditor.svelte'
@@ -34,15 +35,19 @@
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
-  const work = ['interviews', 'profile', 'stories', 'presets'] as const
+  const work = ['interviews', 'history', 'profile', 'stories', 'presets'] as const
   const settings = ['general', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
-  const asked = new URLSearchParams(window.location.search).get('section')
+  const params = new URLSearchParams(window.location.search)
+  const asked = params.get('section')
   let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
   /** False while "minimise" keeps the window hidden. */
   let visible = $state(true)
   let openStory = $state<string | null>(null)
+  let openSession = $state<string | null>(params.get('session'))
+  /** Card whose questions to open. */
+  let openCard = $state<string | null>(null)
   let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
@@ -68,8 +73,10 @@
       onOverlayState((s) => (overlay = s)),
       onPresets((p) => (presets = p)),
       onWarning(toast),
-      onMainSection((s) => {
-        if (isTab(s)) tab = s
+      onMainSection((s, session) => {
+        if (!isTab(s)) return
+        openSession = session
+        tab = s
       }),
       getCurrentWindow().onFocusChanged(({ payload: focused }) => {
         if (focused) visible = true
@@ -100,6 +107,8 @@
         onclick={() => {
           tab = id
           openStory = null
+          openSession = null
+          openCard = null
         }}>{t(`settings.${id}`)}</button>
     {/each}
     <div class="group">{t('settings.group')}</div>
@@ -110,15 +119,36 @@
     <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
-  <main class:wide={tab === 'interviews' || tab === 'stories'}>
+  <main class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history'}>
     <Toasts />
 
     {#if tab === 'interviews'}
-      <Interviews {overlay} {presets} {visible} onError={toast} onSection={(s) => (tab = s)}
+      <Interviews {overlay} {presets} {visible} {openCard} onError={toast} onSection={(s) => (tab = s)}
         onStory={(id) => {
           openStory = id
           tab = 'stories'
+        }}
+        onSession={(id) => {
+          openSession = id
+          tab = 'history'
         }} />
+    {:else if tab === 'history'}
+      {#if flags}
+        <History
+          openId={openSession}
+          saving={flags.save_history}
+          onEnable={() =>
+            run(async () => {
+              await setSaveHistory(true)
+              flags!.save_history = true
+            })}
+          onError={toast}
+          onKeys={() => (tab = 'keys')}
+          onCard={(id) => {
+            openCard = id
+            tab = 'interviews'
+          }} />
+      {/if}
     {:else if tab === 'stories'}
       <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'keys')} />
     {:else if tab === 'general'}
@@ -201,7 +231,7 @@
                   flags!.save_history = on
                 })
               }} />
-            <span>{t('settings.history')}</span>
+            <span>{t('settings.save_history')}</span>
           </label>
           {#if flags.save_history}<p class="hint">{t('settings.history_dir', { dir: flags.history_dir })}</p>{/if}
           <p class="hint">{t('privacy.capture_hint')}</p>

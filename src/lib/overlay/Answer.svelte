@@ -27,6 +27,7 @@
     getInterviews,
     getStories,
     onAnswerSource,
+    regenerateAnswer,
     onInterviews,
     onStories,
     type AnswerSettings,
@@ -36,6 +37,7 @@
     type Trigger,
   } from '../ipc'
   import { renderBlock, splitBlocks } from '../markdown'
+  import { firstSentence, plain } from '../main/sheet'
 
   let {
     presets,
@@ -66,6 +68,8 @@
     note: string | null
     /** Title of the user's story it relies on. */
     source: string | null
+    /** Kept on the cheat sheet until the session is cleared. */
+    pinned: boolean
   }
 
   /** The cheat sheet of the active interview takes the answer's place on demand. */
@@ -76,13 +80,13 @@
   let stories = $state<Story[]>([])
 
   function show(next: 'answer' | 'sheet') {
-    tab = next === 'sheet' && card ? 'sheet' : 'answer'
+    tab = next === 'sheet' && hasSheet ? 'sheet' : 'answer'
     if (tab === 'answer') unseen = false
   }
 
   function acceptInterviews(s: Interviews) {
     card = s.interviews.find((i) => i.id === s.active_id) ?? null
-    if (!card) show('answer')
+    if (!hasSheet) show('answer')
   }
 
   /** Answers of this session (cleared with the transcript); the newest is last. */
@@ -100,6 +104,27 @@
   const answer = $derived(view >= 0 ? (answers[view] ?? null) : null)
   const live = $derived(answers.find((a) => a.status === 'streaming') ?? null)
   const byId = (id: number) => answers.find((a) => a.id === id)
+  /** What the cheat sheet shows of pinned answers. */
+  const pinned = $derived(
+    answers
+      .filter((a) => a.pinned)
+      .map((a) => {
+        const gist = firstSentence(plain(a.text))
+        return a.question ? { id: a.id, title: a.question, text: gist } : { id: a.id, title: gist, text: '' }
+      }),
+  )
+  const hasSheet = $derived(!!card || pinned.length > 0)
+
+  function togglePin() {
+    if (!answer) return
+    answer.pinned = !answer.pinned
+  }
+
+  function showPinned(id: number) {
+    view = answers.findIndex((a) => a.id === id)
+    pinnedToBottom = false
+    show('answer')
+  }
   let container: HTMLElement | undefined = $state()
   let settings = $state<AnswerSettings | null>(null)
   /** A detected question waiting out the debounce before the auto answer starts. */
@@ -207,11 +232,12 @@
         pinnedToBottom = true
         startedAt = performance.now()
         elapsedSecs = 0
-        answers.push({ ...e, text: '', status: 'streaming', note: null, source: null })
+        answers.push({ ...e, text: '', status: 'streaming', note: null, source: null, pinned: false })
         // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
         if (e.trigger === 'auto' && tab === 'sheet') unseen = true
         else show('answer')
-        if (answers.length > MAX_ANSWERS) answers.shift()
+        // The oldest goes, unless the user pinned it.
+        if (answers.length > MAX_ANSWERS) answers.splice(Math.max(0, answers.findIndex((a) => !a.pinned)), 1)
         view = answers.length - 1
       }),
       onAnswerDelta((e) => {
@@ -248,7 +274,7 @@
       onTranscriptCleared(() => {
         answers = []
         view = -1
-        unseen = false
+        show('answer')
       }),
       onHotkey((action) => {
         if (action === 'prev_answer') go(-1)
@@ -282,8 +308,8 @@
 </script>
 
 <div class="answer">
-  <div class="head" class:tabbed={!!card}>
-    {#if card}
+  <div class="head" class:tabbed={hasSheet}>
+    {#if hasSheet}
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'answer'} class:on={tab === 'answer'} onclick={() => show('answer')}>
           {t('answer.tab')}{#if unseen}<i class="unseen" role="img" title={t('answer.unseen')} aria-label={t('answer.unseen')}></i>{/if}
@@ -345,8 +371,8 @@
     </div>
   {/if}
 
-  {#if tab === 'sheet' && card}
-  <div class="body"><CheatSheet {card} {stories} empty={t('cheat.empty_overlay')} /></div>
+  {#if tab === 'sheet'}
+  <div class="body"><CheatSheet {card} {stories} {pinned} onPinned={showPinned} empty={t('cheat.empty_overlay')} /></div>
   {:else}
   <div class="body" bind:this={container} onscroll={onScroll}>
     {#if !answer}
@@ -417,7 +443,19 @@
       {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{triggerLabel(answer.trigger)} · {answer.preset}{/if}
     </span>
     <span class="spacer"></span>
+    {#if answer && tab === 'answer' && answer.status !== 'streaming'}
+      <button class="icon" title={t('answer.again')} aria-label={t('answer.again')} disabled={!!live} onclick={() => run(() => regenerateAnswer(answer!.id))}>
+        <Icon name="again" size={14} />
+      </button>
+    {/if}
     {#if answer?.text && tab === 'answer'}
+      <button
+        class="icon"
+        class:on={answer.pinned}
+        aria-pressed={answer.pinned}
+        title={answer.pinned ? t('answer.unpin') : t('answer.pin')}
+        aria-label={answer.pinned ? t('answer.unpin') : t('answer.pin')}
+        onclick={togglePin}><Icon name="pin" size={14} fill={answer.pinned} /></button>
       <button class="btn" title={t('answer.copy_tip')} onclick={copy}>
         <Icon name={copied ? 'check' : 'copy'} size={13} />{copied ? t('answer.copied') : t('answer.copy')}
       </button>
@@ -692,6 +730,7 @@
     color: var(--text);
     font-size: 12.5px;
   }
+  .actions .icon.on,
   .ask .icon.on {
     color: var(--accent);
   }

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The heart of the main window: the interview list on the left, the selected card on the
   // right with "Start" (pre-start check) and "About the interview" (the form).
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { currentLang, t } from '../i18n/index.svelte'
   import {
     getInterviews,
@@ -21,30 +21,37 @@
   import Preflight from './Preflight.svelte'
   import Questions from './Questions.svelte'
   import SheetEditor from './SheetEditor.svelte'
+  import CardSessions from './CardSessions.svelte'
   import { formatTime, formatWhen, groupInterviews, pickInitial, type Group } from './interviews'
 
   let {
     overlay,
     presets,
     visible,
+    openCard = null,
     onError,
     onSection,
     onStory,
+    onSession,
   }: {
     overlay: OverlayState | null
     presets: PresetsSnapshot | null
     /** False while the window is hidden: the microphone check must not run then. */
     visible: boolean
+    /** Card to open on its questions. */
+    openCard?: string | null
     onError: (msg: string) => void
     onSection: (section: 'keys' | 'audio' | 'profile') => void
     /** Opens this story in "My stories". */
     onStory: (id: string) => void
+    /** Opens this conversation in "History". */
+    onSession: (id: string) => void
   } = $props()
 
   let data = $state<Interviews | null>(null)
-  let selectedId = $state<string | null>(null)
-  const TABS = ['start', 'form', 'questions', 'sheet'] as const
-  let tab = $state<(typeof TABS)[number]>('start')
+  let selectedId = $state<string | null>(untrack(() => openCard))
+  const TABS = ['start', 'form', 'questions', 'sheet', 'sessions'] as const
+  let tab = $state<(typeof TABS)[number]>(untrack(() => (openCard ? 'questions' : 'start')))
   let stories = $state<Story[]>([])
   /** Starting without a card, chosen on the empty screen. */
   let bare = $state(false)
@@ -52,7 +59,7 @@
 
   const groups = $derived(data ? groupInterviews(data.interviews, now) : [])
   const selected = $derived(data?.interviews.find((i) => i.id === selectedId) ?? null)
-  const words = $derived({ today: t('interview.today'), tomorrow: t('interview.tomorrow') })
+  const words = $derived({ yesterday: t('interview.yesterday'), today: t('interview.today'), tomorrow: t('interview.tomorrow') })
   const when = (i: Interview) => formatWhen(i.at, now, currentLang(), words)
   const name = (i: Interview) => i.company.trim() || t('interview.untitled')
 
@@ -62,13 +69,21 @@
     return when(i)
   }
 
-  async function create() {
+  /** Selects a card that was just made; the list may not have heard of it yet. */
+  async function openNew(id: string) {
     try {
-      const card = await newInterview()
       data = await getInterviews()
-      selectedId = card.id
+      selectedId = id
       tab = 'form'
       bare = false
+    } catch (e) {
+      onError(String(e))
+    }
+  }
+
+  async function create() {
+    try {
+      await openNew((await newInterview()).id)
     } catch (e) {
       onError(String(e))
     }
@@ -180,15 +195,21 @@
           {#key selected.id}
             <SheetEditor interview={selected} {stories} {onError} />
           {/key}
+        {:else if tab === 'sessions'}
+          {#key selected.id}
+            <CardSessions
+              interview={selected}
+              {onError}
+              {onSession}
+              onNext={openNew} />
+          {/key}
         {:else}
           {#key selected.id}
             <InterviewForm
               interview={selected}
               {presets}
               {onError}
-              onDuplicated={(id) => {
-                selectedId = id
-              }} />
+              onDuplicated={openNew} />
           {/key}
         {/if}
       {/if}

@@ -105,7 +105,7 @@ pub struct StoryDraft {
     pub missing: Vec<String>,
 }
 
-fn object(properties: Value) -> Value {
+pub fn object(properties: Value) -> Value {
     let required: Vec<String> = properties.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
@@ -142,7 +142,8 @@ pub enum Ask<'a> {
     Answer(&'a PrepQuestion),
 }
 
-fn request(system: String, mut content: Vec<Value>, task: String, schema: Value, max_tokens: u32) -> Value {
+/// A streaming request whose answer is JSON by `schema`.
+pub fn request(system: String, mut content: Vec<Value>, task: String, schema: Value, max_tokens: u32) -> Value {
     content.push(json!({ "type": "text", "text": task }));
     let mut body = json!({
         "model": DEFAULT_MODEL,
@@ -230,7 +231,7 @@ fn story_id(stories: &[Story], title: &str) -> Option<String> {
 }
 
 /// Adds new questions to the card, skipping blanks and ones it already has.
-fn merge(card: &mut Interview, drafts: Vec<DraftQuestion>, stories: &[Story]) -> usize {
+pub fn merge(card: &mut Interview, drafts: Vec<DraftQuestion>, stories: &[Story]) -> usize {
     let key = |s: &str| s.trim().to_lowercase();
     let mut added = 0;
     for d in drafts {
@@ -254,7 +255,7 @@ fn merge(card: &mut Interview, drafts: Vec<DraftQuestion>, stories: &[Story]) ->
 
 // ---- Tauri commands -------------------------------------------------------------------------
 
-fn client() -> Result<ClaudeClient, String> {
+pub fn client() -> Result<ClaudeClient, String> {
     match secrets::get(SecretName::Anthropic) {
         Ok(Some(key)) => Ok(ClaudeClient::new(key)),
         Ok(None) => Err(i18n::t("answer.err_no_key")),

@@ -4,16 +4,44 @@
   import type { Interview, Story } from './ipc'
   import { emphasize, isEmptySheet, sheetOf } from './main/sheet'
 
-  let { card, stories, empty }: { card: Interview; stories: Story[]; /** Shown when there is nothing yet. */ empty: string } =
-    $props()
+  export interface PinnedAnswer {
+    id: number
+    title: string
+    text: string
+  }
 
-  const sheet = $derived(sheetOf(card, stories))
+  let {
+    card,
+    stories,
+    empty,
+    pinned = [],
+    onPinned,
+  }: {
+    card: Interview | null
+    stories: Story[]
+    /** Shown when there is nothing yet. */
+    empty: string
+    /** Answers pinned during this conversation. */
+    pinned?: PinnedAnswer[]
+    onPinned?: (id: number) => void
+  } = $props()
+
+  const sheet = $derived(card ? sheetOf(card, stories) : { facts: [], stories: [], questions: [], ask: [] })
 </script>
 
 {#snippet line(text: string)}{#each emphasize(text) as p, i (i)}{#if p.strong}<b>{p.text}</b>{:else}{p.text}{/if}{/each}{/snippet}
 
 <div class="sheet">
-  {#if isEmptySheet(sheet)}
+  {#if pinned.length}
+    <section>
+      <h3>{t('cheat.pinned_answers')}</h3>
+      <ul>
+        {#each pinned as p (p.id)}
+          <li><button title={t('answer.tab')} onclick={() => onPinned?.(p.id)}><strong>{p.title}</strong>{#if p.text}<br />{@render line(p.text)}{/if}</button></li>
+        {/each}
+      </ul>
+    </section>
+  {:else if isEmptySheet(sheet)}
     <p class="empty">{empty}</p>
   {/if}
   {#if sheet.facts.length}
@@ -67,6 +95,19 @@
   li {
     padding: 2px 0;
     line-height: 1.45;
+  }
+  button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button:hover strong {
+    color: var(--accent);
   }
   b,
   strong {

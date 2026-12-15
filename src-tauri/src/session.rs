@@ -323,16 +323,15 @@ fn handle_stt_event(
     let Some(segment) = update else { return };
     let finished_question =
         (speaker == Speaker::Them && segment.closed).then(|| segment.final_text.clone());
-    let finished_line = (segment.closed && !segment.final_text.is_empty())
-        .then(|| (segment.speaker, segment.final_text.clone()));
+    let finished_line = segment.closed && !segment.final_text.is_empty();
     if let Err(e) = app.emit(EVT_TRANSCRIPT, segment) {
         log::error!("failed to emit transcript update: {e}");
     }
     if let Some(text) = finished_question.filter(|t| !t.is_empty()) {
         crate::answer::on_them_utterance(app, text);
     }
-    if let Some((who, text)) = finished_line {
-        crate::history::record_segment(app, who, &text);
+    if finished_line {
+        crate::history::record(app);
     }
 }
 

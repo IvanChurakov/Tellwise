@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Offered once the session is paused with something in the transcript: a call summary,
-  // a Markdown export and copying the transcript. Works with history off.
+  // Offered once the session is paused with something in the transcript: a debrief
+  // (saves this conversation and opens it in the main window), a Markdown export and copying
+  // the transcript. Works with history off.
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
-  import { exportSession, summarizeCall, type ExportAnswer, type Segment } from '../ipc'
+  import { exportSession, keepSession, type ExportAnswer, type Segment } from '../ipc'
 
   let {
     segments,
@@ -47,8 +48,9 @@
 
 <div class="after" role="group" aria-label={t('after.title')}>
   <span class="title">{t('after.title')}</span>
-  <button title={t('after.summary_tip')} disabled={busy} onclick={() => run(summarizeCall)}>
-    <Icon name="spark" size={12} />{t('after.summary')}
+  <span class="spacer"></span>
+  <button class="main" title={t('after.debrief_tip')} disabled={busy} onclick={() => run(keepSession)}>
+    <Icon name="spark" size={12} />{t('after.debrief')}
   </button>
   <button
     title={t('after.export_tip')}
@@ -60,13 +62,13 @@
       })}>{t('after.export')}</button>
   <button
     title={t('after.copy_tip')}
+    aria-label={t('after.copy_tip')}
     disabled={busy}
     onclick={() =>
       run(async () => {
         await navigator.clipboard.writeText(transcriptText())
         onInfo(t('after.copied'))
-      })}><Icon name="copy" size={12} />{t('after.copy')}</button>
-  <span class="spacer"></span>
+      })}><Icon name="copy" size={13} /></button>
   <button class="icon" title={t('after.dismiss')} aria-label={t('after.dismiss')} onclick={onDismiss}>
     <Icon name="close" size={12} />
   </button>
@@ -112,6 +114,12 @@
   button:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+  .main {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
   }
   .spacer {
     flex: 1;

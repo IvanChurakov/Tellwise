@@ -40,8 +40,6 @@ pub enum Task {
     Screenshot { note: Option<String> },
     /// The user typed a question or picked a quick action; `previous` is the answer it refers to.
     FollowUp { question: String, previous: Option<String> },
-    /// Summarise the whole call (`transcript` is every line, formatted).
-    CallSummary { transcript: String },
 }
 
 /// Models with server-side refusal fallback (`fallbacks: "default"`).
@@ -106,9 +104,6 @@ pub fn task_text(task: &Task) -> String {
             &[("me", &me), ("previous", &previous.trim()), ("question", &question.trim())],
         ),
         Task::FollowUp { question, .. } => i18n::tf("prompt.task_ask", &[("me", &me), ("question", &question.trim())]),
-        Task::CallSummary { transcript } => {
-            i18n::tf("prompt.task_call_summary", &[("me", &me), ("transcript", &transcript.trim())])
-        }
     }
 }
 
@@ -379,12 +374,6 @@ mod tests {
         let r = build_request(&off, Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, None);
         assert!(!r.to_string().contains("Senior Rust") && !r.to_string().contains("document"));
         assert!(!r.to_string().contains("Acme"));
-    }
-
-    #[test]
-    fn call_summary_carries_the_whole_transcript() {
-        let t = task_text(&Task::CallSummary { transcript: "[Я] a\n[Співрозмовник] b".into() });
-        assert!(t.contains("<call>\n[Я] a\n[Співрозмовник] b\n</call>"), "{t}");
     }
 
     #[test]

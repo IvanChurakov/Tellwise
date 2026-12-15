@@ -122,6 +122,53 @@ const interviewCommands: Record<string, (args: Record<string, unknown>) => unkno
   },
 }
 
+const sessionCard = (id: string, company: string, stage: string) => ({ id, company, role: 'Senior Rust Engineer', stage })
+const talk = (startedMs: number) =>
+  (
+    [
+      [0, 'them', 'Tell me about a service you owned end to end.'],
+      [17, 'me', 'Sure, the billing migration at my last job. Twelve million transactions a month, double writes, zero losses.'],
+      [1026, 'them', 'How would you track down a slow query?'],
+      [1044, 'me', 'Well, I would look at the logs, and then, probably, the indexes.'],
+      [1811, 'them', 'Was there a time you disagreed with your team?'],
+      [1829, 'me', 'Not really, everything was fine with us.'],
+      [2509, 'them', 'Great. Next is a system design round, we will write by Thursday.'],
+    ] as const
+  ).map(([s, speaker, text]) => ({ speaker, text, at_ms: startedMs + s * 1000 }))
+const debrief = () => ({
+  summary: 'Технічна частина сильна, особливо про білінг. Двічі відповідь вийшла надто загальною. Далі system design, напишуть до четверга.',
+  weak: [
+    { topic: 'technical', question: 'How would you track down a slow query?', line: 2, quote: 'Well, I would look at the logs, and then, probably, the indexes.', issue: 'Немає порядку дій і прикладу', advice: 'Почніть із pg_stat_statements, далі EXPLAIN (ANALYZE, BUFFERS) і аж тоді індекси.', answer: 'I start with pg_stat_statements.', story: '', added: false },
+    { topic: 'experience', question: 'Was there a time you disagreed with your team?', line: 4, quote: 'Not really, everything was fine with us.', issue: 'Це питання ставлять майже завжди', advice: 'Підійде «Невдалий реліз кешу».', answer: '', story: 'Невдалий реліз кешу', added: false },
+  ],
+  strong: ['Міграція білінгу: цифри, ризики й результат за хвилину.'],
+  agreed: ['Наступний етап: system design.', 'Відповідь від них до четверга.'],
+  lines: 7,
+})
+const saved = (id: string, startedMs: number, cardInfo: ReturnType<typeof sessionCard> | null, done: boolean) => ({
+  id, card: cardInfo, lines: talk(startedMs), answers: [] as unknown[], debrief: done ? debrief() : null as ReturnType<typeof debrief> | null, letter: '',
+  started_ms: startedMs, ended_ms: startedMs + 2509_000, stats: { my_share: 58, questions: 3, longest_answer_ms: 190_000 },
+})
+// ?sessions=none shows the empty screen, &history=off the one that explains it.
+let sessions = params.get('sessions') === 'none' ? [] : [
+  saved('3', now - 3 * 3600_000, sessionCard('a', 'Acme', 'technical'), !params.has('fresh')),
+  saved('2', now - 26 * 3600_000, null, false),
+  saved('1', now - 12 * 86_400_000, sessionCard('gone', 'Globex', 'hr'), true),
+]
+const summaries = () => sessions.map((s) => ({ id: s.id, started_ms: s.started_ms, ended_ms: s.ended_ms, card: s.card, conclusion: s.debrief?.summary ?? null }))
+const sessionCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  debrief_session: async ({ id }) => {
+    await later(1200)
+    sessions = sessions.map((s) => (s.id === id ? { ...s, debrief: debrief() } : s))
+    return 0.07
+  },
+  delete_session: ({ id }) => void (sessions = sessions.filter((s) => s.id !== id)),
+  add_weak_question: ({ id, index }) => {
+    sessions = sessions.map((s) => (s.id === id && s.debrief ? { ...s, debrief: { ...s.debrief, weak: s.debrief.weak.map((w, i) => (i === index ? { ...w, added: true } : w)) } } : s))
+    return null
+  },
+}
+
 type MockStory = ReturnType<typeof story>
 const storyCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   new_story: () => {
@@ -200,7 +247,7 @@ const responses: Record<string, unknown> = {
     opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
     toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
   },
-  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
+  get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
   check_api_key: { status: params.get('key') === 'bad' ? 'invalid' : 'ok' },
 }
@@ -247,6 +294,25 @@ const answer =
       return out
     }
     if (cmd === 'get_stories') return stories
+    if (cmd === 'list_sessions') return summaries()
+    if (cmd === 'get_session') return structuredClone(sessions.find((s) => s.id === args.id))
+    if (cmd === 'search_sessions') {
+      const q = String(args.query).toLowerCase()
+      return sessions.flatMap((s) => {
+        const found = s.lines.filter((l) => l.text.toLowerCase().includes(q))
+        return found.length ? [{ id: s.id, count: found.length, snippet: found[0].text }] : []
+      })
+    }
+    if (cmd === 'write_letter') {
+      await later(900)
+      return 'Hi,\n\nThank you for the conversation today.\n\nBest regards,'
+    }
+    if (cmd === 'next_stage_card') return interviewCommands.duplicate_interview({ id: args.interviewId })
+    if (cmd in sessionCommands) {
+      const out = await sessionCommands[cmd](args)
+      emit('sessions://changed', null)
+      return out
+    }
     if (cmd in storyCommands) {
       const out = storyCommands[cmd](args)
       emit('stories://changed', stories)

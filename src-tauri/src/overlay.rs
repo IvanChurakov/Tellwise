@@ -154,7 +154,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if !loaded.onboarded {
         open_onboarding_window(app);
     } else if loaded.open_main_on_start && !crate::autostart::started_by_windows() {
-        open_main_window(app, None);
+        open_main_window(app, None, None);
     }
     if loaded.show_tray
         && let Err(e) = crate::tray::apply(app, true)
@@ -441,22 +441,34 @@ pub fn finish_onboarding(app: AppHandle) {
     if let Some(w) = app.get_webview_window(ONBOARDING_LABEL) {
         let _ = w.close();
     }
-    open_main_window(&app, None);
+    open_main_window(&app, None, None);
 }
 
 /// Asks an open main window to switch to a section.
 pub const EVT_SECTION: &str = "main://section";
 
-/// Opens (or focuses) the main window, on `section` if given.
-pub fn open_main_window(app: &AppHandle, section: Option<&str>) {
+/// What an open main window should show.
+#[derive(Debug, Clone, Serialize)]
+struct SectionEvent<'a> {
+    section: &'a str,
+    /// The conversation to open in "History".
+    session: Option<&'a str>,
+}
+
+/// Opens (or focuses) the main window, on `section` (and a saved conversation) if given.
+pub fn open_main_window(app: &AppHandle, section: Option<&str>, session: Option<&str>) {
     if let Some(section) = section {
-        let _ = app.emit_to(SETTINGS_LABEL, EVT_SECTION, section);
+        let _ = app.emit_to(SETTINGS_LABEL, EVT_SECTION, SectionEvent { section, session });
     }
     open_app_window(
         app,
         AppWindowSpec {
             label: SETTINGS_LABEL,
-            view: section.map_or("settings".into(), |s| format!("settings&section={s}")),
+            view: format!(
+                "settings{}{}",
+                section.map(|s| format!("&section={s}")).unwrap_or_default(),
+                session.map(|s| format!("&session={s}")).unwrap_or_default()
+            ),
             title_key: "window.main_title",
             size: (980.0, 720.0),
             min_size: (780.0, 520.0),
@@ -484,7 +496,7 @@ pub fn relaunched(app: &AppHandle) {
     show(app);
     let open_main = lock(&app.state::<AppState>().settings).open_main_on_start;
     if open_main {
-        open_main_window(app, None);
+        open_main_window(app, None, None);
     }
 }
 
@@ -547,7 +559,7 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::MoveUp => move_overlay(app, 0, -1),
         HotkeyAction::MoveDown => move_overlay(app, 0, 1),
         HotkeyAction::SnapCorner => snap_overlay(app),
-        HotkeyAction::OpenMain => open_main_window(app, None),
+        HotkeyAction::OpenMain => open_main_window(app, None, None),
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
@@ -730,10 +742,9 @@ pub fn set_show_tray(app: AppHandle, enabled: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn set_save_history(app: AppHandle, enabled: bool) {
     lock(&app.state::<AppState>().settings).save_history = enabled;
-    if enabled {
-        crate::history::new_session(&app);
-    }
     persist(&app);
+    // From now on means this conversation too.
+    crate::history::record(&app);
 }
 
 /// Sections other windows may ask for.
@@ -750,7 +761,7 @@ pub fn open_main(app: AppHandle, section: Option<MainSection>) {
         MainSection::General => "general",
         MainSection::Hotkeys => "hotkeys",
     });
-    open_main_window(&app, section);
+    open_main_window(&app, section, None);
 }
 
 #[tauri::command]

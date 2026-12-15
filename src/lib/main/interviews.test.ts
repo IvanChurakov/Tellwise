@@ -3,7 +3,7 @@ import type { Interview } from '../ipc'
 import { formatWhen, groupInterviews, pickInitial } from './interviews'
 
 const now = new Date(2026, 11, 15, 14, 0)
-const words = { today: 'сьогодні', tomorrow: 'завтра' }
+const words = { yesterday: 'вчора', today: 'сьогодні', tomorrow: 'завтра' }
 const iv = (id: string, at: string | null): Interview => ({
   id, at, company: id, role: '', stage: 'technical', preset_id: null, language_them: 'auto', job: '', notes: '', questions: '',
   prep: [], sheet: { facts: '', stories: [] },
@@ -48,6 +48,7 @@ describe('pickInitial', () => {
 describe('formatWhen', () => {
   it('names today and tomorrow and gives the date otherwise', () => {
     expect(formatWhen('2026-12-15T15:00', now, 'uk', words)).toBe('сьогодні 15:00')
+    expect(formatWhen('2026-12-14T18:20', now, 'uk', words)).toBe('вчора 18:20')
     expect(formatWhen('2026-12-16T11:30', now, 'uk', words)).toBe('завтра 11:30')
     const far = formatWhen('2026-12-17T16:00', now, 'uk', words)
     expect(far).toContain('17')
