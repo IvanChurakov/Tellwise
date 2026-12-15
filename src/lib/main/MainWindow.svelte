@@ -1,4 +1,5 @@
 <script lang="ts">
+  // The main window: interviews first, then what Claude knows and every setting.
   import { t } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
@@ -14,23 +15,32 @@
     setAutostart,
     deleteAllData,
     openOnboarding,
+    onMainSection,
+    setOpenMainOnStart,
     type AppFlags,
     type OverlayState,
     type PresetsSnapshot,
   } from '../ipc'
-  import SettingsSections from './SettingsSections.svelte'
-  import ProfileEditor from './ProfileEditor.svelte'
+  import { getCurrentWindow } from '@tauri-apps/api/window'
+  import SettingsSections from '../settings/SettingsSections.svelte'
+  import ProfileEditor from '../settings/ProfileEditor.svelte'
+  import Interviews from './Interviews.svelte'
   import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
-  import HotkeyEditor from './HotkeyEditor.svelte'
+  import HotkeyEditor from '../settings/HotkeyEditor.svelte'
   import WindowTitleBar from '../WindowTitleBar.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
-  type Tab = 'general' | 'audio' | 'answers' | 'profile' | 'presets' | 'screenshots' | 'hotkeys' | 'keys' | 'about'
-  const tabs: Tab[] = ['general', 'audio', 'answers', 'profile', 'presets', 'screenshots', 'hotkeys', 'keys', 'about']
-  let tab = $state<Tab>('general')
+  const work = ['interviews', 'profile', 'presets'] as const
+  const settings = ['general', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
+  type Tab = (typeof work)[number] | (typeof settings)[number]
+  const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
+  const asked = new URLSearchParams(window.location.search).get('section')
+  let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
+  /** False while "minimise" keeps the window hidden. */
+  let visible = $state(true)
   let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
@@ -52,7 +62,17 @@
 
   onMount(() => {
     document.documentElement.classList.add('settings-view')
-    const unlisten = [onOverlayState((s) => (overlay = s)), onPresets((p) => (presets = p)), onWarning(toast)]
+    const unlisten = [
+      onOverlayState((s) => (overlay = s)),
+      onPresets((p) => (presets = p)),
+      onWarning(toast),
+      onMainSection((s) => {
+        if (isTab(s)) tab = s
+      }),
+      getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+        if (focused) visible = true
+      }),
+    ]
     getVersion()
       .then((v) => (version = v))
       .catch(() => {})
@@ -68,20 +88,26 @@
 </script>
 
 <div class="window">
-<WindowTitleBar title={t('window.settings_title')} />
+<WindowTitleBar title={t('window.main_title')} onHide={() => (visible = false)} />
 <div class="settings">
   <nav>
-    {#each tabs as id (id)}
-      <button class:active={tab === id} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
+    {#each work as id (id)}
+      <button class:active={tab === id} aria-current={tab === id ? 'page' : undefined} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
+    {/each}
+    <div class="group">{t('settings.group')}</div>
+    {#each settings as id (id)}
+      <button class:active={tab === id} aria-current={tab === id ? 'page' : undefined} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
     {/each}
     <span class="spacer"></span>
     <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
-  <main>
+  <main class:wide={tab === 'interviews'}>
     <Toasts />
 
-    {#if tab === 'general'}
+    {#if tab === 'interviews'}
+      <Interviews {overlay} {presets} {visible} onError={toast} onSection={(s) => (tab = s)} />
+    {:else if tab === 'general'}
       {#if overlay}
         <SettingsSections {overlay} onError={toast} sections={['appearance', 'window']} />
       {/if}
@@ -100,6 +126,19 @@
                 })
               }} />
             <span>{t('settings.tray')}</span>
+          </label>
+          <label class="row">
+            <input
+              type="checkbox"
+              checked={flags.open_main_on_start}
+              onchange={(e) => {
+                const on = e.currentTarget.checked
+                run(async () => {
+                  await setOpenMainOnStart(on)
+                  flags!.open_main_on_start = on
+                })
+              }} />
+            <span>{t('settings.open_main')}</span>
           </label>
           <label class="row">
             <input
@@ -126,7 +165,7 @@
       <ProfileEditor onError={toast} />
     {:else if tab === 'presets'}
       {#if presets}
-        <PresetEditor snapshot={presets} onClose={() => (tab = 'general')} onError={toast} page />
+        <PresetEditor snapshot={presets} onClose={() => (tab = 'interviews')} onError={toast} page />
       {/if}
     {:else if tab === 'screenshots' && overlay}
       <SettingsSections {overlay} onError={toast} sections={['shots']} />
@@ -198,17 +237,19 @@
   .settings {
     display: grid;
     flex: 1;
-    grid-template-columns: 180px 1fr;
+    grid-template-columns: 190px 1fr;
     min-height: 0;
   }
   main {
+    min-width: 0;
     overflow-y: auto;
   }
   nav {
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 16px 10px;
+    gap: 2px;
+    padding: 14px 10px;
     border-right: 1px solid var(--divider);
   }
   nav button {
@@ -230,6 +271,11 @@
     color: var(--accent);
     font-weight: 500;
   }
+  nav .group {
+    margin: 14px 10px 4px;
+    color: var(--faint);
+    font-size: 11px;
+  }
   nav .quit {
     color: var(--danger-text);
   }
@@ -246,6 +292,13 @@
     gap: 16px;
     max-width: 640px;
     padding: 18px 22px 28px;
+  }
+  /* The interview list and card fill the window and scroll on their own. */
+  main.wide {
+    max-width: none;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
   }
   section {
     display: flex;

@@ -12,6 +12,7 @@
   } from '../ipc'
   import Icon from '../Icon.svelte'
   import QuickMenu from './QuickMenu.svelte'
+  import InterviewPicker from './InterviewPicker.svelte'
   import HotkeySheet from './HotkeySheet.svelte'
 
   let {
@@ -44,8 +45,8 @@
 
 <header class="topbar" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region></span>
-  <!-- The capture warning needs the room more than the app name does. -->
-  {#if overlay.capture_protection}<span class="title" data-tauri-drag-region>Interview Helper</span>{/if}
+  <!-- The capture warning needs the room more than the name does. -->
+  <InterviewPicker compact={!overlay.capture_protection} {onError} />
   <span class="status" class:live={listening} data-tauri-drag-region>
     <span class="dot"></span>{listening ? t('status.rec') : t('status.pause')}
     {clock}
@@ -121,10 +122,6 @@
     height: 8px;
     border-radius: 50%;
     background: var(--accent);
-  }
-  .title {
-    font-weight: 600;
-    white-space: nowrap;
   }
   .status {
     display: inline-flex;

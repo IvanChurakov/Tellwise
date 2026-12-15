@@ -39,10 +39,24 @@ fn start_one(app: &AppHandle, speaker: Speaker, source: Source) -> Result<Captur
 /// Stops listening (one capture per device at a time) and starts the check.
 #[tauri::command]
 pub fn start_audio_test(app: AppHandle, mic: Option<String>, output: Option<String>) -> Result<(), String> {
-    stop(&app);
     session::stop(&app);
-    let me = start_one(&app, Speaker::Me, Source::Microphone(mic))?;
-    let them = start_one(&app, Speaker::Them, Source::Loopback(output))?;
+    start(&app, mic, output)
+}
+
+/// The main window's level meters: like the wizard's check, but never interrupts a session
+/// (whose own levels feed the meters then).
+#[tauri::command]
+pub fn start_preflight_audio(app: AppHandle, mic: Option<String>, output: Option<String>) -> Result<(), String> {
+    if session::is_listening(&app) {
+        return Ok(());
+    }
+    start(&app, mic, output)
+}
+
+fn start(app: &AppHandle, mic: Option<String>, output: Option<String>) -> Result<(), String> {
+    stop(app);
+    let me = start_one(app, Speaker::Me, Source::Microphone(mic))?;
+    let them = start_one(app, Speaker::Them, Source::Loopback(output))?;
     *lock(&app.state::<AudioTest>()) = Some((me, them));
     Ok(())
 }

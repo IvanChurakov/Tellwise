@@ -251,7 +251,8 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         inner.window.build(&closed, &open)
     };
     let profile = app.state::<crate::profile::ProfileStore>().get();
-    let body = build_request(&preset, Some(&profile), &ctx, &task, image.as_deref());
+    let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
+    let body = build_request(&preset, Some(&profile), interview.as_deref(), &ctx, &task, image.as_deref());
     if let Some((old_id, handle)) = inner.current.take() {
         handle.abort();
         emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
@@ -566,6 +567,12 @@ pub fn delete_preset(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 pub fn duplicate_preset(app: AppHandle, id: String) -> Result<Preset, String> {
     change_presets(&app, |s| s.duplicate(&id))
+}
+
+pub fn active_preset_id(app: &AppHandle) -> String {
+    let m = manager(app);
+    let presets = lock(&m.presets);
+    presets.active().id.clone()
 }
 
 #[tauri::command]

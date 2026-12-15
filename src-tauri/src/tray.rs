@@ -29,7 +29,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "toggle" => crate::overlay::toggle_visibility(app),
-            "settings" => crate::overlay::open_settings_window(app),
+            "settings" => crate::overlay::open_main_window(app, None),
             "quit" => crate::overlay::quit(app),
             _ => {}
         })

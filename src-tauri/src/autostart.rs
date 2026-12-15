@@ -6,9 +6,16 @@ use std::path::Path;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE_NAME: &str = "Interview Helper";
 
+/// Tells a sign-in start from a manual one: only the overlay appears then.
+const AUTOSTART_ARG: &str = "--autostart";
+
+pub fn started_by_windows() -> bool {
+    std::env::args().any(|a| a == AUTOSTART_ARG)
+}
+
 /// The command line Windows runs at sign-in.
 pub fn run_command(exe: &Path) -> String {
-    format!("\"{}\"", exe.display())
+    format!("\"{}\" {AUTOSTART_ARG}", exe.display())
 }
 
 #[cfg(windows)]
@@ -105,6 +112,6 @@ mod tests {
     #[test]
     fn command_quotes_paths_with_spaces() {
         let cmd = run_command(Path::new(r"C:\Program Files\Interview Helper\interview-helper.exe"));
-        assert_eq!(cmd, r#""C:\Program Files\Interview Helper\interview-helper.exe""#);
+        assert_eq!(cmd, r#""C:\Program Files\Interview Helper\interview-helper.exe" --autostart"#);
     }
 }

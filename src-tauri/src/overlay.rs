@@ -153,6 +153,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     apply_theme(app, loaded.theme);
     if !loaded.onboarded {
         open_onboarding_window(app);
+    } else if loaded.open_main_on_start && !crate::autostart::started_by_windows() {
+        open_main_window(app, None);
     }
     if loaded.show_tray
         && let Err(e) = crate::tray::apply(app, true)
@@ -200,7 +202,7 @@ fn window_rect(window: &WebviewWindow) -> Option<Rect> {
 
 fn place(window: &WebviewWindow, r: Rect) {
     if let Err(e) = window.set_position(PhysicalPosition::new(r.x, r.y)) {
-        log::warn!("failed to move overlay: {e}");
+        log::warn!("failed to move {}: {e}", window.label());
     }
 }
 
@@ -323,10 +325,21 @@ pub const SETTINGS_LABEL: &str = "settings";
 /// native chrome; capture protection and theme follow the settings.
 pub struct AppWindowSpec {
     pub label: &'static str,
-    pub view: &'static str,
+    /// The `view` query value, with any further parameters ("settings&section=general").
+    pub view: String,
     pub title_key: &'static str,
     pub size: (f64, f64),
     pub min_size: (f64, f64),
+}
+
+/// The overlay stays above everything, so a new window must not open underneath it.
+fn place_beside_overlay(app: &AppHandle, window: &WebviewWindow) {
+    let Some(overlay) = overlay_window(app) else { return };
+    let (monitors, _) = monitor_rects(&overlay);
+    let Some(at) = window_rect(&overlay) else { return };
+    let (Some(monitor), Ok(size)) = (geometry::monitor_of(at, &monitors), window.outer_size()) else { return };
+    let avoid = overlay.is_visible().unwrap_or(false).then_some(at);
+    place(window, geometry::centred_beside(size.width, size.height, avoid, monitor));
 }
 
 /// Opens the window, or brings it to the front if it is already open.
@@ -371,6 +384,7 @@ pub fn open_app_window(app: &AppHandle, spec: AppWindowSpec) {
             Err(e) => return warn(&app, crate::i18n::tf("overlay.err_open_settings", &[("e", &e)])),
         };
         let _ = window.set_theme(native_theme(theme));
+        place_beside_overlay(&app, &window);
         // Recording hotkeys may have suspended them; never leave them off.
         let handle = app.clone();
         window.on_window_event(move |event| {
@@ -405,7 +419,7 @@ pub fn open_onboarding_window(app: &AppHandle) {
         app,
         AppWindowSpec {
             label: ONBOARDING_LABEL,
-            view: "onboarding",
+            view: "onboarding".into(),
             title_key: "window.onboarding_title",
             size: (640.0, 640.0),
             min_size: (560.0, 520.0),
@@ -427,20 +441,56 @@ pub fn finish_onboarding(app: AppHandle) {
     if let Some(w) = app.get_webview_window(ONBOARDING_LABEL) {
         let _ = w.close();
     }
+    open_main_window(&app, None);
 }
 
-/// Opens (or focuses) the settings window.
-pub fn open_settings_window(app: &AppHandle) {
+/// Asks an open main window to switch to a section.
+pub const EVT_SECTION: &str = "main://section";
+
+/// Opens (or focuses) the main window, on `section` if given.
+pub fn open_main_window(app: &AppHandle, section: Option<&str>) {
+    if let Some(section) = section {
+        let _ = app.emit_to(SETTINGS_LABEL, EVT_SECTION, section);
+    }
     open_app_window(
         app,
         AppWindowSpec {
             label: SETTINGS_LABEL,
-            view: "settings",
-            title_key: "window.settings_title",
-            size: (760.0, 820.0),
-            min_size: (560.0, 480.0),
+            view: section.map_or("settings".into(), |s| format!("settings&section={s}")),
+            title_key: "window.main_title",
+            size: (980.0, 720.0),
+            min_size: (780.0, 520.0),
         },
     );
+}
+
+pub fn close_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = w.close();
+    }
+}
+
+/// Shows the overlay if it is hidden.
+pub fn show(app: &AppHandle) {
+    if let Some(window) = overlay_window(app)
+        && !window.is_visible().unwrap_or(false)
+    {
+        toggle_visibility(app);
+    }
+}
+
+/// The app was launched again: bring back the overlay and, if it opens at start, the main window.
+pub fn relaunched(app: &AppHandle) {
+    show(app);
+    let open_main = lock(&app.state::<AppState>().settings).open_main_on_start;
+    if open_main {
+        open_main_window(app, None);
+    }
+}
+
+#[tauri::command]
+pub fn show_overlay(app: AppHandle) {
+    show(&app);
 }
 
 pub fn apply_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -497,6 +547,7 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::MoveUp => move_overlay(app, 0, -1),
         HotkeyAction::MoveDown => move_overlay(app, 0, 1),
         HotkeyAction::SnapCorner => snap_overlay(app),
+        HotkeyAction::OpenMain => open_main_window(app, None),
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
@@ -647,6 +698,7 @@ pub struct AppFlags {
     pub save_history: bool,
     pub history_dir: String,
     pub autostart: bool,
+    pub open_main_on_start: bool,
 }
 
 #[tauri::command]
@@ -657,7 +709,14 @@ pub fn get_app_flags(state: State<'_, AppState>) -> AppFlags {
         save_history: s.save_history,
         history_dir: crate::history::sessions_dir().to_string_lossy().into_owned(),
         autostart: crate::autostart::is_enabled(),
+        open_main_on_start: s.open_main_on_start,
     }
+}
+
+#[tauri::command]
+pub fn set_open_main_on_start(app: AppHandle, enabled: bool) {
+    lock(&app.state::<AppState>().settings).open_main_on_start = enabled;
+    persist(&app);
 }
 
 #[tauri::command]
@@ -677,9 +736,21 @@ pub fn set_save_history(app: AppHandle, enabled: bool) {
     persist(&app);
 }
 
+/// Sections other windows may ask for.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MainSection {
+    General,
+    Hotkeys,
+}
+
 #[tauri::command]
-pub fn open_settings(app: AppHandle) {
-    open_settings_window(&app);
+pub fn open_main(app: AppHandle, section: Option<MainSection>) {
+    let section = section.map(|s| match s {
+        MainSection::General => "general",
+        MainSection::Hotkeys => "hotkeys",
+    });
+    open_main_window(&app, section);
 }
 
 #[tauri::command]
@@ -810,7 +881,7 @@ pub fn set_language(app: AppHandle, choice: String) -> LanguageInfo {
         crate::tray::rebuild(&app);
     }
     if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = w.set_title(&crate::i18n::t("window.settings_title"));
+        let _ = w.set_title(&crate::i18n::t("window.main_title"));
     }
     crate::answer::relocalize_presets(&app);
     let _ = app.emit(EVT_LANGUAGE, resolved);

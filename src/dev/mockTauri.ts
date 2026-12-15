@@ -17,10 +17,61 @@ function emit(event: string, payload: unknown) {
 const presets = {
   active_id: 'tech',
   presets: [
-    { id: 'tech', name: 'Технічна співбесіда', model: 'claude-sonnet-5-5' },
-    { id: 'star', name: 'Behavioral (STAR)', model: 'claude-sonnet-5-5' },
+    { id: 'tech', name: 'Технічна співбесіда', model: 'claude-sonnet-5-5', use_profile: true },
+    { id: 'star', name: 'Behavioral (STAR)', model: 'claude-sonnet-5-5', use_profile: true },
   ],
   models: [{ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }],
+}
+
+const localAt = (days: number, time: string) => {
+  const d = new Date(now + days * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${time}`
+}
+const card = (id: string, company: string, role: string, stage: string, at: string | null, extra = {}) => ({
+  id, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '', ...extra,
+})
+// ?interviews=none shows the first-launch screen.
+const interviews = {
+  active_id: params.get('interviews') === 'none' ? null : ('a' as string | null),
+  interviews:
+    params.get('interviews') === 'none'
+      ? []
+      : [
+          card('a', 'Acme', 'Senior Rust Engineer', 'technical', localAt(0, '23:30'), {
+            job: 'Rust, PostgreSQL, 5+ років. Високонавантажений API платежів.',
+            notes: 'Говорити про міграцію білінгу.',
+            questions: 'Як у вас влаштовані чергування?\nЩо вважатимете успіхом за перші 3 місяці?',
+          }),
+          card('b', 'Globex', 'Backend Lead', 'hr', localAt(1, '11:30'), { preset_id: 'star', language_them: 'uk' }),
+          card('c', 'Initech', 'Platform Engineer', 'system_design', localAt(3, '16:00')),
+          card('d', 'Umbrella', 'Go Developer', 'technical', null),
+          card('e', 'Hooli', 'Rust Developer', 'final', localAt(-5, '12:00')),
+        ],
+}
+type Card = (typeof interviews.interviews)[number]
+const interviewCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  new_interview: () => {
+    const fresh = card(`n${Date.now()}`, '', '', 'technical', null) as Card
+    interviews.interviews = [...interviews.interviews, fresh]
+    return fresh
+  },
+  save_interview: ({ interview }) => {
+    interviews.interviews = interviews.interviews.map((i) => (i.id === (interview as Card).id ? (interview as Card) : i))
+    return null
+  },
+  delete_interview: ({ id }) => {
+    interviews.interviews = interviews.interviews.filter((i) => i.id !== id)
+    return null
+  },
+  duplicate_interview: ({ id }) => {
+    const copy = { ...interviews.interviews.find((i) => i.id === id)!, id: `n${Date.now()}`, at: null }
+    interviews.interviews = [...interviews.interviews, copy]
+    return copy
+  },
+  set_active_interview: ({ id }) => {
+    interviews.active_id = id as string | null
+    return null
+  },
 }
 
 const responses: Record<string, unknown> = {
@@ -39,6 +90,7 @@ const responses: Record<string, unknown> = {
     { id: 3, speaker: 'them', final_text: '', interim_text: 'А якщо інстансів сервісу кілька…', closed: false, at_ms: now },
   ],
   get_presets: presets,
+  get_interviews: interviews,
   take_pending_warnings: [],
   get_pending_screenshot: null,
   get_theme: params.get('theme') ?? 'system',
@@ -64,7 +116,7 @@ const responses: Record<string, unknown> = {
   get_readiness: {
     provider: 'deepgram',
     deepgram_key: params.get('ready') !== 'no',
-    anthropic_key: false,
+    anthropic_key: params.has('key'),
     whisper_model_ready: false,
     listen_ready: params.get('ready') !== 'no',
   },
@@ -84,14 +136,14 @@ const responses: Record<string, unknown> = {
     { id: 'large-v3-turbo-q5_0', label: 'Large v3 Turbo', size_bytes: 574041195, downloaded: false },
   ],
   get_hotkeys: {
-    toggle_visibility: 'Ctrl+Alt+H', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
+    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
     screenshot_region: 'Ctrl+Alt+A', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+T',
     opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
     toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
   },
-  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false },
+  get_app_flags: { show_tray: false, save_history: false, history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
-  check_api_key: { status: 'invalid' },
+  check_api_key: { status: params.get('key') === 'bad' ? 'invalid' : 'ok' },
 }
 
 const answer =
@@ -129,6 +181,11 @@ const answer =
       const resolved = choice === 'system' ? 'uk' : choice
       emit('language://changed', resolved)
       return { ...(responses.get_language as object), choice, resolved }
+    }
+    if (cmd in interviewCommands) {
+      const out = interviewCommands[cmd](args)
+      emit('interviews://changed', { ...interviews })
+      return out
     }
     if (cmd === 'set_theme') {
       emit('theme://changed', args.mode)

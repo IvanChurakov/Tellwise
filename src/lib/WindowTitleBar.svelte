@@ -6,7 +6,7 @@
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
 
-  let { title }: { title: string } = $props()
+  let { title, onHide }: { title: string; /** Called when "minimise" hides the window. */ onHide?: () => void } = $props()
 
   const win = getCurrentWindow()
   let maximized = $state(false)
@@ -28,7 +28,7 @@
   <span class="brand" data-tauri-drag-region></span>
   <span class="title" data-tauri-drag-region>{title}</span>
   <span class="drag" data-tauri-drag-region></span>
-  <button class="ctl" title={t('window.minimize')} aria-label={t('window.minimize')} onclick={() => act(() => win.hide())}>
+  <button class="ctl" title={t('window.minimize')} aria-label={t('window.minimize')} onclick={() => act(() => win.hide().then(() => onHide?.()))}>
     <Icon name="minus" size={14} />
   </button>
   <button

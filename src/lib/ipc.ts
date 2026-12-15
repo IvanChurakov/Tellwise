@@ -42,6 +42,7 @@ export type HotkeyAction =
   | 'move_up'
   | 'move_down'
   | 'snap_corner'
+  | 'open_main'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -270,6 +271,7 @@ export interface AppFlags {
   save_history: boolean
   history_dir: string
   autostart: boolean
+  open_main_on_start: boolean
 }
 export type HotkeyMap = Record<
   | 'toggle_visibility'
@@ -292,7 +294,8 @@ export type HotkeyMap = Record<
   | 'move_right'
   | 'move_up'
   | 'move_down'
-  | 'snap_corner',
+  | 'snap_corner'
+  | 'open_main',
   string
 >
 
@@ -301,7 +304,11 @@ export const setShowTray = (enabled: boolean) => invoke<void>('set_show_tray', {
 export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_history', { enabled })
 export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
 export const deleteAllData = () => invoke<void>('delete_all_data')
-export const openSettings = () => invoke<void>('open_settings')
+/** Opens (or focuses) the main window, optionally on one of its settings sections. */
+export const openMain = (section: 'general' | 'hotkeys' | null = null) => invoke<void>('open_main', { section })
+export const onMainSection = (cb: (section: string) => void) => listen<string>('main://section', (e) => cb(e.payload))
+export const showOverlay = () => invoke<void>('show_overlay')
+export const setOpenMainOnStart = (enabled: boolean) => invoke<void>('set_open_main_on_start', { enabled })
 export const quitApp = () => invoke<void>('quit_app')
 export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
 export const defaultHotkeys = () => invoke<HotkeyMap>('default_hotkeys')
@@ -347,6 +354,9 @@ export const openOnboarding = () => invoke<void>('open_onboarding')
 
 export const startAudioTest = (mic: string | null, output: string | null) =>
   invoke<void>('start_audio_test', { mic, output })
+/** The main window's level check; does nothing while a session listens. */
+export const startPreflightAudio = (mic: string | null, output: string | null) =>
+  invoke<void>('start_preflight_audio', { mic, output })
 export const stopAudioTest = () => invoke<void>('stop_audio_test')
 export const playTestTone = (output: string | null) => invoke<void>('play_test_tone', { output })
 export const finishOnboarding = () => invoke<void>('finish_onboarding')
@@ -404,3 +414,36 @@ export interface SessionCost {
 }
 export const getSessionCost = () => invoke<SessionCost>('get_session_cost')
 export const onSessionCost = (cb: (c: SessionCost) => void) => listen<SessionCost>('cost://changed', (e) => cb(e.payload))
+
+// ---- interviews ------------------------------------------------------------------------------
+
+export type Stage = 'hr' | 'technical' | 'behavioral' | 'system_design' | 'final' | 'other'
+export const STAGES: Stage[] = ['hr', 'technical', 'behavioral', 'system_design', 'final', 'other']
+export interface Interview {
+  id: string
+  company: string
+  role: string
+  stage: Stage
+  /** Local date and time, "2026-12-15T15:00". */
+  at: string | null
+  preset_id: string | null
+  language_them: SttLanguage
+  job: string
+  notes: string
+  /** One question per line. */
+  questions: string
+}
+export interface Interviews {
+  interviews: Interview[]
+  active_id: string | null
+}
+export const getInterviews = () => invoke<Interviews>('get_interviews')
+export const newInterview = () => invoke<Interview>('new_interview')
+export const saveInterview = (interview: Interview) => invoke<void>('save_interview', { interview })
+export const deleteInterview = (id: string) => invoke<void>('delete_interview', { id })
+/** Copies the card for the next stage. */
+export const duplicateInterview = (id: string) => invoke<Interview>('duplicate_interview', { id })
+export const setActiveInterview = (id: string | null) => invoke<void>('set_active_interview', { id })
+/** Activates the card, shows the overlay and starts listening; `fresh` clears the old transcript. */
+export const startInterview = (id: string | null, fresh: boolean) => invoke<void>('start_interview', { id, fresh })
+export const onInterviews = (cb: (s: Interviews) => void) => listen<Interviews>('interviews://changed', (e) => cb(e.payload))

@@ -10,7 +10,7 @@ import { initI18n } from './lib/i18n/index.svelte'
 import { initHotkeyStore } from './lib/hotkeyStore.svelte'
 import App from './App.svelte'
 import Region from './lib/region/Region.svelte'
-import Settings from './lib/settings/Settings.svelte'
+import MainWindow from './lib/main/MainWindow.svelte'
 import Onboarding from './lib/onboarding/Onboarding.svelte'
 
 async function start() {
@@ -19,10 +19,10 @@ async function start() {
   initTheme()
   await initI18n()
   initHotkeyStore()
-  // The region-selection and settings windows load the same bundle with ?view=region / ?view=settings.
+  // Every other window loads the same bundle with ?view=…; "settings" is the main window.
   const view = new URLSearchParams(window.location.search).get('view')
   if (view) document.documentElement.classList.add(`${view}-view`)
-  const root = view === 'region' ? Region : view === 'settings' ? Settings : view === 'onboarding' ? Onboarding : App
+  const root = view === 'region' ? Region : view === 'settings' ? MainWindow : view === 'onboarding' ? Onboarding : App
   mount(root, {
     target: document.getElementById('app')!,
   })

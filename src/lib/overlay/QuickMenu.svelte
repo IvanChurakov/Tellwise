@@ -1,8 +1,8 @@
 <script lang="ts">
   // ⚙ in the overlay: only what you touch during a call. Everything else lives in the
-  // settings window (same sections, see SettingsSections.svelte).
+  // main window (same sections, see SettingsSections.svelte).
   import { t } from '../i18n/index.svelte'
-  import { openSettings, type OverlayState } from '../ipc'
+  import { openMain, type OverlayState } from '../ipc'
   import SettingsSections from '../settings/SettingsSections.svelte'
 
   let {
@@ -12,7 +12,7 @@
   }: { overlay: OverlayState; onError: (msg: string) => void; onHotkeys: () => void } = $props()
 
   function all() {
-    openSettings().catch((e) => onError(String(e)))
+    openMain('general').catch((e) => onError(String(e)))
   }
 </script>
 

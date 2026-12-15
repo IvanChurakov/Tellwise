@@ -126,9 +126,38 @@ pub fn next_corner(r: Rect, monitor: Rect) -> Rect {
         .unwrap_or(r)
 }
 
+/// Centres a `w`×`h` window on `monitor`, moved sideways off `avoid` (the always-on-top overlay
+/// would cover it). Without room on either side it goes to the edge that overlaps least.
+pub fn centred_beside(w: u32, h: u32, avoid: Option<Rect>, monitor: Rect) -> Rect {
+    let (w, h) = (w.min(monitor.w), h.min(monitor.h));
+    let y = monitor.y + (monitor.h - h) as i32 / 2;
+    let centred = Rect { x: monitor.x + (monitor.w - w) as i32 / 2, y, w, h };
+    let overlaps = |a: &Rect| matches!(intersection(centred, *a), (w, h) if w > 0 && h > 0);
+    let Some(avoid) = avoid.filter(overlaps) else { return centred };
+    let (min_x, max_x) = (monitor.x, monitor.x + (monitor.w - w) as i32);
+    let left = (avoid.x - EDGE_MARGIN - w as i32).clamp(min_x, max_x);
+    let right = (avoid.x + avoid.w as i32 + EDGE_MARGIN).clamp(min_x, max_x);
+    [left, right].map(|x| Rect { x, ..centred }).into_iter().min_by_key(|r| intersection(*r, avoid).0).unwrap_or(centred)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_window_opens_beside_the_overlay() {
+        let overlay = Rect { x: 1436, y: 24, w: 460, h: 660 };
+        assert_eq!(centred_beside(980, 720, None, FHD), Rect { x: 470, y: 180, w: 980, h: 720 });
+        let beside = centred_beside(980, 720, Some(overlay), FHD);
+        assert_eq!(beside.x, 1436 - EDGE_MARGIN - 980);
+        let on_the_left = Rect { x: 24, ..overlay };
+        assert_eq!(centred_beside(980, 720, Some(on_the_left), FHD).x, 24 + 460 + EDGE_MARGIN);
+        let far = Rect { x: 1500, ..overlay };
+        assert_eq!(centred_beside(980, 720, Some(far), FHD).x, 470, "no overlap, stays centred");
+        // A small screen has no room: take the side that covers least.
+        let small = Rect { x: 0, y: 0, w: 1280, h: 720 };
+        assert_eq!(centred_beside(980, 720, Some(Rect { x: 796, ..overlay }), small).x, 0);
+    }
 
     const FHD: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
 

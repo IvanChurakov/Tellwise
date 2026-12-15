@@ -202,6 +202,8 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
         }
         inner.generation
     };
+    // The main window's level check must not double the meters (or hold the devices).
+    crate::audio_test::stop(app);
     emit_state(app);
 
     let (audio, stt) = {
@@ -391,6 +393,28 @@ pub fn clear(app: &AppHandle) {
     if let Err(e) = app.emit(EVT_TRANSCRIPT_CLEARED, ()) {
         log::error!("failed to emit transcript clear: {e}");
     }
+}
+
+pub fn is_listening(app: &AppHandle) -> bool {
+    lock(&manager(app).inner).listening
+}
+
+pub fn language_them(app: &AppHandle) -> SttLanguage {
+    lock(&app.state::<AppState>().settings).stt.language_them
+}
+
+/// Changes the other person's language; a running session restarts only if it really changed.
+pub fn set_language_them(app: &AppHandle, language: SttLanguage) {
+    {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        if s.stt.language_them == language {
+            return;
+        }
+        s.stt.language_them = language;
+    }
+    persist(app);
+    restart_if_listening(app);
 }
 
 fn restart_if_listening(app: &AppHandle) {

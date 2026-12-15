@@ -44,6 +44,7 @@ pub struct HotkeyMap {
     pub move_up: String,
     pub move_down: String,
     pub snap_corner: String,
+    pub open_main: String,
 }
 
 impl Default for HotkeyMap {
@@ -72,6 +73,7 @@ impl Default for HotkeyMap {
             move_up: "Ctrl+Alt+Shift+Up".into(),
             move_down: "Ctrl+Alt+Shift+Down".into(),
             snap_corner: String::new(),
+            open_main: "Ctrl+Alt+M".into(),
         }
     }
 }
@@ -102,6 +104,7 @@ impl HotkeyMap {
             (MoveUp, self.move_up.as_str()),
             (MoveDown, self.move_down.as_str()),
             (SnapCorner, self.snap_corner.as_str()),
+            (OpenMain, self.open_main.as_str()),
         ]
         .into_iter()
     }
@@ -200,6 +203,8 @@ pub struct Settings {
     pub language: Option<String>,
     /// The first-run setup wizard was completed (or skipped).
     pub onboarded: bool,
+    /// Show the main window when the app starts (never on sign-in autostart).
+    pub open_main_on_start: bool,
     /// Overlay text size multiplier (0.8–1.6).
     pub text_scale: f64,
     /// Extra size of the answer text on top of `text_scale` (0.8–2.0): it is read at a glance.
@@ -224,6 +229,7 @@ impl Default for Settings {
             theme: ThemeMode::System,
             language: None,
             onboarded: false,
+            open_main_on_start: true,
             text_scale: 1.0,
             answer_scale: 1.0,
             layout: LayoutSettings::default(),

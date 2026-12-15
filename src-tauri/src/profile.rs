@@ -129,7 +129,10 @@ pub struct ProfileStore {
 
 impl ProfileStore {
     pub fn load() -> Self {
-        let path = default_path();
+        Self::load_from(default_path())
+    }
+
+    pub fn load_from(path: PathBuf) -> Self {
         let profile = jsonfile::load(&path, "profile").unwrap_or_default();
         Self { path, profile: Mutex::new(profile) }
     }
@@ -143,6 +146,11 @@ impl ProfileStore {
         jsonfile::save(&self.path, &profile).map_err(|e| e.to_string())?;
         *self.profile.lock().unwrap_or_else(|e| e.into_inner()) = profile;
         Ok(())
+    }
+
+    /// Vacancy and company moved to an interview card (see `crate::interviews`).
+    pub fn forget_job(&self) -> Result<(), String> {
+        self.set(Profile { job: String::new(), company: String::new(), ..self.get() })
     }
 
     /// Deletes the file and forgets the profile.

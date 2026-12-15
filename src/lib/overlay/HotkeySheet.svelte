@@ -3,13 +3,14 @@
   // (the app is invisible on the taskbar, Alt+Tab and tray, so this matters).
   import { t, type MsgKey } from '../i18n/index.svelte'
   import { hk, type HotkeyAction } from '../hotkeyStore.svelte'
-  import { openSettings } from '../ipc'
+  import { openMain } from '../ipc'
   import Icon from '../Icon.svelte'
 
   let { onClose, onError }: { onClose: () => void; onError: (msg: string) => void } = $props()
 
   const actions: HotkeyAction[] = [
     'toggle_visibility',
+    'open_main',
     'toggle_pause',
     'answer_now',
     'stop_generation',
@@ -33,7 +34,7 @@
   ]
 
   function edit() {
-    openSettings().catch((e) => onError(String(e)))
+    openMain('hotkeys').catch((e) => onError(String(e)))
     onClose()
   }
 </script>

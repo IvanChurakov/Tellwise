@@ -112,10 +112,12 @@ pub fn task_text(task: &Task) -> String {
     }
 }
 
-/// `profile` is the user's context profile when the preset uses it (see `crate::profile`).
+/// `profile` and `interview` (the active card's text) are sent only if the preset uses the
+/// context (see `crate::profile`, `crate::interviews`).
 pub fn build_request(
     preset: &Preset,
     profile: Option<&Profile>,
+    interview: Option<&str>,
     ctx: &PromptContext,
     task: &Task,
     image: Option<&str>,
@@ -126,6 +128,10 @@ pub fn build_request(
     if let Some(text) = profile.and_then(Profile::system_text) {
         system.push_str("\n\n");
         system.push_str(&text);
+    }
+    if let Some(text) = interview.filter(|_| preset.use_profile) {
+        system.push_str("\n\n");
+        system.push_str(text);
     }
     if ctx.summary.is_some() || !ctx.stable.is_empty() {
         let mut stable = String::new();
@@ -199,7 +205,7 @@ mod tests {
     #[test]
     fn screenshot_puts_the_image_before_the_task_text() {
         let task = Task::Screenshot { note: Some("що тут не так?".into()) };
-        let r = build_request(&preset(), None, &ctx(), &task, Some("QUJD"));
+        let r = build_request(&preset(), None, None, &ctx(), &task, Some("QUJD"));
         let content = r["messages"][0]["content"].as_array().unwrap();
         let n = content.len();
         assert_eq!(content[n - 2]["type"], "image");
@@ -220,7 +226,7 @@ mod tests {
 
     #[test]
     fn no_image_block_without_an_image() {
-        let r = build_request(&preset(), None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert!(content.iter().all(|b| b["type"] == "text"));
     }
@@ -254,7 +260,7 @@ mod tests {
 
     #[test]
     fn request_has_model_tokens_stream_and_effort_but_no_sampling_params() {
-        let r = build_request(&preset(), None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
         assert_eq!(r["model"], "claude-sonnet-5-5");
         assert_eq!(r["max_tokens"], 1024);
         assert_eq!(r["stream"], true);
@@ -268,25 +274,25 @@ mod tests {
     fn effort_follows_preset() {
         let mut p = preset();
         p.effort = Effort::Medium;
-        assert_eq!(build_request(&p, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "medium");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "medium");
         p.effort = Effort::High;
-        assert_eq!(build_request(&p, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "high");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["output_config"]["effort"], "high");
     }
 
     #[test]
     fn fallbacks_only_for_sonnet_and_opus() {
         let mut p = preset();
-        assert_eq!(build_request(&p, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
         p.model = "claude-opus-5-5".into();
-        assert_eq!(build_request(&p, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
+        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None)["fallbacks"], "default");
         p.model = "claude-haiku-5-5".into();
-        assert!(build_request(&p, None, &ctx(), &Task::Recent { excerpt: String::new() }, None).get("fallbacks").is_none());
+        assert!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None).get("fallbacks").is_none());
         assert!(supports_fallback("claude-sonnet-5-5") && !supports_fallback("claude-haiku-5-5"));
     }
 
     #[test]
     fn cache_breakpoints_on_system_and_stable_block_only() {
-        let r = build_request(&preset(), None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, None);
         assert_eq!(r["system"][0]["cache_control"]["type"], "ephemeral");
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert_eq!(r["messages"].as_array().unwrap().len(), 1);
@@ -304,7 +310,7 @@ mod tests {
     #[test]
     fn tail_carries_recent_lines_and_task() {
         let task = Task::Question { question: "Що таке borrow checker?".into() };
-        let r = build_request(&preset(), None, &ctx(), &task, None);
+        let r = build_request(&preset(), None, None, &ctx(), &task, None);
         let tail = r["messages"][0]["content"][1]["text"].as_str().unwrap();
         assert!(tail.contains("[Співрозмовник] Що таке borrow checker?"));
         assert!(tail.contains(&task_text(&task)));
@@ -313,7 +319,7 @@ mod tests {
     #[test]
     fn empty_history_sends_only_the_tail_block() {
         let ctx = PromptContext { recent: vec![line(Speaker::Them, "Привіт")], ..Default::default() };
-        let r = build_request(&preset(), None, &ctx, &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&preset(), None, None, &ctx, &Task::Recent { excerpt: String::new() }, None);
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 1);
         assert!(content[0].get("cache_control").is_none());
@@ -359,8 +365,9 @@ mod tests {
             files: vec![ProfileFile { name: "cv.pdf".into(), kind: FileKind::Pdf, content: "QUJD".into() }],
             ..Default::default()
         };
-        let r = build_request(&preset(), Some(&profile), &ctx(), &Task::Recent { excerpt: String::new() }, None);
-        assert!(r["system"][0]["text"].as_str().unwrap().contains("Senior Rust"));
+        let r = build_request(&preset(), Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let system = r["system"][0]["text"].as_str().unwrap();
+        assert!(system.contains("Senior Rust") && system.ends_with("<interview>Acme</interview>"));
         let content = r["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content[0]["type"], "document");
         assert_eq!(content[0]["cache_control"]["type"], "ephemeral");
@@ -369,8 +376,9 @@ mod tests {
 
         let mut off = preset();
         off.use_profile = false;
-        let r = build_request(&off, Some(&profile), &ctx(), &Task::Recent { excerpt: String::new() }, None);
+        let r = build_request(&off, Some(&profile), Some("<interview>Acme</interview>"), &ctx(), &Task::Recent { excerpt: String::new() }, None);
         assert!(!r.to_string().contains("Senior Rust") && !r.to_string().contains("document"));
+        assert!(!r.to_string().contains("Acme"));
     }
 
     #[test]

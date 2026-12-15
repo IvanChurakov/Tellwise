@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The context profile: four text fields and files, saved a moment after each change.
+  // The context profile: "About me" texts and files, shared by all interviews, saved a moment after each change.
   import { onMount } from 'svelte'
   import { t, type MsgKey } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
@@ -20,11 +20,9 @@
   let timer: ReturnType<typeof setTimeout> | undefined
   let picker: HTMLInputElement | undefined = $state()
 
-  const fields: { key: 'about' | 'job' | 'company' | 'notes'; label: MsgKey; ph: MsgKey; rows: number }[] = [
-    { key: 'about', label: 'profile.section_about', ph: 'profile.about_ph', rows: 6 },
-    { key: 'job', label: 'profile.section_job', ph: 'profile.job_ph', rows: 4 },
-    { key: 'company', label: 'profile.section_company', ph: 'profile.company_ph', rows: 3 },
-    { key: 'notes', label: 'profile.section_notes', ph: 'profile.notes_ph', rows: 3 },
+  const fields: { key: 'about' | 'notes'; label: MsgKey; ph: MsgKey; rows: number }[] = [
+    { key: 'about', label: 'profile.section_about', ph: 'profile.about_ph', rows: 10 },
+    { key: 'notes', label: 'profile.section_notes', ph: 'profile.notes_ph', rows: 4 },
   ]
 
   const textChars = $derived(

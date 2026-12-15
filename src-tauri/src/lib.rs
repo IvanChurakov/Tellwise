@@ -1,5 +1,3 @@
-use tauri::Manager;
-
 mod answer;
 mod autostart;
 mod audio;
@@ -11,6 +9,7 @@ mod export;
 mod geometry;
 mod history;
 mod i18n;
+mod interviews;
 mod hotkeys;
 mod tray;
 mod jsonfile;
@@ -34,12 +33,14 @@ pub fn run() {
     let saved_language = settings::load_migrated(&settings::default_path()).language;
     i18n::set_current(i18n::resolve(saved_language.as_deref(), &i18n::system_locale()));
 
+    // Cards first take over the vacancy an older profile may hold.
+    let profile = profile::ProfileStore::load();
+    let interviews = interviews::InterviewStore::load(&profile);
+
     tauri::Builder::default()
         // Must come first: a second launch just brings the running overlay forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window(overlay::OVERLAY_LABEL) {
-                let _ = w.show();
-            }
+            overlay::relaunched(app);
         }))
         .plugin(
             tauri_plugin_log::Builder::default()
@@ -57,7 +58,8 @@ pub fn run() {
         )
         .manage(session::SessionManager::default())
         .manage(answer::AnswerManager::load())
-        .manage(profile::ProfileStore::load())
+        .manage(profile)
+        .manage(interviews)
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
@@ -80,11 +82,14 @@ pub fn run() {
             overlay::get_app_flags,
             overlay::set_show_tray,
             overlay::set_save_history,
-            overlay::open_settings,
+            overlay::open_main,
+            overlay::show_overlay,
+            overlay::set_open_main_on_start,
             overlay::quit_app,
             overlay::get_theme,
             readiness::get_readiness,
             audio_test::start_audio_test,
+            audio_test::start_preflight_audio,
             audio_test::stop_audio_test,
             audio_test::play_test_tone,
             overlay::open_onboarding,
@@ -130,6 +135,13 @@ pub fn run() {
             privacy::delete_all_data,
             profile::get_profile,
             profile::set_profile,
+            interviews::get_interviews,
+            interviews::new_interview,
+            interviews::save_interview,
+            interviews::delete_interview,
+            interviews::duplicate_interview,
+            interviews::set_active_interview,
+            interviews::start_interview,
             answer::get_answer_settings,
             answer::set_answer_settings,
             answer::get_presets,

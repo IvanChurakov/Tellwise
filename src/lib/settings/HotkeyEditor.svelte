@@ -9,6 +9,7 @@
 
   const actions: (keyof HotkeyMap)[] = [
     'toggle_visibility',
+    'open_main',
     'answer_now',
     'stop_generation',
     'prev_answer',
