@@ -12,6 +12,7 @@ use tokio::{
 };
 
 use super::claude::{ClaudeClient, LlmError, LlmEvent};
+use crate::prep::{Drafts, Topic, ask_json};
 
 /// One canned response: status line + headers + body.
 #[derive(Clone)]
@@ -95,6 +96,17 @@ async fn read_request(sock: &mut TcpStream) -> String {
             return text;
         }
     }
+}
+
+#[tokio::test]
+async fn structured_answer_is_read_from_the_stream() {
+    let json = r#"{"questions":[{"topic":"company","question":"Why us?","answer":"Payments.","story":"","needs_story":false}]}"#;
+    let (a, b) = json.split_at(40);
+    let server = serve(vec![ok_stream(&[a, b]), ok_stream(&["not json"])]).await;
+    let (drafts, usage) = ask_json::<Drafts>(&client(&server), &body("claude-sonnet-5-5")).await.unwrap();
+    assert_eq!((drafts.questions[0].topic, drafts.questions[0].question.as_str()), (Topic::Company, "Why us?"));
+    assert_eq!(usage.output_tokens, 7);
+    assert!(ask_json::<Drafts>(&client(&server), &body("claude-sonnet-5-5")).await.is_err());
 }
 
 fn client(server: &Server) -> ClaudeClient {

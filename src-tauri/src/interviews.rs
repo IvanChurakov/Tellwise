@@ -10,7 +10,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{i18n, jsonfile, profile::ProfileStore, stt::SttLanguage};
+use crate::{
+    i18n, jsonfile,
+    prep::{PrepQuestion, Sheet, prepared_answers},
+    profile::ProfileStore,
+    stt::SttLanguage,
+};
 
 /// All text of one card together, in characters.
 pub const MAX_TEXT_CHARS: usize = 60_000;
@@ -67,6 +72,9 @@ pub struct Interview {
     pub notes: String,
     /// The user's questions to them, one per line.
     pub questions: String,
+    /// Likely questions with draft answers (see `crate::prep`).
+    pub prep: Vec<PrepQuestion>,
+    pub sheet: Sheet,
 }
 
 impl Interview {
@@ -74,8 +82,17 @@ impl Interview {
         [&self.company, &self.role, &self.job, &self.notes, &self.questions]
     }
 
-    /// The card as a block for the system prompt; `None` when there is nothing to tell.
+    /// The card for answers during the interview: what it is about plus the prepared answers.
     pub fn prompt_text(&self) -> Option<String> {
+        let prepared = prepared_answers(&self.prep).map(|lines| {
+            format!("{}\n<prepared>\n{lines}\n</prepared>", i18n::tf("prompt.prepared_intro", &[("me", &i18n::t("speaker.me"))]))
+        });
+        let parts: Vec<String> = [self.card_text(), prepared].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    /// The card as a block for a system prompt; `None` when there is nothing to tell.
+    pub fn card_text(&self) -> Option<String> {
         if self.texts().iter().all(|s| s.trim().is_empty()) {
             return None;
         }
@@ -134,6 +151,15 @@ impl Interviews {
         Ok(())
     }
 
+    /// `upsert` that keeps the stored questions and cheat sheet.
+    fn upsert_form(&mut self, mut interview: Interview) -> Result<(), String> {
+        if let Some(stored) = self.get(&interview.id) {
+            interview.prep = stored.prep.clone();
+            interview.sheet = stored.sheet.clone();
+        }
+        self.upsert(interview)
+    }
+
     fn delete(&mut self, id: &str) {
         self.interviews.retain(|i| i.id != id);
         if self.active_id.as_deref() == Some(id) {
@@ -141,10 +167,11 @@ impl Interviews {
         }
     }
 
-    /// A copy for the next stage: same company and texts, no date.
+    /// A copy for the next stage: same company, texts and cheat sheet, no date. The questions
+    /// stay behind: they were for the old stage.
     fn duplicate(&mut self, id: &str, new_id: String) -> Result<Interview, String> {
         let source = self.get(id).ok_or_else(|| i18n::t("interview.err_missing"))?;
-        let copy = Interview { id: new_id, stage: source.stage.next(), at: None, ..source.clone() };
+        let copy = Interview { id: new_id, stage: source.stage.next(), at: None, prep: Vec::new(), ..source.clone() };
         self.interviews.push(copy.clone());
         Ok(copy)
     }
@@ -244,6 +271,14 @@ fn change<T>(app: &AppHandle, f: impl FnOnce(&mut Interviews) -> Result<T, Strin
     Ok(out)
 }
 
+/// Changes one card in place (questions, cheat sheet).
+pub fn change_card<T>(app: &AppHandle, id: &str, f: impl FnOnce(&mut Interview) -> Result<T, String>) -> Result<T, String> {
+    change(app, |s| {
+        let card = s.interviews.iter_mut().find(|i| i.id == id).ok_or_else(|| i18n::t("interview.err_missing"))?;
+        f(card)
+    })
+}
+
 /// Makes the active card's preset and language the current ones.
 fn apply_active(app: &AppHandle) {
     let Some(card) = app.state::<InterviewStore>().active() else { return };
@@ -276,11 +311,13 @@ pub fn new_interview(app: AppHandle) -> Result<Interview, String> {
     Ok(card)
 }
 
+/// Saves the card's form. Questions and the cheat sheet are edited elsewhere (also while this
+/// form is open), so the stored ones are kept.
 #[tauri::command]
 pub fn save_interview(app: AppHandle, interview: Interview) -> Result<(), String> {
     let applied = (interview.preset_id.clone(), interview.language_them);
     let before = app.state::<InterviewStore>().active().filter(|a| a.id == interview.id);
-    change(&app, |s| s.upsert(interview))?;
+    change(&app, |s| s.upsert_form(interview))?;
     // Editing the active card's preset or language takes effect at once.
     if before.is_some_and(|b| (b.preset_id, b.language_them) != applied) {
         apply_active(&app);
@@ -361,6 +398,19 @@ mod tests {
         assert_eq!(s.interviews.len(), 1);
         assert_eq!(s.interviews[0].company, "Globex");
         assert!(s.upsert(Interview { job: "x".repeat(MAX_TEXT_CHARS + 1), ..card("b") }).is_err());
+    }
+
+    #[test]
+    fn form_saves_keep_questions_made_meanwhile() {
+        let q = PrepQuestion { id: "q".into(), question: "Чому ми?".into(), answer: "Бо API".into(), ..Default::default() };
+        let stored = Interview { prep: vec![q], ..card("a") };
+        let mut s = Interviews { interviews: vec![stored], active_id: None };
+        s.upsert_form(Interview { role: "Lead".into(), ..card("a") }).unwrap();
+        assert_eq!(s.interviews[0].role, "Lead");
+        assert_eq!(s.interviews[0].prep.len(), 1);
+        assert!(s.interviews[0].prompt_text().unwrap().contains("<prepared>\n- Чому ми?\n  Бо API"));
+        assert!(!s.interviews[0].card_text().unwrap().contains("Бо API"));
+        assert!(s.duplicate("a", "b".into()).unwrap().prep.is_empty());
     }
 
     #[test]

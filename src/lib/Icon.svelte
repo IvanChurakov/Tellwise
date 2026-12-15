@@ -21,6 +21,7 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     maximize: '<rect x="4" y="4" width="16" height="16" rx="1"/>',
     restore: '<rect x="4" y="8" width="12" height="12" rx="1"/><path d="M8 8V4h12v12h-4"/>',
+    pin: '<path d="M9 3h6l-1 7 4 4H6l4-4z"/><path d="M12 14v7"/>',
     warn: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17v.5"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
   } as const
@@ -28,7 +29,7 @@
 </script>
 
 <script lang="ts">
-  let { name, size = 16 }: { name: IconName; size?: number } = $props()
+  let { name, size = 16, fill = false }: { name: IconName; size?: number; /** Solid shape: "on". */ fill?: boolean } = $props()
 </script>
 
 <svg
@@ -36,7 +37,7 @@
   width={size}
   height={size}
   viewBox="0 0 24 24"
-  fill="none"
+  fill={fill ? 'currentColor' : 'none'}
   stroke="currentColor"
   stroke-width="1.8"
   stroke-linecap="round"

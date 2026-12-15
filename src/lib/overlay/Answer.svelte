@@ -3,6 +3,7 @@
   import { currentLang, t, type MsgKey } from '../i18n/index.svelte'
   import { onMount, tick } from 'svelte'
   import Icon from '../Icon.svelte'
+  import CheatSheet from '../CheatSheet.svelte'
   import {
     answerNow,
     setActivePreset,
@@ -23,7 +24,15 @@
     takeScreenshot,
     onPendingScreenshot,
     getPendingScreenshot,
+    getInterviews,
+    getStories,
+    onAnswerSource,
+    onInterviews,
+    onStories,
     type AnswerSettings,
+    type Interview,
+    type Interviews,
+    type Story,
     type Trigger,
   } from '../ipc'
   import { renderBlock, splitBlocks } from '../markdown'
@@ -55,6 +64,25 @@
     text: string
     status: Status
     note: string | null
+    /** Title of the user's story it relies on. */
+    source: string | null
+  }
+
+  /** The cheat sheet of the active interview takes the answer's place on demand. */
+  let tab = $state<'answer' | 'sheet'>('answer')
+  /** An auto answer came while the cheat sheet was open. */
+  let unseen = $state(false)
+  let card = $state<Interview | null>(null)
+  let stories = $state<Story[]>([])
+
+  function show(next: 'answer' | 'sheet') {
+    tab = next === 'sheet' && card ? 'sheet' : 'answer'
+    if (tab === 'answer') unseen = false
+  }
+
+  function acceptInterviews(s: Interviews) {
+    card = s.interviews.find((i) => i.id === s.active_id) ?? null
+    if (!card) show('answer')
   }
 
   /** Answers of this session (cleared with the transcript); the newest is last. */
@@ -155,6 +183,7 @@
   /** Shows an older (-1) or newer (+1) answer of the session. */
   function go(delta: number) {
     if (!answers.length) return
+    show('answer')
     const next = Math.min(answers.length - 1, Math.max(0, (view < 0 ? answers.length - 1 : view) + delta))
     if (next === view) return
     view = next
@@ -178,7 +207,10 @@
         pinnedToBottom = true
         startedAt = performance.now()
         elapsedSecs = 0
-        answers.push({ ...e, text: '', status: 'streaming', note: null })
+        answers.push({ ...e, text: '', status: 'streaming', note: null, source: null })
+        // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
+        if (e.trigger === 'auto' && tab === 'sheet') unseen = true
+        else show('answer')
         if (answers.length > MAX_ANSWERS) answers.shift()
         view = answers.length - 1
       }),
@@ -189,6 +221,12 @@
         pending += e.text
         if (!frame) frame = requestAnimationFrame(flush)
       }),
+      onAnswerSource((e) => {
+        const a = byId(e.id)
+        if (a) a.source = e.title
+      }),
+      onInterviews(acceptInterviews),
+      onStories((s) => (stories = s)),
       onAnswerDone((e) => {
         const a = byId(e.id)
         if (!a) return
@@ -210,12 +248,20 @@
       onTranscriptCleared(() => {
         answers = []
         view = -1
+        unseen = false
       }),
       onHotkey((action) => {
         if (action === 'prev_answer') go(-1)
         else if (action === 'next_answer') go(1)
+        else if (action === 'toggle_sheet') show(tab === 'sheet' ? 'answer' : 'sheet')
       }),
     ]
+    getInterviews()
+      .then(acceptInterviews)
+      .catch(() => {})
+    getStories()
+      .then((s) => (stories = s))
+      .catch(() => {})
     getAnswerSettings()
       .then((s) => (settings = s))
       .catch(() => {})
@@ -236,10 +282,19 @@
 </script>
 
 <div class="answer">
-  <div class="head">
-    <span class="spark"><Icon name="spark" size={14} /></span>
-    <span class="label-caps">{t('answer.title')}</span>
-    {#if answers.length > 1}
+  <div class="head" class:tabbed={!!card}>
+    {#if card}
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'answer'} class:on={tab === 'answer'} onclick={() => show('answer')}>
+          {t('answer.tab')}{#if unseen}<i class="unseen" role="img" title={t('answer.unseen')} aria-label={t('answer.unseen')}></i>{/if}
+        </button>
+        <button role="tab" aria-selected={tab === 'sheet'} class:on={tab === 'sheet'} title={withKey(t('action.toggle_sheet'), 'toggle_sheet')} onclick={() => show('sheet')}>{t('interview.tab_sheet')}</button>
+      </div>
+    {:else}
+      <span class="spark"><Icon name="spark" size={14} /></span>
+      <span class="label-caps">{t('answer.title')}</span>
+    {/if}
+    {#if answers.length > 1 && tab === 'answer'}
       <span class="nav">
         <button
           class="icon"
@@ -290,6 +345,9 @@
     </div>
   {/if}
 
+  {#if tab === 'sheet' && card}
+  <div class="body"><CheatSheet {card} {stories} empty={t('cheat.empty_overlay')} /></div>
+  {:else}
   <div class="body" bind:this={container} onscroll={onScroll}>
     {#if !answer}
       <p class="placeholder">
@@ -299,6 +357,7 @@
       {#if answer.question && answer.trigger !== 'manual'}
         <p class="question">«{answer.question}»</p>
       {/if}
+      {#if answer.source}<p class="source">{t('answer.source', { title: answer.source })}</p>{/if}
       <div class="md" class:streaming={answer.status === 'streaming'}>
         {#each blocks as block, i (i)}
           {@html renderBlock(block)}
@@ -311,7 +370,9 @@
     {/if}
   </div>
 
-  {#if answer?.status === 'done' && answer.text}
+  {/if}
+
+  {#if tab === 'answer' && answer?.status === 'done' && answer.text}
     <div class="quick" role="group">
       {#each quick as a (a.label)}
         <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
@@ -356,7 +417,7 @@
       {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{triggerLabel(answer.trigger)} · {answer.preset}{/if}
     </span>
     <span class="spacer"></span>
-    {#if answer?.text}
+    {#if answer?.text && tab === 'answer'}
       <button class="btn" title={t('answer.copy_tip')} onclick={copy}>
         <Icon name={copied ? 'check' : 'copy'} size={13} />{copied ? t('answer.copied') : t('answer.copy')}
       </button>
@@ -387,6 +448,14 @@
     height: 38px;
     padding: 0 10px 0 14px;
     flex: none;
+  }
+  /* With tabs the header is a bar of its own; the text needs air under it. */
+  .head.tabbed {
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--divider);
+  }
+  .tabs button {
+    margin-bottom: -1px;
   }
   .head :global(.label-caps) {
     white-space: nowrap;
@@ -446,6 +515,44 @@
       opacity: 0.25;
     }
   }
+  .tabs {
+    display: flex;
+    align-self: stretch;
+    gap: 12px;
+  }
+  .tabs button {
+    position: relative;
+    padding: 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tabs button:hover {
+    color: var(--text);
+  }
+  .tabs button.on {
+    border-color: var(--accent);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .unseen {
+    position: absolute;
+    top: 9px;
+    right: -8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .source {
+    margin: 0 0 4px;
+    color: var(--accent);
+    font-size: 12px;
+  }
   .spark {
     color: var(--accent);
   }
@@ -477,6 +584,8 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    flex: 0 1 auto;
+    min-width: 60px;
     max-width: 190px;
     padding: 2px 6px 2px 8px;
     border-radius: var(--radius);
@@ -491,6 +600,7 @@
     color: var(--text);
     font-size: 11px;
     font-weight: 500;
+    text-overflow: ellipsis;
     appearance: none;
     cursor: pointer;
   }

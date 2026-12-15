@@ -4,4 +4,5 @@ pub mod claude;
 #[cfg(test)]
 mod claude_tests;
 pub mod prompt;
+pub mod source;
 pub mod sse;

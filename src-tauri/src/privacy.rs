@@ -1,4 +1,5 @@
-//! "Delete all my data": API keys, saved session history, interview cards and the profile.
+//! "Delete all my data": API keys, saved session history, interview cards, stories and the
+//! profile.
 //! Settings and presets stay (they hold no personal data).
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -28,6 +29,10 @@ pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
     if let Err(e) = app.state::<crate::interviews::InterviewStore>().clear() {
         errors.push(e.to_string());
     }
+    if let Err(e) = app.state::<crate::stories::StoryStore>().clear() {
+        errors.push(e.to_string());
+    }
+    crate::stories::emit(&app);
     crate::interviews::emit(&app);
     let _ = app.emit(EVT_PROFILE, Profile::default());
     crate::readiness::emit(&app);

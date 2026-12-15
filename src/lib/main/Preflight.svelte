@@ -47,6 +47,7 @@
     presets,
     visible,
     activeId,
+    storyCount,
     onError,
     onSection,
     onEdit,
@@ -57,6 +58,7 @@
     presets: PresetsSnapshot | null
     visible: boolean
     activeId: string | null
+    storyCount: number
     onError: (msg: string) => void
     onSection: (section: 'keys' | 'audio' | 'profile') => void
     onEdit?: () => void
@@ -87,6 +89,7 @@
       presets?.presets.find((p) => p.id === presets?.active_id),
   )
   const questions = $derived(interview?.questions.split('\n').filter((q) => q.trim()).length ?? 0)
+  const prepared = $derived(interview?.prep.filter((q) => q.answer.trim()).length ?? 0)
   const about = $derived(
     profile
       ? [profile.about.trim() || profile.notes.trim() ? t('preflight.about_text') : '', ...profile.files.map((f) => f.name)]
@@ -289,10 +292,12 @@
   {/if}
   <dl>
     {@render fact(t('settings.profile'), about)}
+    {@render fact(t('settings.stories'), storyCount ? String(storyCount) : '')}
     {#if interview}
       {@render fact(t('interview.job'), interview.job.trim() && t('preflight.added'))}
       {@render fact(t('interview.notes'), interview.notes.trim() && t('preflight.added'))}
       {@render fact(t('interview.questions'), questions ? String(questions) : '')}
+      {@render fact(t('preflight.prepared'), prepared ? String(prepared) : '')}
     {/if}
     {@render fact(t('interview.preset'), preset?.name ?? '')}
     {@render fact(t('interview.language'), t(`interview.lang_${interview?.language_them ?? config?.language_them ?? 'auto'}`))}

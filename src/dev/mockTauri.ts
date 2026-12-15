@@ -27,8 +27,30 @@ const localAt = (days: number, time: string) => {
   const d = new Date(now + days * 86_400_000)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${time}`
 }
+type Question = { id: string; topic: string; question: string; answer: string; story_id: string | null; needs_story: boolean; pinned: boolean }
+const q = (id: string, topic: string, question: string, answer: string, extra = {}): Question => ({
+  id, topic, question, answer, story_id: null, needs_story: false, pinned: false, ...extra,
+})
+const sampleQuestions = [
+  q('q1', 'technical', 'Як гарантувати, що платіж не спишеться двічі?', 'Ключ ідемпотентності від клієнта й унікальний індекс у PostgreSQL. У моєму білінгу було 12 млн транзакцій на місяць і жодного подвійного списання.', { pinned: true, story_id: 's1' }),
+  q('q2', 'technical', 'Коли Arc<Mutex<T>> стає вузьким місцем?', 'Коли під замком довга робота або багато читачів. Далі RwLock, шардування або канал.'),
+  q('q3', 'experience', 'Чи був випадок, коли ви не погодилися з рішенням команди?', '', { needs_story: true }),
+  q('q4', 'company', 'Чому Acme?', 'Вакансія про власність сервісу й API платежів: саме це робив останні три роки.'),
+]
+const story = (id: string, title: string, tags: string[], short: string) => ({
+  id, title, tags, short,
+  situation: 'Старий білінг падав на піках.', task: 'Перенести без зупинки продажів.',
+  action: 'Подвійний запис через outbox-таблицю, звірка щогодини.', result: 'Нуль втрачених транзакцій.',
+})
+// ?stories=none shows the empty bank.
+let stories = params.get('stories') === 'none' ? [] : [
+  story('s1', 'Міграція білінгу', ['лідерство', 'складна задача'], '12 млн транзакцій на місяць, подвійний запис, відкат за 1 хв.'),
+  story('s2', 'Невдалий реліз кешу', ['провал'], 'Кеш для всіх одразу, відкат за 10 хв, тепер лише поступово.'),
+  story('s3', 'Онбординг двох джунів', ['команда'], ''),
+]
 const card = (id: string, company: string, role: string, stage: string, at: string | null, extra = {}) => ({
-  id, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '', ...extra,
+  id, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '',
+  prep: [] as Question[], sheet: { facts: '', stories: [] as string[] }, ...extra,
 })
 // ?interviews=none shows the first-launch screen.
 const interviews = {
@@ -40,6 +62,8 @@ const interviews = {
           card('a', 'Acme', 'Senior Rust Engineer', 'technical', localAt(0, '23:30'), {
             job: 'Rust, PostgreSQL, 5+ років. Високонавантажений API платежів.',
             notes: 'Говорити про міграцію білінгу.',
+            prep: params.get('prep') === 'none' ? [] : sampleQuestions,
+            sheet: { facts: '12 млн транзакцій на місяць\nвідкат за 1 хв, втрат 0', stories: ['s1', 's2'] },
             questions: 'Як у вас влаштовані чергування?\nЩо вважатимете успіхом за перші 3 місяці?',
           }),
           card('b', 'Globex', 'Backend Lead', 'hr', localAt(1, '11:30'), { preset_id: 'star', language_them: 'uk' }),
@@ -49,7 +73,31 @@ const interviews = {
         ],
 }
 type Card = (typeof interviews.interviews)[number]
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const editCard = (id: unknown, f: (c: Card) => Partial<Card>) => {
+  interviews.interviews = interviews.interviews.map((i) => (i.id === id ? { ...i, ...f(i) } : i))
+}
 const interviewCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  generate_questions: async ({ interviewId }) => {
+    await later(1500)
+    const fresh = sampleQuestions.map((x) => ({ ...x, id: `g${Math.random()}`, pinned: false }))
+    editCard(interviewId, (c) => ({ prep: [...c.prep, ...fresh] }))
+    return { added: fresh.length, usd: 0.043 }
+  },
+  redraft_question: async ({ interviewId, questionId }) => {
+    await later(800)
+    editCard(interviewId, (c) => ({ prep: c.prep.map((x) => (x.id === questionId ? { ...x, answer: 'Інша чернетка.' } : x)) }))
+    return interviews.interviews.find((i) => i.id === interviewId)!.prep.find((x) => x.id === questionId)
+  },
+  add_question: ({ interviewId }) => {
+    const fresh = q(`o${Date.now()}`, 'own', '', '')
+    editCard(interviewId, (c) => ({ prep: [...c.prep, fresh] }))
+    return fresh
+  },
+  save_question: ({ interviewId, question }) =>
+    editCard(interviewId, (c) => ({ prep: c.prep.map((x) => (x.id === (question as Question).id ? (question as Question) : x)) })),
+  delete_question: ({ interviewId, questionId }) => editCard(interviewId, (c) => ({ prep: c.prep.filter((x) => x.id !== questionId) })),
+  save_sheet: ({ interviewId, sheet }) => editCard(interviewId, () => ({ sheet: sheet as Card['sheet'] })),
   new_interview: () => {
     const fresh = card(`n${Date.now()}`, '', '', 'technical', null) as Card
     interviews.interviews = [...interviews.interviews, fresh]
@@ -72,6 +120,17 @@ const interviewCommands: Record<string, (args: Record<string, unknown>) => unkno
     interviews.active_id = id as string | null
     return null
   },
+}
+
+type MockStory = ReturnType<typeof story>
+const storyCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  new_story: () => {
+    const fresh = { id: `s${Date.now()}`, title: '', tags: [], short: '', situation: '', task: '', action: '', result: '' }
+    stories = [...stories, fresh]
+    return fresh
+  },
+  save_story: ({ story: s }) => void (stories = stories.map((x) => (x.id === (s as MockStory).id ? (s as MockStory) : x))),
+  delete_story: ({ id }) => void (stories = stories.filter((x) => x.id !== id)),
 }
 
 const responses: Record<string, unknown> = {
@@ -136,7 +195,7 @@ const responses: Record<string, unknown> = {
     { id: 'large-v3-turbo-q5_0', label: 'Large v3 Turbo', size_bytes: 574041195, downloaded: false },
   ],
   get_hotkeys: {
-    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
+    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', toggle_sheet: 'Ctrl+Alt+G', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
     screenshot_region: 'Ctrl+Alt+A', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+T',
     opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
     toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
@@ -183,9 +242,20 @@ const answer =
       return { ...(responses.get_language as object), choice, resolved }
     }
     if (cmd in interviewCommands) {
-      const out = interviewCommands[cmd](args)
+      const out = await interviewCommands[cmd](args)
       emit('interviews://changed', { ...interviews })
       return out
+    }
+    if (cmd === 'get_stories') return stories
+    if (cmd in storyCommands) {
+      const out = storyCommands[cmd](args)
+      emit('stories://changed', stories)
+      return out
+    }
+    if (cmd === 'complete_story') {
+      await later(1000)
+      const { id: _, tags: __, ...text } = args.story as MockStory
+      return { ...text, short: text.short || 'Одне речення про історію.', missing: ['Скільки часу це зайняло?'] }
     }
     if (cmd === 'set_theme') {
       emit('theme://changed', args.mode)
@@ -195,9 +265,13 @@ const answer =
   },
 }
 
+// For trying events by hand from the console: __emit('answer://start', {...}).
+;(window as unknown as Record<string, unknown>).__emit = emit
+
 // Stream a sample answer once the UI has subscribed.
 setTimeout(() => {
   emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
+  if (params.has('source')) emit('answer://source', { id: 1, title: 'Міграція білінгу' })
   emit('answer://delta', { id: 1, text: answer })
   if (!params.has('answers')) emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
   if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })

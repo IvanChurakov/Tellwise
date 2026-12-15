@@ -15,6 +15,7 @@ mod tray;
 mod jsonfile;
 mod llm;
 mod overlay;
+mod prep;
 mod presets;
 mod privacy;
 mod profile;
@@ -23,6 +24,7 @@ mod screenshot;
 mod secrets;
 mod session;
 mod settings;
+mod stories;
 mod stt;
 mod transcript;
 #[cfg(windows)]
@@ -60,6 +62,7 @@ pub fn run() {
         .manage(answer::AnswerManager::load())
         .manage(profile)
         .manage(interviews)
+        .manage(stories::StoryStore::load())
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
@@ -142,6 +145,17 @@ pub fn run() {
             interviews::duplicate_interview,
             interviews::set_active_interview,
             interviews::start_interview,
+            stories::get_stories,
+            stories::new_story,
+            stories::save_story,
+            stories::delete_story,
+            prep::generate_questions,
+            prep::redraft_question,
+            prep::add_question,
+            prep::save_question,
+            prep::delete_question,
+            prep::save_sheet,
+            prep::complete_story,
             answer::get_answer_settings,
             answer::set_answer_settings,
             answer::get_presets,

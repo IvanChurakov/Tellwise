@@ -5,16 +5,22 @@
   import { currentLang, t } from '../i18n/index.svelte'
   import {
     getInterviews,
+    getStories,
     newInterview,
+    newStory,
     onInterviews,
+    onStories,
     type Interview,
     type Interviews,
     type OverlayState,
     type PresetsSnapshot,
+    type Story,
   } from '../ipc'
   import Icon from '../Icon.svelte'
   import InterviewForm from './InterviewForm.svelte'
   import Preflight from './Preflight.svelte'
+  import Questions from './Questions.svelte'
+  import SheetEditor from './SheetEditor.svelte'
   import { formatTime, formatWhen, groupInterviews, pickInitial, type Group } from './interviews'
 
   let {
@@ -23,6 +29,7 @@
     visible,
     onError,
     onSection,
+    onStory,
   }: {
     overlay: OverlayState | null
     presets: PresetsSnapshot | null
@@ -30,11 +37,15 @@
     visible: boolean
     onError: (msg: string) => void
     onSection: (section: 'keys' | 'audio' | 'profile') => void
+    /** Opens this story in "My stories". */
+    onStory: (id: string) => void
   } = $props()
 
   let data = $state<Interviews | null>(null)
   let selectedId = $state<string | null>(null)
-  let tab = $state<'start' | 'form'>('start')
+  const TABS = ['start', 'form', 'questions', 'sheet'] as const
+  let tab = $state<(typeof TABS)[number]>('start')
+  let stories = $state<Story[]>([])
   /** Starting without a card, chosen on the empty screen. */
   let bare = $state(false)
   let now = $state(new Date())
@@ -63,6 +74,14 @@
     }
   }
 
+  async function addStory() {
+    try {
+      onStory((await newStory()).id)
+    } catch (e) {
+      onError(String(e))
+    }
+  }
+
   function select(id: string) {
     selectedId = id
     bare = false
@@ -79,11 +98,14 @@
     getInterviews()
       .then(accept)
       .catch((e) => onError(String(e)))
-    const unlisten = onInterviews(accept)
+    getStories()
+      .then((s) => (stories = s))
+      .catch((e) => onError(String(e)))
+    const unlisten = [onInterviews(accept), onStories((s) => (stories = s))]
     const clock = setInterval(() => (now = new Date()), 30_000)
     return () => {
       clearInterval(clock)
-      unlisten.then((f) => f())
+      unlisten.forEach((p) => p.then((f) => f()))
     }
   })
 </script>
@@ -126,7 +148,7 @@
           <h1>{t('interview.bare_title')}</h1>
           <p class="meta">{t('interview.bare_text')}</p>
         </header>
-        <Preflight interview={null} {overlay} {presets} {visible} activeId={data.active_id} {onError} {onSection} />
+        <Preflight interview={null} {overlay} {presets} {visible} activeId={data.active_id} storyCount={stories.length} {onError} {onSection} />
       {:else if selected}
         <header>
           <h1>{name(selected)}</h1>
@@ -135,8 +157,9 @@
           </p>
         </header>
         <div class="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'start'} class:on={tab === 'start'} onclick={() => (tab = 'start')}>{t('interview.tab_start')}</button>
-          <button role="tab" aria-selected={tab === 'form'} class:on={tab === 'form'} onclick={() => (tab = 'form')}>{t('interview.tab_form')}</button>
+          {#each TABS as id (id)}
+            <button role="tab" aria-selected={tab === id} class:on={tab === id} onclick={() => (tab = id)}>{t(`interview.tab_${id}`)}</button>
+          {/each}
         </div>
         {#if tab === 'start'}
           <Preflight
@@ -147,7 +170,16 @@
             activeId={data.active_id}
             {onError}
             {onSection}
+            storyCount={stories.length}
             onEdit={() => (tab = 'form')} />
+        {:else if tab === 'questions'}
+          {#key selected.id}
+            <Questions interview={selected} {stories} {onError} onKeys={() => onSection('keys')} onAddStory={addStory} />
+          {/key}
+        {:else if tab === 'sheet'}
+          {#key selected.id}
+            <SheetEditor interview={selected} {stories} {onError} />
+          {/key}
         {:else}
           {#key selected.id}
             <InterviewForm
@@ -268,7 +300,8 @@
   .tabs {
     display: flex;
     flex: none;
-    gap: 18px;
+    flex-wrap: wrap;
+    gap: 0 18px;
     border-bottom: 1px solid var(--divider);
   }
   .tabs button {

@@ -12,6 +12,7 @@ use crate::{
     conversation::{ContextWindow, is_question},
     llm::{
         claude::{ClaudeClient, LlmEvent, Usage},
+        source::SourceTag,
         prompt::{self, Task, build_request, build_summary_request},
     },
     overlay::{AppState, warn},
@@ -24,6 +25,8 @@ use crate::{
 
 pub const EVT_START: &str = "answer://start";
 pub const EVT_DELTA: &str = "answer://delta";
+/// The answer is built on one of the user's stories: `{ id, title }`.
+pub const EVT_SOURCE: &str = "answer://source";
 pub const EVT_DONE: &str = "answer://done";
 /// A detected question is waiting out the debounce: `{ question }`, or `null` when it was
 /// answered, replaced or cancelled.
@@ -66,6 +69,12 @@ struct StartEvent {
 struct DeltaEvent {
     id: u64,
     text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SourceEvent {
+    id: u64,
+    title: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -252,7 +261,15 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     };
     let profile = app.state::<crate::profile::ProfileStore>().get();
     let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
-    let body = build_request(&preset, Some(&profile), interview.as_deref(), &ctx, &task, image.as_deref());
+    let stories = app.state::<crate::stories::StoryStore>().all();
+    let context: Vec<String> = [interview, crate::stories::prompt_text(&stories)].into_iter().flatten().collect();
+    let context = (!context.is_empty()).then(|| context.join("\n\n"));
+    let titles = if preset.use_profile {
+        stories.into_iter().filter(|s| s.usable()).map(|s| s.title).collect()
+    } else {
+        Vec::new()
+    };
+    let body = build_request(&preset, Some(&profile), context.as_deref(), &ctx, &task, image.as_deref());
     if let Some((old_id, handle)) = inner.current.take() {
         handle.abort();
         emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
@@ -273,14 +290,26 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         let client = ClaudeClient::new(api_key.clone());
         let delta_app = task_app.clone();
         let mut full_text = String::new();
+        let mut tag = SourceTag::new(titles);
         let result = client
             .stream(&body, |event| {
                 if let LlmEvent::TextDelta(text) = event {
-                    full_text.push_str(&text);
-                    emit(&delta_app, EVT_DELTA, DeltaEvent { id, text });
+                    let chunk = tag.push(&text);
+                    if let Some(title) = chunk.source {
+                        emit(&delta_app, EVT_SOURCE, SourceEvent { id, title });
+                    }
+                    if !chunk.text.is_empty() {
+                        full_text.push_str(&chunk.text);
+                        emit(&delta_app, EVT_DELTA, DeltaEvent { id, text: chunk.text });
+                    }
                 }
             })
             .await;
+        let held = tag.finish();
+        if !held.is_empty() {
+            full_text.push_str(&held);
+            emit(&task_app, EVT_DELTA, DeltaEvent { id, text: held });
+        }
         crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &full_text);
         match result {
             Ok(outcome) => {

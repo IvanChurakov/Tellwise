@@ -112,12 +112,12 @@ pub fn task_text(task: &Task) -> String {
     }
 }
 
-/// `profile` and `interview` (the active card's text) are sent only if the preset uses the
-/// context (see `crate::profile`, `crate::interviews`).
+/// `profile` and `context` (the active card and the user's stories) are sent only if the preset
+/// uses them (see `crate::profile`, `crate::interviews`, `crate::stories`).
 pub fn build_request(
     preset: &Preset,
     profile: Option<&Profile>,
-    interview: Option<&str>,
+    context: Option<&str>,
     ctx: &PromptContext,
     task: &Task,
     image: Option<&str>,
@@ -129,7 +129,7 @@ pub fn build_request(
         system.push_str("\n\n");
         system.push_str(&text);
     }
-    if let Some(text) = interview.filter(|_| preset.use_profile) {
+    if let Some(text) = context.filter(|_| preset.use_profile) {
         system.push_str("\n\n");
         system.push_str(text);
     }

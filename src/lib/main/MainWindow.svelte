@@ -25,6 +25,7 @@
   import SettingsSections from '../settings/SettingsSections.svelte'
   import ProfileEditor from '../settings/ProfileEditor.svelte'
   import Interviews from './Interviews.svelte'
+  import Stories from './Stories.svelte'
   import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from '../settings/HotkeyEditor.svelte'
@@ -33,7 +34,7 @@
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
-  const work = ['interviews', 'profile', 'presets'] as const
+  const work = ['interviews', 'profile', 'stories', 'presets'] as const
   const settings = ['general', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
@@ -41,6 +42,7 @@
   let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
   /** False while "minimise" keeps the window hidden. */
   let visible = $state(true)
+  let openStory = $state<string | null>(null)
   let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
@@ -92,7 +94,13 @@
 <div class="settings">
   <nav>
     {#each work as id (id)}
-      <button class:active={tab === id} aria-current={tab === id ? 'page' : undefined} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
+      <button
+        class:active={tab === id}
+        aria-current={tab === id ? 'page' : undefined}
+        onclick={() => {
+          tab = id
+          openStory = null
+        }}>{t(`settings.${id}`)}</button>
     {/each}
     <div class="group">{t('settings.group')}</div>
     {#each settings as id (id)}
@@ -102,11 +110,17 @@
     <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
-  <main class:wide={tab === 'interviews'}>
+  <main class:wide={tab === 'interviews' || tab === 'stories'}>
     <Toasts />
 
     {#if tab === 'interviews'}
-      <Interviews {overlay} {presets} {visible} onError={toast} onSection={(s) => (tab = s)} />
+      <Interviews {overlay} {presets} {visible} onError={toast} onSection={(s) => (tab = s)}
+        onStory={(id) => {
+          openStory = id
+          tab = 'stories'
+        }} />
+    {:else if tab === 'stories'}
+      <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'keys')} />
     {:else if tab === 'general'}
       {#if overlay}
         <SettingsSections {overlay} onError={toast} sections={['appearance', 'window']} />

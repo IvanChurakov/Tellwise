@@ -16,6 +16,7 @@
     'stop_generation',
     'prev_answer',
     'next_answer',
+    'toggle_sheet',
     'screenshot',
     'screenshot_region',
     'next_preset',

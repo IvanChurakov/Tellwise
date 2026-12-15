@@ -36,6 +36,7 @@ pub enum HotkeyAction {
     MoveDown,
     SnapCorner,
     OpenMain,
+    ToggleSheet,
 }
 
 impl HotkeyAction {
@@ -64,6 +65,7 @@ impl HotkeyAction {
             Self::MoveDown => "action.move_down",
             Self::SnapCorner => "action.snap_corner",
             Self::OpenMain => "action.open_main",
+            Self::ToggleSheet => "action.toggle_sheet",
         }
     }
 
@@ -192,7 +194,7 @@ mod tests {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
         assert_eq!(plan.bindings.len(), bound_by_default());
-        assert_eq!(bound_by_default(), 19, "text size and snap are unbound by default");
+        assert_eq!(bound_by_default(), 20, "text size and snap are unbound by default");
     }
 
     #[test]

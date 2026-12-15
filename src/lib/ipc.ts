@@ -43,6 +43,7 @@ export type HotkeyAction =
   | 'move_down'
   | 'snap_corner'
   | 'open_main'
+  | 'toggle_sheet'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -295,7 +296,8 @@ export type HotkeyMap = Record<
   | 'move_up'
   | 'move_down'
   | 'snap_corner'
-  | 'open_main',
+  | 'open_main'
+  | 'toggle_sheet',
   string
 >
 
@@ -432,13 +434,35 @@ export interface Interview {
   notes: string
   /** One question per line. */
   questions: string
+  prep: PrepQuestion[]
+  sheet: Sheet
 }
 export interface Interviews {
   interviews: Interview[]
   active_id: string | null
 }
+
+export type Topic = 'technical' | 'experience' | 'company' | 'own'
+/** A likely question with its draft answer. */
+export interface PrepQuestion {
+  id: string
+  topic: Topic
+  question: string
+  answer: string
+  story_id: string | null
+  /** Nothing in the user's experience answers it. */
+  needs_story: boolean
+  /** Shown on the cheat sheet. */
+  pinned: boolean
+}
+export interface Sheet {
+  /** One fact per line. */
+  facts: string
+  stories: string[]
+}
 export const getInterviews = () => invoke<Interviews>('get_interviews')
 export const newInterview = () => invoke<Interview>('new_interview')
+/** Saves the form; questions and the cheat sheet have their own commands below. */
 export const saveInterview = (interview: Interview) => invoke<void>('save_interview', { interview })
 export const deleteInterview = (id: string) => invoke<void>('delete_interview', { id })
 /** Copies the card for the next stage. */
@@ -447,3 +471,42 @@ export const setActiveInterview = (id: string | null) => invoke<void>('set_activ
 /** Activates the card, shows the overlay and starts listening; `fresh` clears the old transcript. */
 export const startInterview = (id: string | null, fresh: boolean) => invoke<void>('start_interview', { id, fresh })
 export const onInterviews = (cb: (s: Interviews) => void) => listen<Interviews>('interviews://changed', (e) => cb(e.payload))
+
+// ---- stories and preparation -----------------------------------------------------------------
+
+export interface Story {
+  id: string
+  title: string
+  tags: string[]
+  situation: string
+  task: string
+  action: string
+  result: string
+  /** One line for the cheat sheet. */
+  short: string
+}
+export interface StoryDraft extends Omit<Story, 'id' | 'tags'> {
+  /** What the story lacks, as questions to the user. */
+  missing: string[]
+}
+export const getStories = () => invoke<Story[]>('get_stories')
+export const newStory = () => invoke<Story>('new_story')
+export const saveStory = (story: Story) => invoke<void>('save_story', { story })
+export const deleteStory = (id: string) => invoke<void>('delete_story', { id })
+/** Claude sorts what is written into the fields; nothing is saved. */
+export const completeStory = (story: Story) => invoke<StoryDraft>('complete_story', { story })
+export const onStories = (cb: (s: Story[]) => void) => listen<Story[]>('stories://changed', (e) => cb(e.payload))
+
+export const generateQuestions = (interviewId: string) =>
+  invoke<{ added: number; usd: number }>('generate_questions', { interviewId })
+export const redraftQuestion = (interviewId: string, questionId: string) =>
+  invoke<PrepQuestion>('redraft_question', { interviewId, questionId })
+export const addQuestion = (interviewId: string) => invoke<PrepQuestion>('add_question', { interviewId })
+export const saveQuestion = (interviewId: string, question: PrepQuestion) =>
+  invoke<void>('save_question', { interviewId, question })
+export const deleteQuestion = (interviewId: string, questionId: string) =>
+  invoke<void>('delete_question', { interviewId, questionId })
+export const saveSheet = (interviewId: string, sheet: Sheet) => invoke<void>('save_sheet', { interviewId, sheet })
+/** The answer being streamed relies on this story. */
+export const onAnswerSource = (cb: (s: { id: number; title: string }) => void) =>
+  listen<{ id: number; title: string }>('answer://source', (e) => cb(e.payload))

@@ -31,6 +31,13 @@
     return [t(`stage.${i.stage}`), when].filter(Boolean).join(', ')
   }
 
+  /** The window also blurs for a moment while focus moves into it; only a lasting loss closes. */
+  function leave() {
+    setTimeout(() => {
+      if (!document.hasFocus()) open = false
+    }, 250)
+  }
+
   async function act(action: () => Promise<unknown>) {
     open = false
     try {
@@ -58,7 +65,7 @@
   onkeydown={(e) => {
     if (open && e.key === 'Escape') open = false
   }}
-  onblur={() => (open = false)} />
+  onblur={leave} />
 
 <div class="picker" bind:this={root}>
   <button class="title" class:open aria-haspopup="menu" aria-expanded={open} title={title} onclick={() => (open = !open)}>

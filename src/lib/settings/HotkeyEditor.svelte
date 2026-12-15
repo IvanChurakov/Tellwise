@@ -14,6 +14,7 @@
     'stop_generation',
     'prev_answer',
     'next_answer',
+    'toggle_sheet',
     'text_bigger',
     'text_smaller',
     'move_left',

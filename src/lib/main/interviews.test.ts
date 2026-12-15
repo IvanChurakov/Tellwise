@@ -6,6 +6,7 @@ const now = new Date(2026, 11, 15, 14, 0)
 const words = { today: 'сьогодні', tomorrow: 'завтра' }
 const iv = (id: string, at: string | null): Interview => ({
   id, at, company: id, role: '', stage: 'technical', preset_id: null, language_them: 'auto', job: '', notes: '', questions: '',
+  prep: [], sheet: { facts: '', stories: [] },
 })
 
 describe('groupInterviews', () => {

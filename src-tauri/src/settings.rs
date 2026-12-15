@@ -45,6 +45,7 @@ pub struct HotkeyMap {
     pub move_down: String,
     pub snap_corner: String,
     pub open_main: String,
+    pub toggle_sheet: String,
 }
 
 impl Default for HotkeyMap {
@@ -74,6 +75,7 @@ impl Default for HotkeyMap {
             move_down: "Ctrl+Alt+Shift+Down".into(),
             snap_corner: String::new(),
             open_main: "Ctrl+Alt+M".into(),
+            toggle_sheet: "Ctrl+Alt+G".into(),
         }
     }
 }
@@ -105,6 +107,7 @@ impl HotkeyMap {
             (MoveDown, self.move_down.as_str()),
             (SnapCorner, self.snap_corner.as_str()),
             (OpenMain, self.open_main.as_str()),
+            (ToggleSheet, self.toggle_sheet.as_str()),
         ]
         .into_iter()
     }
