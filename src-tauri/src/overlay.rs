@@ -390,6 +390,7 @@ pub fn open_app_window(app: &AppHandle, spec: AppWindowSpec) {
         window.on_window_event(move |event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 crate::audio_test::stop(&handle);
+                crate::practice::close(&handle);
                 let map = lock(&handle.state::<AppState>().settings).hotkeys.clone();
                 for w in hotkeys::register_all(&handle, &map) {
                     warn(&handle, w);

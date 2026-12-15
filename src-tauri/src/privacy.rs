@@ -23,6 +23,7 @@ pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
         _ => {}
     }
     crate::history::forget(&app);
+    crate::practice::close(&app);
     if let Err(e) = app.state::<ProfileStore>().clear() {
         errors.push(e.to_string());
     }

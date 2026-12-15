@@ -4,7 +4,7 @@ import { groupSessions, highlight, spanParts } from './history'
 
 const now = new Date(2026, 11, 15, 12, 0)
 const at = (daysAgo: number, id: string): SessionSummary => ({
-  id, started_ms: new Date(2026, 11, 15 - daysAgo, 23, 0).getTime(), ended_ms: 0, card: null, conclusion: null,
+  id, started_ms: new Date(2026, 11, 15 - daysAgo, 23, 0).getTime(), ended_ms: 0, card: null, conclusion: null, practice: false,
 })
 
 describe('groupSessions', () => {

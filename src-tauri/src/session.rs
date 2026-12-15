@@ -144,14 +144,14 @@ fn speaker_label(speaker: Speaker) -> String {
 
 /// Which recogniser the channels of one listening run use.
 #[derive(Clone)]
-enum Engine {
+pub enum Engine {
     Deepgram { api_key: String },
     /// Both channels share one decoder state (memory); see `SharedWhisper`.
     Whisper { shared: Arc<SharedWhisper>, vad_model: Option<String> },
 }
 
 impl Engine {
-    fn provider(&self) -> Box<dyn SttProvider> {
+    pub fn provider(&self) -> Box<dyn SttProvider> {
         match self {
             Engine::Deepgram { api_key } => Box::new(DeepgramProvider::new(api_key.clone())),
             Engine::Whisper { shared, vad_model } => {
@@ -165,7 +165,7 @@ impl Engine {
 /// mostly GPU-backed) are released; the next start reloads them in about a second.
 const UNLOAD_AFTER_PAUSE: std::time::Duration = std::time::Duration::from_secs(60);
 
-async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
+pub async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
     match stt.provider {
         SttProviderKind::Deepgram => {
             let api_key = secrets::get(SecretName::Deepgram)
@@ -204,6 +204,7 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
     };
     // The main window's level check must not double the meters (or hold the devices).
     crate::audio_test::stop(app);
+    crate::practice::interrupt(app);
     emit_state(app);
 
     let (audio, stt) = {
@@ -353,7 +354,7 @@ pub fn stop(app: &AppHandle) {
 }
 
 /// Releases the Whisper model if listening stays paused for `UNLOAD_AFTER_PAUSE`.
-fn schedule_model_unload(app: &AppHandle) {
+pub fn schedule_model_unload(app: &AppHandle) {
     let generation = lock(&manager(app).inner).generation;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

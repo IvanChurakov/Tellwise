@@ -22,6 +22,7 @@
   import Questions from './Questions.svelte'
   import SheetEditor from './SheetEditor.svelte'
   import CardSessions from './CardSessions.svelte'
+  import PracticeSetup, { type PracticePlan } from './PracticeSetup.svelte'
   import { formatTime, formatWhen, groupInterviews, pickInitial, type Group } from './interviews'
 
   let {
@@ -33,25 +34,27 @@
     onSection,
     onStory,
     onSession,
+    onPractice,
   }: {
     overlay: OverlayState | null
     presets: PresetsSnapshot | null
     /** False while the window is hidden: the microphone check must not run then. */
     visible: boolean
-    /** Card to open on its questions. */
-    openCard?: string | null
+    /** Card to open, and on which tab. */
+    openCard?: { id: string; tab: 'questions' | 'practice' } | null
     onError: (msg: string) => void
     onSection: (section: 'keys' | 'audio' | 'profile') => void
     /** Opens this story in "My stories". */
     onStory: (id: string) => void
     /** Opens this conversation in "History". */
     onSession: (id: string) => void
+    onPractice: (plan: PracticePlan) => void
   } = $props()
 
   let data = $state<Interviews | null>(null)
-  let selectedId = $state<string | null>(untrack(() => openCard))
-  const TABS = ['start', 'form', 'questions', 'sheet', 'sessions'] as const
-  let tab = $state<(typeof TABS)[number]>(untrack(() => (openCard ? 'questions' : 'start')))
+  let selectedId = $state<string | null>(untrack(() => openCard?.id ?? null))
+  const TABS = ['start', 'form', 'questions', 'sheet', 'sessions', 'practice'] as const
+  let tab = $state<(typeof TABS)[number]>(untrack(() => openCard?.tab ?? 'start'))
   let stories = $state<Story[]>([])
   /** Starting without a card, chosen on the empty screen. */
   let bare = $state(false)
@@ -194,6 +197,10 @@
         {:else if tab === 'sheet'}
           {#key selected.id}
             <SheetEditor interview={selected} {stories} {onError} />
+          {/key}
+        {:else if tab === 'practice'}
+          {#key selected.id}
+            <PracticeSetup interview={selected} {onError} {onSection} {onPractice} />
           {/key}
         {:else if tab === 'sessions'}
           {#key selected.id}

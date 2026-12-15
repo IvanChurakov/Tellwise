@@ -27,6 +27,8 @@
   import Interviews from './Interviews.svelte'
   import Stories from './Stories.svelte'
   import History from './History.svelte'
+  import Practice from './Practice.svelte'
+  import type { PracticePlan } from './PracticeSetup.svelte'
   import { getVersion } from '@tauri-apps/api/app'
   import PresetEditor from '../overlay/PresetEditor.svelte'
   import HotkeyEditor from '../settings/HotkeyEditor.svelte'
@@ -46,8 +48,9 @@
   let visible = $state(true)
   let openStory = $state<string | null>(null)
   let openSession = $state<string | null>(params.get('session'))
-  /** Card whose questions to open. */
-  let openCard = $state<string | null>(null)
+  let openCard = $state<{ id: string; tab: 'questions' | 'practice' } | null>(null)
+  /** Practice takes the whole window while it runs. */
+  let practice = $state<PracticePlan | null>(null)
   let version = $state('')
   let overlay = $state<OverlayState | null>(null)
   let presets = $state<PresetsSnapshot | null>(null)
@@ -75,6 +78,7 @@
       onWarning(toast),
       onMainSection((s, session) => {
         if (!isTab(s)) return
+        practice = null
         openSession = session
         tab = s
       }),
@@ -98,6 +102,19 @@
 
 <div class="window">
 <WindowTitleBar title={t('window.main_title')} onHide={() => (visible = false)} />
+{#if practice}
+  <Toasts />
+  <Practice
+    plan={practice}
+    {visible}
+    saving={flags?.save_history ?? false}
+    onError={toast}
+    onClose={() => {
+      openCard = { id: practice!.interview.id, tab: 'practice' }
+      tab = 'interviews'
+      practice = null
+    }} />
+{:else}
 <div class="settings">
   <nav>
     {#each work as id (id)}
@@ -131,7 +148,8 @@
         onSession={(id) => {
           openSession = id
           tab = 'history'
-        }} />
+        }}
+        onPractice={(plan) => (practice = plan)} />
     {:else if tab === 'history'}
       {#if flags}
         <History
@@ -145,7 +163,7 @@
           onError={toast}
           onKeys={() => (tab = 'keys')}
           onCard={(id) => {
-            openCard = id
+            openCard = { id, tab: 'questions' }
             tab = 'interviews'
           }} />
       {/if}
@@ -264,6 +282,7 @@
     {/if}
   </main>
 </div>
+{/if}
 </div>
 <ResizeHandles />
 

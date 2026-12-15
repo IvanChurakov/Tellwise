@@ -44,8 +44,9 @@
     onCard: (id: string) => void
   } = $props()
 
-  const TABS = ['debrief', 'transcript', 'letter'] as const
-  let tab = $state<(typeof TABS)[number]>(untrack(() => (query ? 'transcript' : 'debrief')))
+  // Nobody to thank after a practice.
+  const TABS = $derived(summary.practice ? (['debrief', 'transcript'] as const) : (['debrief', 'transcript', 'letter'] as const))
+  let tab = $state<'debrief' | 'transcript' | 'letter'>(untrack(() => (query ? 'transcript' : 'debrief')))
   let session = $state<SavedSession | null>(null)
   let find = $state(untrack(() => query))
   /** Line the debrief pointed at. */
@@ -124,7 +125,7 @@
   <div>
     <h1>{summary.card ? summary.card.company.trim() || t('interview.untitled') : t('interview.no_card')}</h1>
     <p class="meta">
-      {summary.card ? [t(`stage.${summary.card.stage}`), summary.card.role.trim()].filter(Boolean).join(', ') : t('hist.no_card')}
+      {summary.card ? [summary.practice ? t('hist.practice') : t(`stage.${summary.card.stage}`), summary.card.role.trim()].filter(Boolean).join(', ') : t('hist.no_card')}
       <span class="when">{when}, {span(summary.ended_ms - summary.started_ms)}</span>
     </p>
   </div>
@@ -160,9 +161,9 @@
   {:else}
     <p class="lead">{debrief.summary}</p>
   {/if}
-  <p class="facts">
+  {#if !summary.practice}<p class="facts">
     {t('hist.share')} <b>{session.stats.my_share}%</b>{#if session.stats.questions}. {t('hist.questions')} <b>{session.stats.questions}</b>{/if}{#if session.stats.longest_answer_ms >= 1000}. {t('hist.longest')} <b>{span(session.stats.longest_answer_ms, true)}</b>{/if}.
-  </p>
+  </p>{/if}
   {#if debrief}
     {#if debrief.weak.length}
       <section>

@@ -1,12 +1,12 @@
 // Words for a saved conversation, shared by "History" and the card's "Conversations" tab.
 import { t } from '../i18n/index.svelte'
-import type { SessionCard } from '../ipc'
+import type { SessionSummary } from '../ipc'
 import { spanParts } from './history'
 
-/** "Acme, Технічна", or "Без картки". */
-export function title(card: SessionCard | null): string {
+/** "Acme, Технічна", "Acme, Тренування", or "Без картки". */
+export function title({ card, practice }: SessionSummary): string {
   if (!card) return t('interview.no_card')
-  return `${card.company.trim() || t('interview.untitled')}, ${t(`stage.${card.stage}`)}`
+  return `${card.company.trim() || t('interview.untitled')}, ${practice ? t('hist.practice') : t(`stage.${card.stage}`)}`
 }
 
 /** "47 хв", "1 год 5 хв"; with seconds for short spans when `exact`. */

@@ -102,7 +102,7 @@ fn numbered(lines: &[Line]) -> String {
         .join("\n")
 }
 
-fn context(system: String, profile: &Profile, stories: &[Story], card: Option<&Interview>) -> String {
+pub fn context(system: String, profile: &Profile, stories: &[Story], card: Option<&Interview>) -> String {
     let parts = [profile.system_text(), card.and_then(Interview::card_text), stories::block(stories)];
     std::iter::once(system).chain(parts.into_iter().flatten()).collect::<Vec<_>>().join("\n\n")
 }
@@ -134,7 +134,7 @@ fn build_letter_request(
     request(system, Vec::new(), task, object(json!({ "letter": { "type": "string" } })), 3_000)
 }
 
-fn cut(text: &str) -> String {
+pub fn cut(text: &str) -> String {
     let text = text.trim();
     if text.chars().count() <= MAX_QUOTE_CHARS {
         return text.to_owned();

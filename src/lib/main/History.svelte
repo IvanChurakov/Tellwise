@@ -118,7 +118,7 @@
           {#each g.items as s (s.id)}
             {@const hit = hits?.find((h) => h.id === s.id)}
             <button class="item" class:on={s.id === selected?.id} aria-current={s.id === selected?.id} onclick={() => (chosen = s.id)}>
-              <b>{title(s.card)}</b>
+              <b>{title(s)}</b>
               <span>{[when(s), span(s.ended_ms - s.started_ms)].join(', ')}</span>
               {#if hit?.snippet}
                 <span class="snippet">{#each highlight(hit.snippet, query) as p, i (i)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>

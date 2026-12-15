@@ -16,6 +16,7 @@ mod tray;
 mod jsonfile;
 mod llm;
 mod overlay;
+mod practice;
 mod prep;
 mod presets;
 mod privacy;
@@ -67,6 +68,7 @@ pub fn run() {
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
+        .manage(practice::Practice::default())
         .manage(history::Recorder::new(history::sessions_dir()))
         .setup(|app| {
             autostart::refresh();
@@ -143,6 +145,16 @@ pub fn run() {
             debrief::write_letter,
             debrief::add_weak_question,
             debrief::next_stage_card,
+            practice::practice_sources,
+            practice::practice_questions,
+            practice::practice_open,
+            practice::practice_listen,
+            practice::practice_cancel,
+            practice::practice_finish,
+            practice::practice_review,
+            practice::practice_summary,
+            practice::practice_close,
+            practice::save_practice_draft,
             cost::get_session_cost,
             key_check::check_api_key,
             key_check::open_key_console,

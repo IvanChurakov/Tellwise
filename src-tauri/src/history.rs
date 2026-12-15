@@ -68,6 +68,8 @@ pub struct Session {
     pub answers: Vec<SavedAnswer>,
     pub debrief: Option<Debrief>,
     pub letter: String,
+    /// Questions came from the app, not from an interviewer (see `crate::practice`).
+    pub practice: bool,
 }
 
 impl Session {
@@ -161,6 +163,7 @@ pub struct Summary {
     pub card: Option<SessionCard>,
     /// The debrief's conclusion, if there is one.
     pub conclusion: Option<String>,
+    pub practice: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -264,6 +267,14 @@ impl Recorder {
         if !id.is_empty() && cur.session.id == id { Ok(cur.session.clone()) } else { self.read(id) }
     }
 
+    /// Saves a conversation that is not the running one; returns its id.
+    pub fn add(&self, mut session: Session) -> Result<String, String> {
+        let _cur = self.lock();
+        session.id.clear();
+        self.write(&mut session)?;
+        Ok(session.id)
+    }
+
     /// Changes a saved conversation, the running one included.
     pub fn edit(&self, id: &str, f: impl FnOnce(&mut Session)) -> Result<(), String> {
         let mut cur = self.lock();
@@ -332,6 +343,7 @@ fn summary(s: &Session) -> Summary {
         ended_ms: s.ended_ms(),
         card: s.card.clone(),
         conclusion: s.debrief.as_ref().map(|d| d.summary.clone()),
+        practice: s.practice,
     }
 }
 
@@ -376,7 +388,7 @@ fn recorder(app: &AppHandle) -> tauri::State<'_, Recorder> {
     app.state::<Recorder>()
 }
 
-fn enabled(app: &AppHandle) -> bool {
+pub fn enabled(app: &AppHandle) -> bool {
     let state = app.state::<crate::overlay::AppState>();
     let s = state.settings.lock().unwrap_or_else(|p| p.into_inner());
     s.save_history

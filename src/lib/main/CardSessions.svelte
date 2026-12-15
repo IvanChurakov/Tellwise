@@ -56,7 +56,7 @@
       <button class="row" onclick={() => onSession(s.id)}>
         <span class="when">{formatWhen(localStamp(s.started_ms), new Date(), currentLang(), words)}</span>
         <span class="what">
-          <b>{span(s.ended_ms - s.started_ms)}{s.conclusion ? '' : `, ${t('hist.not_debriefed')}`}</b>
+          <b>{s.practice ? `${t('hist.practice')}, ` : ''}{span(s.ended_ms - s.started_ms)}{s.conclusion ? '' : `, ${t('hist.not_debriefed')}`}</b>
           {#if s.conclusion}<small>{s.conclusion}</small>{/if}
         </span>
         <span class="go"><Icon name="chevronRight" size={14} /></span>

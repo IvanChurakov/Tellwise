@@ -147,15 +147,16 @@ const debrief = () => ({
 })
 const saved = (id: string, startedMs: number, cardInfo: ReturnType<typeof sessionCard> | null, done: boolean) => ({
   id, card: cardInfo, lines: talk(startedMs), answers: [] as unknown[], debrief: done ? debrief() : null as ReturnType<typeof debrief> | null, letter: '',
-  started_ms: startedMs, ended_ms: startedMs + 2509_000, stats: { my_share: 58, questions: 3, longest_answer_ms: 190_000 },
+  started_ms: startedMs, ended_ms: startedMs + 2509_000, stats: { my_share: 58, questions: 3, longest_answer_ms: 190_000 }, practice: id === '0',
 })
 // ?sessions=none shows the empty screen, &history=off the one that explains it.
 let sessions = params.get('sessions') === 'none' ? [] : [
+  saved('0', now - 3600_000, sessionCard('a', 'Acme', 'technical'), true),
   saved('3', now - 3 * 3600_000, sessionCard('a', 'Acme', 'technical'), !params.has('fresh')),
   saved('2', now - 26 * 3600_000, null, false),
   saved('1', now - 12 * 86_400_000, sessionCard('gone', 'Globex', 'hr'), true),
 ]
-const summaries = () => sessions.map((s) => ({ id: s.id, started_ms: s.started_ms, ended_ms: s.ended_ms, card: s.card, conclusion: s.debrief?.summary ?? null }))
+const summaries = () => sessions.map((s) => ({ id: s.id, started_ms: s.started_ms, ended_ms: s.ended_ms, card: s.card, conclusion: s.debrief?.summary ?? null, practice: s.practice }))
 const sessionCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   debrief_session: async ({ id }) => {
     await later(1200)
@@ -166,6 +167,62 @@ const sessionCommands: Record<string, (args: Record<string, unknown>) => unknown
   add_weak_question: ({ id, index }) => {
     sessions = sessions.map((s) => (s.id === id && s.debrief ? { ...s, debrief: { ...s.debrief, weak: s.debrief.weak.map((w, i) => (i === index ? { ...w, added: true } : w)) } } : s))
     return null
+  },
+}
+
+// A practice answer: the words arrive one by one after "listen".
+const spoken = 'Well, first I would check pg_stat_statements to find which query is actually slow. Then, like, EXPLAIN with ANALYZE and BUFFERS on it, and, like, look at the row estimates. In our billing service that showed a missing index on the invoices table.'
+let speaking: ReturnType<typeof setInterval> | undefined
+let answered = 0
+const mark = (ok: boolean, note: string) => ({ ok, note })
+const practiceItem = (question: string, topic: string, question_id: string | null = null) => ({ question_id, topic, question })
+const practiceCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  practice_sources: () =>
+    params.get('prep') === 'none' ? { weak: [], undrafted: [] } : {
+      weak: [practiceItem('How would you track down a slow database query?', 'technical')],
+      undrafted: [practiceItem('Чи був випадок, коли ви не погодилися з рішенням команди?', 'experience', 'q3')],
+    },
+  practice_questions: async () => {
+    await later(900)
+    return [practiceItem('Tell me about a service you owned end to end.', 'experience'), practiceItem('Why Acme?', 'company')]
+  },
+  practice_open: () => later(300),
+  practice_listen: () => {
+    const words = spoken.split(' ')
+    const started_ms = Date.now() + 600
+    let n = 0
+    clearInterval(speaking)
+    if (params.has('silent')) return null
+    speaking = setInterval(() => {
+      if (n++ < words.length && Date.now() > started_ms) emit('practice://heard', { text: words.slice(0, n).join(' '), started_ms, error: null })
+    }, 120)
+    return null
+  },
+  practice_cancel: () => clearInterval(speaking),
+  practice_close: () => clearInterval(speaking),
+  practice_finish: async () => {
+    clearInterval(speaking)
+    await later(300)
+    return { text: spoken, duration_ms: 48_000, length: 'ok', fillers: [{ word: 'like', count: 2 }], many_fillers: true }
+  },
+  practice_review: async () => {
+    await later(1200)
+    if (params.has('noreview')) throw 'Немає зв’язку з Anthropic.'
+    const strong = answered++ % 2 === 0
+    return {
+      point: mark(strong, strong ? 'Одразу назвали інструмент.' : 'Суть прозвучала аж наприкінці.'),
+      structure: mark(true, 'Три кроки, легко стежити.'),
+      specifics: mark(false, 'Немає результату: було стільки-то, стало стільки-то.'),
+      strong,
+      gist: strong ? 'Порядок дій і справжній випадок' : 'Почали здалеку, суть наприкінці',
+      lead: strong ? 'Сильна відповідь: є порядок дій і справжній випадок. Скажіть, наскільки запит пришвидшився.' : 'Почніть із висновку, а тоді розкажіть, як до нього дійшли.',
+      better: 'I start with pg_stat_statements to find the worst query, then run EXPLAIN (ANALYZE, BUFFERS) on it. In our billing service that showed a missing index on invoices, and [на скільки пришвидшилося?].',
+      usd: 0.012,
+    }
+  },
+  practice_summary: async () => {
+    await later(900)
+    return 'Технічні відповіді чіткі й короткі. Найбільше допоможуть цифри результату: їх бракувало двічі.'
   },
 }
 
@@ -313,6 +370,7 @@ const answer =
       emit('sessions://changed', null)
       return out
     }
+    if (cmd in practiceCommands) return practiceCommands[cmd](args)
     if (cmd in storyCommands) {
       const out = storyCommands[cmd](args)
       emit('stories://changed', stories)

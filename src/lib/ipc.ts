@@ -528,6 +528,8 @@ export interface SessionSummary {
   card: SessionCard | null
   /** The debrief's conclusion; null before a debrief. */
   conclusion: string | null
+  /** The app asked the questions. */
+  practice: boolean
 }
 export interface WeakAnswer {
   topic: Topic
@@ -578,5 +580,60 @@ export const writeLetter = (id: string, language: SttLanguage) => invoke<string>
 export const saveLetter = (id: string, text: string) => invoke<void>('save_letter', { id, text })
 export const addWeakQuestion = (id: string, index: number) => invoke<void>('add_weak_question', { id, index })
 export const nextStageCard = (interviewId: string) => invoke<Interview>('next_stage_card', { interviewId })
+
+// ---- practice --------------------------------------------------------------------------------
+
+export interface PracticeItem {
+  /** The card's question it came from. */
+  question_id: string | null
+  topic: Topic
+  question: string
+}
+export interface PracticeSources {
+  /** Answers that went badly in conversations or practice. */
+  weak: PracticeItem[]
+  undrafted: PracticeItem[]
+}
+/** An answer as recognised, with the numbers computed on this computer. */
+export interface Heard {
+  /** Empty: nothing was recognised. */
+  text: string
+  duration_ms: number
+  length: 'short' | 'ok' | 'long'
+  fillers: { word: string; count: number }[]
+  many_fillers: boolean
+}
+export interface Mark {
+  ok: boolean
+  note: string
+}
+export interface PracticeReview {
+  point: Mark
+  structure: Mark
+  specifics: Mark
+  strong: boolean
+  gist: string
+  lead: string
+  /** Missing facts are asked for in [brackets]. */
+  better: string
+  usd: number
+}
+export const practiceSources = (interviewId: string) => invoke<PracticeSources>('practice_sources', { interviewId })
+/** Claude's questions for a whole interview, none of `asked`. */
+export const practiceQuestions = (interviewId: string, count: number, asked: string[]) =>
+  invoke<PracticeItem[]>('practice_questions', { interviewId, count, asked })
+export const practiceOpen = (interviewId: string) => invoke<void>('practice_open', { interviewId })
+/** Turns the microphone on for one answer. */
+export const practiceListen = () => invoke<void>('practice_listen')
+export const practiceCancel = () => invoke<void>('practice_cancel')
+export const practiceFinish = (item: PracticeItem) => invoke<Heard>('practice_finish', { item })
+export const practiceReview = (question: string) => invoke<PracticeReview>('practice_review', { question })
+export const practiceSummary = () => invoke<string>('practice_summary')
+export const practiceClose = () => invoke<void>('practice_close')
+export const savePracticeDraft = (interviewId: string, item: PracticeItem, answer: string) =>
+  invoke<void>('save_practice_draft', { interviewId, item, answer })
+/** The answer so far; with `error` the microphone is already off. */
+export const onPracticeHeard = (cb: (h: { text: string; started_ms: number | null; error: string | null }) => void) =>
+  listen<{ text: string; started_ms: number | null; error: string | null }>('practice://heard', (e) => cb(e.payload))
 /** A conversation was added, changed or deleted. */
 export const onSessions = (cb: () => void) => listen<null>('sessions://changed', () => cb())
