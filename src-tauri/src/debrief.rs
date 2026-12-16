@@ -10,8 +10,7 @@ use crate::{
     history::{self, Line, Recorder, Session, local},
     i18n,
     interviews::{self, Interview, InterviewStore},
-    prep::{self, DraftQuestion, Topic, ask_json, client, object, request},
-    presets::DEFAULT_MODEL,
+    prep::{self, DraftQuestion, Topic, ask_json, ensure_model, object, request},
     profile::{Profile, ProfileStore},
     stories::{self, Story, StoryStore},
     stt::{SttLanguage, Speaker},
@@ -196,7 +195,7 @@ fn card_of(app: &AppHandle, session: &Session) -> Option<Interview> {
 /// Writes the debrief into the conversation; returns what it cost, in USD.
 #[tauri::command]
 pub async fn debrief_session(app: AppHandle, id: String) -> Result<f64, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let session = app.state::<Recorder>().load(&id)?;
     if session.lines.is_empty() {
         return Err(i18n::t("export.err_empty"));
@@ -207,19 +206,19 @@ pub async fn debrief_session(app: AppHandle, id: String) -> Result<f64, String> 
         card_of(&app, &session).as_ref(),
         &session.lines,
     );
-    let (raw, usage) = ask_json::<RawDebrief>(&client, &body).await?;
+    let (raw, usd) = ask_json::<RawDebrief>(&app, &body).await?;
     let debrief = resolve(raw, &session.lines);
     app.state::<Recorder>().edit(&id, |s| s.debrief = Some(debrief))?;
     history::emit(&app);
-    Ok(crate::cost::usd(DEFAULT_MODEL, &usage))
+    Ok(usd)
 }
 
 #[tauri::command]
 pub async fn write_letter(app: AppHandle, id: String, language: SttLanguage) -> Result<String, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let session = app.state::<Recorder>().load(&id)?;
     let body = build_letter_request(&app.state::<ProfileStore>().get(), card_of(&app, &session).as_ref(), &session, language);
-    let (raw, _) = ask_json::<RawLetter>(&client, &body).await?;
+    let (raw, _) = ask_json::<RawLetter>(&app, &body).await?;
     let letter = raw.letter.trim().to_owned();
     app.state::<Recorder>().edit(&id, |s| s.letter = letter.clone())?;
     Ok(letter)

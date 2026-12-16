@@ -6,24 +6,16 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::llm::claude::Usage;
+use crate::llm::{
+    claude::Usage,
+    models::{self, Price},
+};
 
 pub const EVT_COST: &str = "cost://changed";
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Price {
-    pub input: f64,
-    pub output: f64,
-    pub cache_read: f64,
-}
-
 /// Unknown models are priced like the default model.
-pub fn price(model: &str) -> Price {
-    match model {
-        "claude-opus-5-5" => Price { input: 4.0, output: 20.0, cache_read: 0.20 },
-        "claude-haiku-5-5" => Price { input: 0.10, output: 0.50, cache_read: 0.01 },
-        _ => Price { input: 2.0, output: 10.0, cache_read: 0.10 },
-    }
+fn price(model: &str) -> Price {
+    models::find(model).unwrap_or(&models::MODELS[0]).price()
 }
 
 pub fn usd(model: &str, u: &Usage) -> f64 {

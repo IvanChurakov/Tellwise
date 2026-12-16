@@ -10,6 +10,7 @@
     setActivePreset,
     type PresetsSnapshot,
     onAnswerDelta,
+    onAnswerSwitched,
     onAnswerDone,
     onAnswerError,
     onAnswerStart,
@@ -68,6 +69,8 @@
     text: string
     status: Status
     note: string | null
+    /** Says that another model took over, and why. */
+    switched: string | null
     /** Title of the user's story it relies on. */
     source: string | null
     /** Kept on the cheat sheet until the session is cleared. */
@@ -245,7 +248,7 @@
         pinnedToBottom = true
         startedAt = performance.now()
         elapsedSecs = 0
-        answers.push({ ...e, text: '', status: 'streaming', note: null, source: null, pinned: false })
+        answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false })
         // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
         if (e.trigger === 'auto' && tab === 'sheet') unseen = true
         else show('answer')
@@ -259,6 +262,14 @@
         pendingId = e.id
         pending += e.text
         if (!frame) frame = requestAnimationFrame(flush)
+      }),
+      onAnswerSwitched((e) => {
+        const a = byId(e.id)
+        if (!a) return
+        // What the first model wrote goes, also what has not reached the screen yet.
+        if (pendingId === e.id) pending = ''
+        Object.assign(a, { text: '', source: null, model: e.model, switched: e.note })
+        pinnedToBottom = true
       }),
       onAnswerSource((e) => {
         const a = byId(e.id)
@@ -396,6 +407,7 @@
       {#if answer.question && answer.trigger !== 'manual'}
         <p class="question">«{answer.question}»</p>
       {/if}
+      {#if answer.switched}<p class="switched" role="status">{answer.switched}</p>{/if}
       {#if answer.source}<p class="source">{t('answer.source', { title: answer.source })}</p>{/if}
       <div class="md" class:streaming={answer.status === 'streaming'}>
         {#each blocks as block, i (i)}
@@ -880,6 +892,11 @@
     background: var(--code-bg);
     overflow-x: auto;
     line-height: 1.55;
+  }
+  .switched {
+    margin: 0 0 9px;
+    color: var(--warn);
+    font-size: 12px;
   }
   .codeblock {
     position: relative;

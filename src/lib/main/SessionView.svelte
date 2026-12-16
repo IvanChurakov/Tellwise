@@ -110,12 +110,12 @@
     run(async () => {
       const [i, r] = await Promise.all([getInterviews(), getReadiness()])
       cardIds = i.interviews.map((c) => c.id)
-      hasKey = r.anthropic_key
+      hasKey = r.prep_ready
     })
     const unlisten = [
       onSessions(load),
       onInterviews((i) => (cardIds = i.interviews.map((c) => c.id))),
-      onReadiness((r) => (hasKey = r.anthropic_key)),
+      onReadiness((r) => (hasKey = r.prep_ready)),
     ]
     return () => unlisten.forEach((p) => p.then((f) => f()))
   })

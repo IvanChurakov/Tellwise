@@ -66,7 +66,7 @@
       id,
       name: t('presets.new'),
       prompt: t('presets.new_prompt'),
-      model: snapshot.models[0]?.id ?? 'claude-sonnet-5-5',
+      model: '',
       max_tokens: 1024,
       effort: 'low',
       length: 'concise',
@@ -130,9 +130,10 @@
     <textarea value={draft.prompt} oninput={(e) => edit('prompt', e.currentTarget.value)}></textarea>
   </label>
   <div class="grid">
-    <label class="field">
+    <label class="field" title={t('presets.model_tip')}>
       <span>{t('presets.model')}</span>
       <select value={draft.model} onchange={(e) => edit('model', e.currentTarget.value)}>
+        <option value="">{t('presets.by_order')}</option>
         {#each snapshot.models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
       </select>
     </label>
@@ -225,6 +226,10 @@
     gap: 8px;
     padding: 0 14px 8px;
     font-size: 12px;
+  }
+  .check input {
+    flex: none;
+    width: auto;
   }
   .row {
     display: flex;

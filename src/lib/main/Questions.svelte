@@ -67,9 +67,9 @@
 
   onMount(() => {
     getReadiness()
-      .then((r) => (hasKey = r.anthropic_key))
+      .then((r) => (hasKey = r.prep_ready))
       .catch(() => {})
-    const unlisten = onReadiness((r) => (hasKey = r.anthropic_key))
+    const unlisten = onReadiness((r) => (hasKey = r.prep_ready))
     return () => {
       unlisten.then((f) => f())
     }

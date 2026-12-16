@@ -1,6 +1,6 @@
 // What the pre-start check concludes from readiness, key checks and levels. Only recognition
 // can block the start: without it there is nothing to listen with.
-import type { KeyCheck, Readiness } from '../ipc'
+import type { KeyCheck, Readiness, SecretName, SttProviderKind } from '../ipc'
 
 export type CheckResult = KeyCheck | 'checking' | undefined
 export type KeyState = 'ok' | 'checking' | 'unchecked' | 'no_key' | 'bad_key'
@@ -15,13 +15,20 @@ function keyState(hasKey: boolean, check: CheckResult): KeyState {
   return 'unchecked' // No network: the key may still be fine.
 }
 
-export function recognitionState(r: Readiness, deepgram: CheckResult): RecognitionState {
-  if (r.provider === 'whisper') return r.whisper_model_ready ? 'ok' : 'no_model'
-  return keyState(r.deepgram_key, deepgram)
+/** The key the engine that listens now needs. */
+export function engineKey(provider: SttProviderKind): SecretName | null {
+  return { deepgram: 'deepgram', gemini: 'google', whisper: null }[provider] as SecretName | null
 }
 
-export function claudeState(r: Readiness, anthropic: CheckResult): KeyState {
-  return keyState(r.anthropic_key, anthropic)
+/** `check`: the result for that key. */
+export function recognitionState(r: Readiness, check: CheckResult): RecognitionState {
+  if (r.provider === 'whisper') return r.whisper_model_ready ? 'ok' : 'no_model'
+  return keyState(r.provider === 'gemini' ? r.google_key : r.deepgram_key, check)
+}
+
+/** `check`: the result for the key of the model that answers now. */
+export function answerState(r: Readiness, check: CheckResult): KeyState {
+  return keyState(r.answer_key !== null, check)
 }
 
 export function canStart(recognition: RecognitionState): boolean {

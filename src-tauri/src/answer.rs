@@ -11,13 +11,15 @@ use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
 use crate::{
     conversation::{ContextWindow, is_question},
     llm::{
-        claude::{ClaudeClient, LlmEvent, Usage},
+        claude::Usage,
+        models,
+        relay::{RelayEvent, relay},
         source::SourceTag,
         prompt::{self, Task, build_request, build_summary_request},
     },
+    order::{self, Group},
     overlay::{AppState, warn},
-    presets::{MODELS, Preset, PresetError, PresetStore},
-    secrets::{self, SecretName},
+    presets::{Preset, PresetError, PresetStore},
     session::SessionManager,
     settings::{AnswerSettings, AutoSensitivity},
     transcript::now_ms,
@@ -27,6 +29,8 @@ pub const EVT_START: &str = "answer://start";
 pub const EVT_DELTA: &str = "answer://delta";
 /// The answer is built on one of the user's stories: `{ id, title }`.
 pub const EVT_SOURCE: &str = "answer://source";
+/// Another model took over and starts from the beginning: `{ id, model, note }`.
+pub const EVT_SWITCHED: &str = "answer://switched";
 pub const EVT_DONE: &str = "answer://done";
 /// A detected question is waiting out the debounce: `{ question }`, or `null` when it was
 /// answered, replaced or cancelled.
@@ -73,6 +77,13 @@ struct DeltaEvent {
 struct SourceEvent {
     id: u64,
     title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SwitchedEvent {
+    id: u64,
+    model: String,
+    note: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,27 +257,25 @@ pub fn on_cleared(app: &AppHandle) {
 
 // ---- generation -----------------------------------------------------------------------------
 
-/// The Anthropic key, or a message to the user about why there is none.
-fn api_key(app: &AppHandle, trigger: Trigger) -> Option<String> {
-    match secrets::get(SecretName::Anthropic) {
-        Ok(Some(k)) => return Some(k),
-        Ok(None) => {
-            // Auto answers stay quiet: the overlay already shows "no Anthropic key" (readiness).
-            if trigger != Trigger::Auto {
-                crate::overlay::warn_with(app, i18n::t("answer.err_no_key"), Some("setup"));
-            }
-        }
-        Err(e) => warn(app, i18n::tf("answer.err_read_key", &[("e", &e)])),
+fn active_preset(app: &AppHandle) -> Preset {
+    let m = manager(app);
+    let p = lock(&m.presets);
+    p.active().clone()
+}
+
+/// No model can answer: there is no key for any of them.
+fn no_model(app: &AppHandle, trigger: Trigger) {
+    // Auto answers stay quiet: the overlay already shows this (readiness).
+    if trigger != Trigger::Auto {
+        crate::overlay::warn_with(app, i18n::t("answer.err_no_key"), Some("setup"));
     }
-    None
 }
 
 fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>, images: Vec<String>) {
-    let Some(api_key) = api_key(app, trigger) else { return };
-    let preset = {
-        let m = manager(app);
-        let p = lock(&m.presets);
-        p.active().clone()
+    let preset = active_preset(app);
+    let candidates = order::plan(app, Group::Live, &preset.model);
+    let Some(first) = candidates.first().map(|c| c.model) else {
+        return no_model(app, trigger);
     };
     let (closed, open) = {
         let session = app.state::<SessionManager>();
@@ -298,22 +307,20 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     emit(
         app,
         EVT_START,
-        StartEvent { id, trigger, preset: preset.name.clone(), model: preset.model.clone(), question: question.clone() },
+        StartEvent { id, trigger, preset: preset.name.clone(), model: first.label.into(), question: question.clone() },
     );
 
     let task_app = app.clone();
     let preset_name = preset.name.clone();
-    let model = preset.model.clone();
     let history_question = history_question(&task);
     remember(&mut inner.asked, Asked { id, trigger, task, question, images });
     let handle = tauri::async_runtime::spawn(async move {
-        let client = ClaudeClient::new(api_key.clone());
         let delta_app = task_app.clone();
         let mut full_text = String::new();
-        let mut tag = SourceTag::new(titles);
-        let result = client
-            .stream(&body, |event| {
-                if let LlmEvent::TextDelta(text) = event {
+        let mut tag = SourceTag::new(titles.clone());
+        let fail_app = task_app.clone();
+        let result = relay(&candidates, &body, true, |m, e| order::model_failed(&fail_app, m, e), |event| match event {
+                RelayEvent::Text(text) => {
                     let chunk = tag.push(&text);
                     if let Some(title) = chunk.source {
                         emit(&delta_app, EVT_SOURCE, SourceEvent { id, title });
@@ -322,6 +329,13 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
                         full_text.push_str(&chunk.text);
                         emit(&delta_app, EVT_DELTA, DeltaEvent { id, text: chunk.text });
                     }
+                }
+                RelayEvent::Switched { from, to, error, had_text } => {
+                    full_text.clear();
+                    tag = SourceTag::new(titles.clone());
+                    let key = if had_text { "switch.rewritten" } else { "switch.answered" };
+                    let note = i18n::tf(key, &[("to", &to.label), ("from", &from.label), ("reason", &order::reason(error))]);
+                    emit(&delta_app, EVT_SWITCHED, SwitchedEvent { id, model: to.label.into(), note });
                 }
             })
             .await;
@@ -332,10 +346,12 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         }
         crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &full_text);
         match result {
-            Ok(outcome) => {
-                crate::cost::add(&task_app, &model, &outcome.usage);
+            Ok(done) => {
+                let outcome = done.outcome;
+                crate::cost::add(&task_app, done.model.id, &outcome.usage);
                 log::info!(
-                    "answer {id}: {:?}, in {} (cache read {}, write {}), out {}",
+                    "answer {id} ({}): {:?}, in {} (cache read {}, write {}), out {}",
+                    done.model.id,
                     outcome.stop_reason,
                     outcome.usage.input_tokens,
                     outcome.usage.cache_read_input_tokens,
@@ -348,10 +364,13 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
                     DoneEvent { id, stop_reason: outcome.stop_reason, stopped: false, usage: outcome.usage },
                 );
             }
-            Err(e) => emit(&task_app, EVT_ERROR, ErrorEvent { id, message: e.to_string() }),
+            Err(e) => {
+                let message = e.map(|e| e.to_string()).unwrap_or_default();
+                emit(&task_app, EVT_ERROR, ErrorEvent { id, message });
+            }
         }
         finish(&task_app, id);
-        maybe_summarise(&task_app, api_key);
+        maybe_summarise(&task_app);
     });
     inner.current = Some((id, handle));
 }
@@ -379,7 +398,7 @@ fn finish(app: &AppHandle, id: u64) {
 }
 
 /// Folds old transcript into the summary in the background when the verbatim part is large.
-fn maybe_summarise(app: &AppHandle, api_key: String) {
+fn maybe_summarise(app: &AppHandle) {
     let closed = {
         let session = app.state::<SessionManager>();
         let store = session.transcript();
@@ -400,26 +419,25 @@ fn maybe_summarise(app: &AppHandle, api_key: String) {
     tauri::async_runtime::spawn(async move {
         let body = build_summary_request(job.previous.as_deref(), &job.lines);
         let mut text = String::new();
-        let result = ClaudeClient::new(api_key)
-            .stream(&body, |e| {
-                if let LlmEvent::TextDelta(t) = e {
-                    text.push_str(&t);
-                }
-            })
-            .await;
+        let candidates = order::plan_summary(&app);
+        let result = relay(&candidates, &body, false, |m, e| order::model_failed(&app, m, e), |e| match e {
+            RelayEvent::Text(t) => text.push_str(&t),
+            RelayEvent::Switched { .. } => text.clear(),
+        })
+        .await;
         let m = manager(&app);
         let mut inner = lock(&m.inner);
         inner.summarising = false;
         match result {
-            Ok(outcome) => {
-                crate::cost::add(&app, prompt::SUMMARY_MODEL, &outcome.usage);
+            Ok(done) => {
+                crate::cost::add(&app, done.model.id, &done.outcome.usage);
                 if text.trim().is_empty() {
                     log::warn!("summary came back empty");
                 } else {
                     inner.window.apply_summary(job.upto, text);
                 }
             }
-            Err(e) => log::warn!("summary failed: {e}"),
+            Err(e) => log::warn!("summary failed: {}", e.map(|e| e.to_string()).unwrap_or_default()),
         }
     });
 }
@@ -450,7 +468,7 @@ fn snapshot(store: &PresetStore) -> PresetsSnapshot {
     PresetsSnapshot {
         presets: store.list().to_vec(),
         active_id: store.active().id.clone(),
-        models: MODELS.iter().map(|(id, label)| ModelOption { id, label: crate::presets::model_label(id, label) }).collect(),
+        models: models::MODELS.iter().map(|m| ModelOption { id: m.id, label: m.label.into() }).collect(),
     }
 }
 
@@ -541,7 +559,8 @@ pub fn send_pending_screenshots(app: &AppHandle, note: Option<String>) -> bool {
     if !crate::screenshot::has_pending(app) {
         return false;
     }
-    if api_key(app, Trigger::Screenshot).is_none() {
+    if order::usable_models(app, Group::Live, &active_preset(app).model).is_empty() {
+        no_model(app, Trigger::Screenshot);
         return true;
     }
     let images: Vec<String> = crate::screenshot::take_pending(app).into_iter().map(|i| i.jpeg_base64).collect();

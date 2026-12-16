@@ -70,11 +70,8 @@ export const onHotkey = (cb: (action: HotkeyAction) => void): Promise<UnlistenFn
 
 // ---- keys ----------------------------------------------------------------------------------
 
-export type SecretName = 'anthropic' | 'deepgram'
-export interface KeyStatus {
-  anthropic: boolean
-  deepgram: boolean
-}
+export type SecretName = 'anthropic' | 'deepgram' | 'google'
+export type KeyStatus = Record<SecretName, boolean>
 export const apiKeyStatus = () => invoke<KeyStatus>('api_key_status')
 export const setApiKey = (name: SecretName, value: string) =>
   invoke<void>('set_api_key', { name, value })
@@ -113,7 +110,7 @@ export interface AudioDevices {
   inputs: AudioDeviceInfo[]
   outputs: AudioDeviceInfo[]
 }
-export type SttProviderKind = 'deepgram' | 'whisper'
+export type SttProviderKind = 'deepgram' | 'whisper' | 'gemini'
 
 export interface AudioConfig {
   mic_device: string | null
@@ -253,6 +250,9 @@ export const onAnswerStart = (cb: (e: AnswerStart) => void): Promise<UnlistenFn>
   listen<AnswerStart>('answer://start', (e) => cb(e.payload))
 export const onAnswerDelta = (cb: (e: AnswerDelta) => void): Promise<UnlistenFn> =>
   listen<AnswerDelta>('answer://delta', (e) => cb(e.payload))
+/** Another model took over and starts the answer from the beginning. */
+export const onAnswerSwitched = (cb: (e: { id: number; model: string; note: string }) => void): Promise<UnlistenFn> =>
+  listen<{ id: number; model: string; note: string }>('answer://switched', (e) => cb(e.payload))
 export const onAnswerDone = (cb: (e: AnswerDone) => void): Promise<UnlistenFn> =>
   listen<AnswerDone>('answer://done', (e) => cb(e.payload))
 export const onAnswerError = (cb: (e: AnswerError) => void): Promise<UnlistenFn> =>
@@ -371,14 +371,44 @@ export const onHotkeysChanged = (cb: (map: HotkeyMap) => void) =>
 // ---- readiness -------------------------------------------------------------------------------
 
 export interface Readiness {
+  /** The engine that would listen now. */
   provider: SttProviderKind
   deepgram_key: boolean
+  google_key: boolean
   anthropic_key: boolean
   whisper_model_ready: boolean
   listen_ready: boolean
+  /** The model that would answer now; null: no key for any of them. */
+  answer_model: string | null
+  answer_key: SecretName | null
+  /** Preparation, debrief and practice have a model with a key. */
+  prep_ready: boolean
 }
 export const getReadiness = () => invoke<Readiness>('get_readiness')
 export const onReadiness = (cb: (r: Readiness) => void) => listen<Readiness>('readiness://changed', (e) => cb(e.payload))
+
+// ---- which model or engine works, in what order ------------------------------------------------
+
+export interface OrderCard {
+  id: string
+  label: string
+  /** A rough hour of interview; 0: on this computer. */
+  usd_per_hour: number
+  free_tier: boolean
+  state: 'ok' | 'no_key' | 'bad_key' | 'limit' | 'busy' | 'no_model'
+  /** When a limit ends. */
+  until_ms: number | null
+}
+export interface OrderGroup {
+  id: 'live' | 'prep' | 'voice'
+  /** Most wanted first. */
+  on: OrderCard[]
+  off: OrderCard[]
+}
+export const getOrder = () => invoke<OrderGroup[]>('get_order')
+export const setOrder = (group: OrderGroup['id'], ids: string[]) => invoke<void>('set_order', { group, ids })
+export const onOrder = (cb: (g: OrderGroup[]) => void) => listen<OrderGroup[]>('order://changed', (e) => cb(e.payload))
+
 export const openOnboarding = () => invoke<void>('open_onboarding')
 
 // ---- setup wizard ----------------------------------------------------------------------------

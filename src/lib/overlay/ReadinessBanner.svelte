@@ -9,9 +9,9 @@
     if (!readiness) return []
     const out: string[] = []
     if (!readiness.listen_ready) {
-      out.push(readiness.provider === 'deepgram' ? t('ready.no_deepgram') : t('ready.no_whisper_model'))
+      out.push(readiness.provider === 'whisper' ? t('ready.no_whisper_model') : t('ready.no_deepgram', { service: readiness.provider === 'gemini' ? 'Google' : 'Deepgram' }))
     }
-    if (!readiness.anthropic_key) out.push(t('ready.no_anthropic'))
+    if (!readiness.answer_model) out.push(t('ready.no_anthropic'))
     return out
   })
 </script>

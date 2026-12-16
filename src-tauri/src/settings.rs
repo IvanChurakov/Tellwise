@@ -137,6 +137,8 @@ pub enum SttProviderKind {
     #[default]
     Deepgram,
     Whisper,
+    /// Google's live transcription.
+    Gemini,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +233,8 @@ pub struct Settings {
     pub stt: SttSettings,
     pub answer: AnswerSettings,
     pub screenshot: ScreenshotSettings,
+    /// Which models and engines work, in what order; `stt.provider` is its first engine.
+    pub order: crate::order::OrderSettings,
 }
 
 impl Default for Settings {
@@ -253,6 +257,7 @@ impl Default for Settings {
             stt: SttSettings::default(),
             answer: AnswerSettings::default(),
             screenshot: ScreenshotSettings::default(),
+            order: crate::order::OrderSettings::default(),
         }
     }
 }
@@ -277,6 +282,8 @@ pub fn load(path: &Path) -> Settings {
     s.text_scale = step_text_scale(s.text_scale, 0);
     s.answer_scale = step_answer_scale(s.answer_scale, 0);
     s.layout.transcript_share = clamp_share(s.layout.transcript_share);
+    s.order.normalise(s.stt.provider);
+    s.stt.provider = s.order.voice[0];
     s
 }
 
@@ -382,6 +389,23 @@ mod tests {
         assert_eq!(s.window, None);
     }
 
+    /// Loading fills in the order of engines.
+    fn with_engine(mut s: Settings) -> Settings {
+        s.order.normalise(s.stt.provider);
+        s
+    }
+
+    #[test]
+    fn the_order_starts_with_the_engine_of_an_older_file() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        write(&path, r#"{"stt":{"provider":"whisper"}}"#);
+        assert_eq!(load(&path).order.voice, [SttProviderKind::Whisper]);
+        write(&path, r#"{"stt":{"provider":"whisper"},"order":{"voice":["gemini","whisper"]}}"#);
+        let s = load(&path);
+        assert_eq!((s.stt.provider, s.order.voice.len()), (SttProviderKind::Gemini, 2));
+    }
+
     #[test]
     fn roundtrip_preserves_values() {
         let dir = tempdir().unwrap();
@@ -394,7 +418,7 @@ mod tests {
             ..Default::default()
         };
         save(&path, &s).unwrap();
-        assert_eq!(load(&path), s);
+        assert_eq!(load(&path), with_engine(s));
     }
 
     #[test]
@@ -411,7 +435,7 @@ mod tests {
         let path = dir.path().join("settings.json");
         write(&path, "{ not json");
         let s = load(&path);
-        assert_eq!(s, Settings::default());
+        assert_eq!(s, with_engine(Settings::default()));
         let bak = dir.path().join("settings.json.bak");
         assert_eq!(fs::read_to_string(bak).unwrap(), "{ not json");
     }

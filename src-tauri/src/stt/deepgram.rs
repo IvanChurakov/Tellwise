@@ -184,6 +184,7 @@ enum PumpEnd {
 
 enum ConnectError {
     Fatal(String),
+    Limit(String),
     Retry(String),
 }
 
@@ -213,6 +214,10 @@ impl Session {
                 }
                 Err(ConnectError::Fatal(msg)) => {
                     self.emit(SttEvent::Fatal(msg));
+                    return;
+                }
+                Err(ConnectError::Limit(msg)) => {
+                    self.emit(SttEvent::Limit(msg));
                     return;
                 }
                 Err(ConnectError::Retry(reason)) => reason,
@@ -274,7 +279,7 @@ impl Session {
                 Err(match status.as_u16() {
                     401 | 403 => ConnectError::Fatal(crate::i18n::t("deepgram.err_unauthorized")),
                     400 => ConnectError::Fatal(crate::i18n::tf("deepgram.err_bad_request", &[("body", &body)])),
-                    402 => ConnectError::Fatal(crate::i18n::t("deepgram.err_payment")),
+                    402 => ConnectError::Limit(crate::i18n::t("deepgram.err_payment")),
                     _ => ConnectError::Retry(format!("HTTP {status}: {body}")),
                 })
             }

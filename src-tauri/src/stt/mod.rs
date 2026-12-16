@@ -4,6 +4,7 @@
 
 pub mod cleanup;
 pub mod deepgram;
+pub mod gemini;
 pub mod vad;
 pub mod whisper;
 pub mod whisper_model;
@@ -43,6 +44,8 @@ pub enum SttEvent {
     Warning(String),
     /// Unrecoverable (bad key, rejected parameters); the session has ended.
     Fatal(String),
+    /// The service's limit or the money on the account ran out; the session has ended.
+    Limit(String),
 }
 
 pub type SessionFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
@@ -51,7 +54,7 @@ pub trait SttProvider: Send + Sync {
     fn name(&self) -> &'static str;
 
     /// Builds the session future. It runs until `audio` is closed (then finishes the stream
-    /// gracefully) or a fatal error occurs (then sends `SttEvent::Fatal`).
+    /// gracefully) or a fatal error occurs (then sends `SttEvent::Fatal` or `Limit`).
     fn session(
         &self,
         language: SttLanguage,

@@ -51,8 +51,8 @@
   let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
   let models = $state<WhisperModelInfo[]>([])
   let progress = $state<DownloadProgress | null>(null)
-  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
-  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '' })
+  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false, google: false })
+  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '', google: '' })
   let readiness = $state<Readiness | null>(null)
   let protect = $state(true)
   let levels = $state({ me: 0, them: 0 })
@@ -147,9 +147,32 @@
   const mainKeys: HotkeyAction[] = ['toggle_visibility', 'toggle_pause', 'answer_now', 'screenshot_region', 'stop_generation']
   const engines: { value: SttProviderKind; desc: MsgKey }[] = [
     { value: 'deepgram', desc: 'wiz.deepgram_desc' },
+    { value: 'gemini', desc: 'wiz.gemini_desc' },
     { value: 'whisper', desc: 'wiz.whisper_desc' },
   ]
 </script>
+
+{#snippet keyField(name: SecretName, label: string, site: string)}
+  <div class="key">
+    <span class="label">{label}</span>
+    {#if keys[name]}
+      <span class="ok">{t('common.saved')}</span>
+    {:else}
+      <div class="key-row">
+        <input
+          type="password"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder={t('menu.key_placeholder')}
+          aria-label={label}
+          bind:value={keyDraft[name]}
+          onkeydown={(e) => e.key === 'Enter' && saveKey(name)} />
+        <button onclick={() => saveKey(name)} disabled={!keyDraft[name].trim()}>{t('common.save')}</button>
+      </div>
+      <p class="hint">{t('wiz.key_where', { site })}</p>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="window">
   <WindowTitleBar title={t('window.onboarding_title')} />
@@ -206,30 +229,15 @@
                 class="card"
                 class:selected={config.provider === e.value}
                 onclick={() => updateConfig({ provider: e.value })}>
-                <strong>{e.value === 'deepgram' ? 'Deepgram' : 'Whisper'}</strong>
+                <strong>{{ deepgram: 'Deepgram', gemini: 'Gemini Transcribe', whisper: 'Whisper' }[e.value]}</strong>
                 <span>{t(e.desc)}</span>
               </button>
             {/each}
           </div>
           {#if config.provider === 'deepgram'}
-            <div class="key">
-              <span class="label">{t('wiz.deepgram_key')}</span>
-              {#if keys.deepgram}
-                <span class="ok">{t('common.saved')}</span>
-              {:else}
-                <div class="key-row">
-                  <input
-                    type="password"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder={t('menu.key_placeholder')}
-                    bind:value={keyDraft.deepgram}
-                    onkeydown={(e) => e.key === 'Enter' && saveKey('deepgram')} />
-                  <button onclick={() => saveKey('deepgram')} disabled={!keyDraft.deepgram.trim()}>{t('common.save')}</button>
-                </div>
-                <p class="hint">{t('wiz.key_where', { site: 'console.deepgram.com' })}</p>
-              {/if}
-            </div>
+            {@render keyField('deepgram', t('wiz.deepgram_key'), 'console.deepgram.com')}
+          {:else if config.provider === 'gemini'}
+            {@render keyField('google', t('wiz.google_key'), 'aistudio.google.com/apikey')}
           {:else}
             <label class="field">
               <span class="label">{t('menu.whisper_model')}</span>
@@ -289,32 +297,17 @@
       {:else if step === 4}
         <h1>{t('wiz.claude_title')}</h1>
         <p class="lead">{t('wiz.claude_text')}</p>
-        <div class="key">
-          <span class="label">{t('wiz.anthropic_key')}</span>
-          {#if keys.anthropic}
-            <span class="ok">{t('common.saved')}</span>
-          {:else}
-            <div class="key-row">
-              <input
-                type="password"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder={t('menu.key_placeholder')}
-                bind:value={keyDraft.anthropic}
-                onkeydown={(e) => e.key === 'Enter' && saveKey('anthropic')} />
-              <button onclick={() => saveKey('anthropic')} disabled={!keyDraft.anthropic.trim()}>{t('common.save')}</button>
-            </div>
-            <p class="hint">{t('wiz.key_where', { site: 'console.anthropic.com' })}</p>
-          {/if}
-        </div>
+        {@render keyField('anthropic', t('wiz.anthropic_key'), 'console.anthropic.com')}
+        {@render keyField('google', t('wiz.google_key'), 'aistudio.google.com/apikey')}
+        <p class="hint">{t('keys.google_free')}</p>
       {:else}
         <h1>{t('wiz.done_title')}</h1>
         <ul class="checks">
           <li class:good={readiness?.listen_ready}>
             <span>{t('wiz.check_stt')}</span><span>{readiness?.listen_ready ? t('wiz.ok') : t('wiz.missing')}</span>
           </li>
-          <li class:good={readiness?.anthropic_key}>
-            <span>{t('wiz.check_claude')}</span><span>{readiness?.anthropic_key ? t('wiz.ok') : t('wiz.missing')}</span>
+          <li class:good={readiness?.answer_model}>
+            <span>{t('wiz.check_claude')}</span><span>{readiness?.answer_model ? t('wiz.ok') : t('wiz.missing')}</span>
           </li>
         </ul>
         <h2>{t('wiz.hotkeys_title')}</h2>

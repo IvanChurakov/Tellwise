@@ -59,10 +59,13 @@
     overlay,
     onError,
     sections,
+    onModels,
   }: {
     overlay: OverlayState
     onError: (msg: string) => void
     sections: SectionId[]
+    /** Opens "Models & voice". */
+    onModels?: () => void
   } = $props()
 
   const has = (id: SectionId) => sections.includes(id)
@@ -84,18 +87,13 @@
   })
   let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
   let config = $state<AudioConfig | null>(null)
-  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false })
-  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '' })
+  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false, google: false })
+  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '', google: '' })
   let answer = $state<AnswerSettings | null>(null)
   let shotMode = $state<CaptureMode | null>(null)
   let models = $state<WhisperModelInfo[]>([])
   let progress = $state<DownloadProgress | null>(null)
   const selectedModel = $derived(models.find((m) => m.id === config?.whisper_model))
-
-  const engines: { value: SttProviderKind; label: string; hint: MsgKey }[] = [
-    { value: 'deepgram', label: 'Deepgram', hint: 'engine.deepgram_hint' },
-    { value: 'whisper', label: 'Whisper', hint: 'engine.whisper_hint' },
-  ]
 
   const formatMb = (bytes: number) => t('units.mb', { n: Math.round(bytes / 1_000_000) })
 
@@ -237,18 +235,10 @@
   {#if config && has('stt')}
     <section>
       <h3>{t('menu.stt')}</h3>
-      <div class="segmented" role="radiogroup" aria-label={t('menu.engine_aria')}>
-        {#each engines as e (e.value)}
-          <button
-            role="radio"
-            aria-checked={config.provider === e.value}
-            class:selected={config.provider === e.value}
-            onclick={() => updateConfig({ provider: e.value })}>
-            <span>{e.label}</span><small>{t(e.hint)}</small>
-          </button>
-        {/each}
-      </div>
-      {#if config.provider === 'whisper'}
+      <p class="hint">
+        {t('menu.engine_moved')}
+        {#if onModels}<button class="link" onclick={onModels}>{t('menu.engine_open')}</button>{/if}
+      </p>
         <label class="field">
           <span class="label">{t('menu.whisper_model')}</span>
           <select
@@ -274,7 +264,6 @@
         {:else if selectedModel}
           <p class="hint ok">{t('menu.model_ready')}</p>
         {/if}
-      {/if}
     </section>
   {/if}
 
@@ -445,7 +434,7 @@
   {#if has('keys')}
   <section>
     <h3>{t('menu.keys')}</h3>
-    {#each [['deepgram', 'Deepgram'], ['anthropic', 'Anthropic']] as [name, label] (name)}
+    {#each [['anthropic', 'Anthropic'], ['google', 'Google'], ['deepgram', 'Deepgram']] as [name, label] (name)}
       {@const key = name as SecretName}
       <div class="key">
         <span class="label">{label}</span>
@@ -461,6 +450,7 @@
             autocomplete="off"
             spellcheck="false"
             placeholder={t('menu.key_placeholder')}
+            aria-label={label}
             bind:value={keyDraft[key]}
             onkeydown={(e) => e.key === 'Enter' && saveKey(key)} />
           <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>{t('common.save')}</button>
@@ -476,6 +466,7 @@
         <span class="spacer"></span>
         <button class="link" onclick={() => run(() => openKeyConsole(key))}>{t('keys.where')}</button>
       </div>
+      {#if key === 'google'}<p class="hint key-note">{t('keys.google_free')}</p>{/if}
     {/each}
     <p class="hint">{t('menu.keys_hint')}</p>
   </section>
@@ -565,6 +556,9 @@
     margin: -6px 0 4px 76px;
     font-size: 11.5px;
   }
+  .hint.key-note {
+    margin: -4px 0 6px 76px;
+  }
   .key-foot .bad {
     color: var(--danger-text);
   }
@@ -606,27 +600,6 @@
   }
   .hint.ok {
     color: var(--them);
-  }
-  .segmented {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px;
-  }
-  .segmented button {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    padding: 6px 8px;
-    text-align: left;
-  }
-  .segmented button small {
-    color: var(--muted);
-    font-size: 10px;
-  }
-  .segmented button.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
   }
   .themes {
     display: grid;

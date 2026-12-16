@@ -294,7 +294,7 @@ mod tests {
     }
 
     fn preset() -> Preset {
-        default_presets().remove(0)
+        Preset { model: "claude-sonnet-5-5".into(), ..default_presets().remove(0) }
     }
 
     #[test]

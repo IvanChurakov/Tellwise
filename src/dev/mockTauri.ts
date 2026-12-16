@@ -17,11 +17,33 @@ function emit(event: string, payload: unknown) {
 const presets = {
   active_id: 'tech',
   presets: [
-    { id: 'tech', name: 'Технічна співбесіда', model: 'claude-sonnet-5-5', use_profile: true },
-    { id: 'star', name: 'Behavioral (STAR)', model: 'claude-sonnet-5-5', use_profile: true },
+    { id: 'tech', name: 'Технічна співбесіда', model: '', use_profile: true },
+    { id: 'star', name: 'Behavioral (STAR)', model: '', use_profile: true },
   ],
-  models: [{ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }],
+  models: [
+    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  ],
 }
+
+// ?limit: Gemini has used up its quota.
+const orderCard = (id: string, label: string, usd_per_hour: number, free_tier = false) => ({
+  id, label, usd_per_hour, free_tier,
+  state: params.has('limit') && (id === 'gemini-4-hydrogen' || id === 'gemini') ? 'limit' : !params.has('key') && id !== 'whisper' ? 'no_key' : 'ok',
+  until_ms: new Date().setHours(34, 0, 0, 0),
+})
+const sonnet = orderCard('claude-sonnet-5-5', 'Claude Sonnet 5.5', 0.51)
+const opus = orderCard('claude-opus-5-5', 'Claude Opus 5.5', 1.02)
+const haiku = orderCard('claude-haiku-5-5', 'Claude Haiku 5.5', 0.03)
+const hydrogen = orderCard('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 0.38, true)
+const carbon = orderCard('gemini-4-carbon', 'Gemini 4 Carbon', 1.02)
+const flash = orderCard('gemini-3.8-flash', 'Gemini 3.8 Flash', 0.19, true)
+const lite = orderCard('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 0.09, true)
+let order = [
+  { id: 'live', on: [hydrogen, sonnet, haiku], off: [opus, carbon, flash, lite] },
+  { id: 'prep', on: [sonnet, hydrogen], off: [opus, haiku, carbon, flash, lite] },
+  { id: 'voice', on: [orderCard('gemini', 'Gemini Transcribe', 0.61, true), orderCard('deepgram', 'Deepgram', 0.58), orderCard('whisper', 'Whisper', 0)], off: [] as ReturnType<typeof orderCard>[] },
+]
 
 const localAt = (days: number, time: string) => {
   const d = new Date(now + days * 86_400_000)
@@ -283,7 +305,7 @@ const responses: Record<string, unknown> = {
       { code: 'no', name: 'Norsk (bokmål)' },
     ],
   },
-  api_key_status: { deepgram: true, anthropic: params.has('key') },
+  api_key_status: { deepgram: true, anthropic: params.has('key'), google: false },
   'plugin:app|version': '0.1.0',
   get_profile: {
     about: '6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.',
@@ -297,7 +319,11 @@ const responses: Record<string, unknown> = {
   get_readiness: {
     provider: 'deepgram',
     deepgram_key: params.get('ready') !== 'no',
+    google_key: false,
     anthropic_key: params.has('key'),
+    answer_model: params.has('key') ? 'Claude Sonnet 5.5' : null,
+    answer_key: params.has('key') ? 'anthropic' : null,
+    prep_ready: params.has('key'),
     whisper_model_ready: false,
     listen_ready: params.get('ready') !== 'no',
   },
@@ -387,6 +413,17 @@ const answer =
     }
     if (cmd === 'import_presets') return (args.chosen as number[]).length
     if (cmd === 'export_presets') return 'C:\\Users\\me\\Documents\\Interview Helper\\presets-2026-12-15_21-30-00.json'
+    if (cmd === 'get_order') return order
+    if (cmd === 'set_order') {
+      const ids = args.ids as string[]
+      order = order.map((g) => {
+        if (g.id !== args.group) return g
+        const all = [...g.on, ...g.off]
+        return { ...g, on: ids.map((id) => all.find((c) => c.id === id)!), off: all.filter((c) => !ids.includes(c.id)) }
+      })
+      emit('order://changed', order)
+      return null
+    }
     if (cmd === 'get_stories') return stories
     if (cmd === 'list_sessions') return summaries()
     if (cmd === 'get_session') return structuredClone(sessions.find((s) => s.id === args.id))
@@ -431,10 +468,18 @@ const answer =
 
 // Stream a sample answer once the UI has subscribed.
 setTimeout(() => {
-  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
+  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null })
   if (params.has('source')) emit('answer://source', { id: 1, title: 'Міграція білінгу' })
   emit('answer://delta', { id: 1, text: answer })
   if (!params.has('answers')) emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
+  // ?switched: another model rewrote the answer.
+  if (params.has('switched')) {
+    emit('answer://start', { id: 3, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Gemini 4 Hydrogen', question: null })
+    emit('answer://delta', { id: 3, text: 'Спершу я б' })
+    emit('answer://switched', { id: 3, model: 'Claude Sonnet 5.5', note: 'Переписано іншою моделлю: Claude Sonnet 5.5. Gemini 4 Hydrogen: скінчився ліміт.' })
+    emit('answer://delta', { id: 3, text: '**Спершу статистика.** Беру `pg_stat_statements` і дивлюся найдорожчі запити.' })
+    emit('answer://done', { id: 3, stop_reason: 'end_turn', stopped: false, usage: {} })
+  }
   if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })
   if (params.has('warn')) {
     emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })
@@ -442,7 +487,7 @@ setTimeout(() => {
   }
   if (params.has('answers')) {
     emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
-    emit('answer://start', { id: 2, trigger: 'manual', preset: 'Технічна співбесіда', model: 'Sonnet 5.5', question: null })
+    emit('answer://start', { id: 2, trigger: 'manual', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null })
     emit('answer://delta', { id: 2, text: '**Друга відповідь.** Шардування за ключем клієнта: один Redis на шард.' })
   }
   setInterval(() => {

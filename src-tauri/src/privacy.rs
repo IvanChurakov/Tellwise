@@ -12,7 +12,7 @@ use crate::{
 #[tauri::command]
 pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
     let mut errors = Vec::new();
-    for name in [SecretName::Anthropic, SecretName::Deepgram] {
+    for name in [SecretName::Anthropic, SecretName::Deepgram, SecretName::Google] {
         if let Err(e) = secrets::delete(name) {
             errors.push(e.to_string());
         }
@@ -36,6 +36,6 @@ pub fn delete_all_data(app: AppHandle) -> Result<(), String> {
     crate::stories::emit(&app);
     crate::interviews::emit(&app);
     let _ = app.emit(EVT_PROFILE, Profile::default());
-    crate::readiness::emit(&app);
+    crate::order::changed(&app);
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }

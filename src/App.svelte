@@ -221,6 +221,7 @@
     {presets}
     micLevel={levels.me}
     systemLevel={levels.them}
+    answerModel={readiness?.answer_model ?? null}
     clickThrough={overlay.click_through} />
 
   {#if editingPresets && presets}

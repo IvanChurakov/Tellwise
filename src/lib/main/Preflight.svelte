@@ -40,7 +40,7 @@
     type SessionState,
   } from '../ipc'
   import Icon from '../Icon.svelte'
-  import { audioState, canStart, claudeState, recognitionState } from './preflight'
+  import { answerState, audioState, canStart, engineKey, recognitionState } from './preflight'
 
   let {
     interview,
@@ -80,8 +80,10 @@
   const SEGMENTS = 14
   const lit = (level: number) => Math.round(Math.min(1, level) * SEGMENTS)
 
-  const recognition = $derived(readiness ? recognitionState(readiness, checks.deepgram) : 'checking')
-  const claude = $derived(readiness ? claudeState(readiness, checks.anthropic) : 'checking')
+  const engine = $derived(readiness ? engineKey(readiness.provider) : null)
+  const recognition = $derived(readiness ? recognitionState(readiness, engine ? checks[engine] : undefined) : 'checking')
+  const claude = $derived(readiness ? answerState(readiness, readiness.answer_key ? checks[readiness.answer_key] : undefined) : 'checking')
+  const engineName = $derived(readiness?.provider === 'gemini' ? 'Gemini Transcribe' : 'Deepgram')
   const mic = $derived(audioState(peak.me, audioError))
   const call = $derived(audioState(peak.them, audioError))
   const listening = $derived(session?.listening ?? false)
@@ -124,8 +126,9 @@
 
   function accept(r: Readiness) {
     readiness = r
-    if (r.provider === 'deepgram' && r.deepgram_key) check('deepgram')
-    if (r.anthropic_key) check('anthropic')
+    const key = engineKey(r.provider)
+    if (key && r[`${key}_key`]) check(key)
+    if (r.answer_key) check(r.answer_key)
   }
 
   // Levels only: nothing is recorded or recognised. Never while a session listens (its own
@@ -181,8 +184,7 @@
     const unlisten = [
       onReadiness((r) => {
         // A key was added, changed or removed: check it again.
-        checks.deepgram = undefined
-        checks.anthropic = undefined
+        for (const name of ['deepgram', 'anthropic', 'google'] as const) checks[name] = undefined
         accept(r)
       }),
       onSessionState((s) => (session = s)),
@@ -221,7 +223,7 @@
     {@render row(
       recognition === 'ok' ? 'ok' : recognition === 'checking' ? 'wait' : recognition === 'unchecked' ? 'warn' : 'block',
       t('preflight.recognition'),
-      recognition === 'ok' && readiness?.provider === 'whisper' ? t('preflight.whisper_ok') : t(`preflight.deepgram_${recognition}` as MsgKey),
+      recognition === 'ok' && readiness?.provider === 'whisper' ? t('preflight.whisper_ok') : t(`preflight.deepgram_${recognition}` as MsgKey, { service: engineName }),
       undefined,
       recognition === 'no_key' || recognition === 'bad_key'
         ? { label: t('preflight.fix_key'), run: () => onSection('keys') }
@@ -246,7 +248,7 @@
     {@render row(
       claude === 'ok' ? 'ok' : claude === 'checking' ? 'wait' : 'warn',
       t('preflight.claude'),
-      t(`preflight.claude_${claude}`),
+      t(`preflight.claude_${claude}`, { service: readiness?.answer_model ?? '' }),
       undefined,
       claude === 'no_key' || claude === 'bad_key' ? { label: t('preflight.fix_key'), run: () => onSection('keys') } : undefined,
     )}

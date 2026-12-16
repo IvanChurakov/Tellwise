@@ -4,15 +4,17 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{i18n, jsonfile};
+use crate::{i18n, jsonfile, llm::models};
 
-/// Models offered in presets (id, label).
-pub const MODELS: &[(&str, &str)] = &[
-    ("claude-sonnet-5-5", "Sonnet 5.5"),
-    ("claude-opus-5-5", "Opus 5.5"),
-    ("claude-haiku-5-5", "Haiku 5.5 (найшвидша)"),
-];
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+/// No model of its own: the order in "Models & voice" decides.
+pub const BY_ORDER: &str = "";
+/// What every preset was made with before that order existed.
+const OLD_DEFAULT: &str = "claude-sonnet-5-5";
+
+fn known_model(id: &str) -> bool {
+    id == BY_ORDER || models::find(id).is_some()
+}
+
 pub const MAX_TOKENS_RANGE: std::ops::RangeInclusive<u32> = 64..=16_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -48,7 +50,8 @@ pub struct Preset {
     pub id: String,
     pub name: String,
     pub prompt: String,
-    #[serde(default = "default_model")]
+    /// A model that goes before the order, or empty.
+    #[serde(default)]
     pub model: String,
     #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
@@ -67,13 +70,12 @@ fn default_true() -> bool {
     true
 }
 
-fn default_model() -> String {
-    DEFAULT_MODEL.into()
-}
-
 fn default_max_tokens() -> u32 {
     1024
 }
+
+/// 2: presets may leave the model to the order.
+const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct PresetFile {
@@ -135,8 +137,8 @@ fn from_share(text: &str) -> Result<Vec<Preset>, String> {
             let mut v = v.clone();
             v.as_object_mut()?.insert("id".into(), new_id().into());
             let mut p: Preset = serde_json::from_value(v).ok()?;
-            if !MODELS.iter().any(|(m, _)| *m == p.model) {
-                p.model = default_model();
+            if !known_model(&p.model) {
+                p.model = BY_ORDER.into();
             }
             p.max_tokens = p.max_tokens.clamp(*MAX_TOKENS_RANGE.start(), *MAX_TOKENS_RANGE.end());
             validate(&p).ok()?;
@@ -165,18 +167,13 @@ impl std::fmt::Display for PresetError {
 
 impl std::error::Error for PresetError {}
 
-/// Label of a model for the interface language.
-pub fn model_label(id: &str, label: &'static str) -> String {
-    if id == "claude-haiku-5-5" { i18n::t("model.haiku") } else { label.to_string() }
-}
-
 /// Starter presets, named and written in the current interface language.
 pub fn default_presets() -> Vec<Preset> {
     let p = |id: &str, length: Length, effort: Effort, max_tokens: u32| Preset {
         id: id.into(),
         name: i18n::t(&format!("preset.{id}.name")),
         prompt: i18n::t(&format!("preset.{id}.prompt")),
-        model: DEFAULT_MODEL.into(),
+        model: BY_ORDER.into(),
         max_tokens,
         effort,
         length,
@@ -209,7 +206,7 @@ const OLD_STARTERS: &[(&str, &str, &str)] = &[
 
 fn starter_file() -> PresetFile {
     let presets = default_presets();
-    PresetFile { version: 1, active_id: presets[0].id.clone(), presets }
+    PresetFile { version: VERSION, active_id: presets[0].id.clone(), presets }
 }
 
 fn validate(p: &Preset) -> Result<(), PresetError> {
@@ -222,7 +219,7 @@ fn validate(p: &Preset) -> Result<(), PresetError> {
     if p.prompt.trim().is_empty() {
         return Err(PresetError::Invalid(i18n::t("presets.err_empty_prompt")));
     }
-    if !MODELS.iter().any(|(m, _)| *m == p.model) {
+    if !known_model(&p.model) {
         return Err(PresetError::Invalid(i18n::tf("presets.err_unknown_model", &[("model", &p.model)])));
     }
     if !MAX_TOKENS_RANGE.contains(&p.max_tokens) {
@@ -249,6 +246,11 @@ impl PresetStore {
         let mut file: PresetFile = jsonfile::load(path, "presets").unwrap_or_else(starter_file);
         if file.presets.is_empty() {
             file = starter_file();
+        }
+        if file.version < VERSION {
+            // Nobody chose Sonnet: it was simply there. Any other model was a choice.
+            file.presets.iter_mut().filter(|p| p.model == OLD_DEFAULT).for_each(|p| p.model = BY_ORDER.into());
+            file.version = VERSION;
         }
         if !file.presets.iter().any(|p| p.id == file.active_id) {
             file.active_id = file.presets[0].id.clone();
@@ -442,6 +444,19 @@ mod tests {
     }
 
     #[test]
+    fn older_presets_leave_the_model_to_the_order_unless_it_was_chosen() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("presets.json");
+        let preset = |id: &str, model: &str| format!(r#"{{"id":"{id}","name":"N","prompt":"P","model":"{model}"}}"#);
+        let file = |version: u32| format!(r#"{{"version":{version},"active_id":"a","presets":[{},{}]}}"#, preset("a", OLD_DEFAULT), preset("b", "claude-opus-5-5"));
+        fs::write(&path, file(1)).unwrap();
+        let s = PresetStore::load(&path);
+        assert_eq!((s.list()[0].model.as_str(), s.list()[1].model.as_str()), (BY_ORDER, "claude-opus-5-5"));
+        fs::write(&path, file(2)).unwrap();
+        assert_eq!(PresetStore::load(&path).list()[0].model, OLD_DEFAULT, "chosen since");
+    }
+
+    #[test]
     fn a_shared_file_comes_back_as_it_was() {
         let (_dir, mine) = store();
         let text = to_share(mine.list());
@@ -480,7 +495,7 @@ mod tests {
         assert!(s.incoming(&" ".repeat(MAX_SHARED_BYTES + 1)).is_err());
         let odd = "\u{feff}{\"presets\": [{\"id\": \"tech-interview\", \"name\": \"N\", \"prompt\": \"P\", \"model\": \"gone\", \"max_tokens\": 999999}]}";
         let (_, p) = &s.incoming(odd).unwrap()[0];
-        assert_eq!((p.model.as_str(), p.max_tokens), (DEFAULT_MODEL, 16_000));
+        assert_eq!((p.model.as_str(), p.max_tokens), (BY_ORDER, 16_000));
         assert_ne!(p.id, "tech-interview", "a file cannot overwrite a preset by its id");
     }
 
@@ -494,7 +509,7 @@ mod tests {
         assert_eq!(ids.len(), 5);
         for p in &presets {
             assert!(!p.name.is_empty() && !p.prompt.is_empty());
-            assert!(MODELS.iter().any(|(m, _)| *m == p.model), "{}", p.model);
+            assert_eq!(p.model, BY_ORDER);
             assert!(MAX_TOKENS_RANGE.contains(&p.max_tokens));
         }
         let names: Vec<_> = presets.iter().map(|p| p.name.as_str()).collect();
@@ -545,7 +560,7 @@ mod tests {
         fs::write(&path, one).unwrap();
         let s = PresetStore::load(&path);
         assert_eq!(s.active().id, "a");
-        assert_eq!(s.active().model, DEFAULT_MODEL); // missing fields take defaults
+        assert_eq!(s.active().model, BY_ORDER); // missing fields take defaults
         assert_eq!(s.active().max_tokens, 1024);
     }
 

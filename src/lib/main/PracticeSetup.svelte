@@ -43,7 +43,7 @@
   let voice = $state(localStorage.getItem(VOICE_KEY) !== 'off')
   let mounted = true
 
-  const hasKey = $derived(readiness?.anthropic_key ?? false)
+  const hasKey = $derived(readiness?.prep_ready ?? false)
   const busy = $derived(preparing[interview.id] ?? false)
   const listed = $derived(interview.prep.filter((q) => q.question.trim()))
   const weak = $derived(sources ? weakItems(sources, count) : [])

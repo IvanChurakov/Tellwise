@@ -38,25 +38,34 @@ pub struct StreamOutcome {
 pub enum LlmError {
     Unauthorized,
     RateLimited { retry_after: Option<u64> },
+    /// The day's requests (`until_ms`: when they start anew) or the money ran out.
+    Quota { until_ms: Option<u64> },
     Overloaded,
     Http { status: u16, message: String },
     Network(String),
     Stream(String),
 }
 
+impl LlmError {
+    /// For the user; `service`: the company that answered.
+    pub fn describe(&self, service: &str) -> String {
+        use crate::i18n::tf;
+        match self {
+            Self::Unauthorized => tf("claude.err_unauthorized", &[("service", &service)]),
+            Self::RateLimited { retry_after: Some(s) } => tf("claude.err_rate_limited_retry", &[("service", &service), ("s", s)]),
+            Self::RateLimited { retry_after: None } => tf("claude.err_rate_limited", &[("service", &service)]),
+            Self::Quota { .. } => tf("claude.err_quota", &[("service", &service)]),
+            Self::Overloaded => tf("claude.err_overloaded", &[("service", &service)]),
+            Self::Http { status, message } => tf("claude.err_api", &[("service", &service), ("status", status), ("message", message)]),
+            Self::Network(e) => tf("claude.err_network", &[("service", &service), ("e", e)]),
+            Self::Stream(e) => tf("claude.err_stream", &[("e", e)]),
+        }
+    }
+}
+
 impl std::fmt::Display for LlmError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::i18n::{t, tf};
-        let text = match self {
-            Self::Unauthorized => t("claude.err_unauthorized"),
-            Self::RateLimited { retry_after: Some(s) } => tf("claude.err_rate_limited_retry", &[("s", s)]),
-            Self::RateLimited { retry_after: None } => t("claude.err_rate_limited"),
-            Self::Overloaded => t("claude.err_overloaded"),
-            Self::Http { status, message } => tf("claude.err_api", &[("status", status), ("message", message)]),
-            Self::Network(e) => tf("claude.err_network", &[("e", e)]),
-            Self::Stream(e) => tf("claude.err_stream", &[("e", e)]),
-        };
-        f.write_str(&text)
+        f.write_str(&self.describe("API"))
     }
 }
 
@@ -201,6 +210,9 @@ impl ClaudeClient {
         let detail = serde_json::from_str::<ErrorBody>(&text).ok().map(|b| b.error);
         Err(match status.as_u16() {
             401 | 403 => LlmError::Unauthorized,
+            // Prepaid money ran out: told as a bad request.
+            400 if text.contains("credit balance") => LlmError::Quota { until_ms: None },
+            402 => LlmError::Quota { until_ms: None },
             429 => LlmError::RateLimited { retry_after },
             529 => LlmError::Overloaded,
             s if s >= 500 => LlmError::Overloaded,

@@ -22,6 +22,8 @@ const MAX_SECRET_BYTES: usize = 5 * 512;
 pub enum SecretName {
     Anthropic,
     Deepgram,
+    /// Gemini: answers and speech recognition.
+    Google,
 }
 
 impl SecretName {
@@ -29,6 +31,7 @@ impl SecretName {
         let key = match self {
             SecretName::Anthropic => "anthropic_api_key",
             SecretName::Deepgram => "deepgram_api_key",
+            SecretName::Google => "google_api_key",
         };
         format!("{TARGET_PREFIX}{key}")
     }
@@ -142,25 +145,26 @@ fn delete_raw(target: &str) -> Result<(), SecretError> {
 pub struct KeyStatus {
     pub anthropic: bool,
     pub deepgram: bool,
+    pub google: bool,
 }
 
 #[tauri::command]
 pub fn api_key_status() -> Result<KeyStatus, String> {
     let has = |n| get(n).map(|v| v.is_some()).map_err(|e| e.to_string());
-    Ok(KeyStatus { anthropic: has(SecretName::Anthropic)?, deepgram: has(SecretName::Deepgram)? })
+    Ok(KeyStatus { anthropic: has(SecretName::Anthropic)?, deepgram: has(SecretName::Deepgram)?, google: has(SecretName::Google)? })
 }
 
 #[tauri::command]
 pub fn set_api_key(app: tauri::AppHandle, name: SecretName, value: String) -> Result<(), String> {
     set(name, &value).map_err(|e| e.to_string())?;
-    crate::readiness::emit(&app);
+    crate::order::key_changed(&app, name);
     Ok(())
 }
 
 #[tauri::command]
 pub fn delete_api_key(app: tauri::AppHandle, name: SecretName) -> Result<(), String> {
     delete(name).map_err(|e| e.to_string())?;
-    crate::readiness::emit(&app);
+    crate::order::key_changed(&app, name);
     Ok(())
 }
 

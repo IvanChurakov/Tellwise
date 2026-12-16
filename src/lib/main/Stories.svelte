@@ -44,13 +44,13 @@
       .then(([s, i, r]) => {
         stories = s
         cards = i.interviews
-        hasKey = r.anthropic_key
+        hasKey = r.prep_ready
       })
       .catch((e) => onError(String(e)))
     const unlisten = [
       onStories((s) => (stories = s)),
       onInterviews((i) => (cards = i.interviews)),
-      onReadiness((r) => (hasKey = r.anthropic_key)),
+      onReadiness((r) => (hasKey = r.prep_ready)),
     ]
     return () => unlisten.forEach((p) => p.then((f) => f()))
   })

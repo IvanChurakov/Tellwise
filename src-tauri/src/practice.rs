@@ -22,9 +22,9 @@ use crate::{
     history::{self, Line, Recorder, Session, SessionCard},
     i18n,
     interviews::{self, Interview, InterviewStore},
+    order::{self, Why},
     overlay::{AppState, warn},
-    prep::{self, DraftQuestion, Topic, ask_json, client, object, request},
-    presets::DEFAULT_MODEL,
+    prep::{self, DraftQuestion, Topic, ask_json, ensure_model, object, request},
     profile::{Profile, ProfileStore},
     session::{self, Engine},
     stories::{Story, StoryStore},
@@ -487,11 +487,7 @@ async fn ensure_engine(app: &AppHandle) -> Result<Engine, String> {
     if let Some(engine) = with(app, |s| s.engine.clone()) {
         return Ok(engine);
     }
-    let stt = {
-        let state = app.state::<AppState>();
-        lock(&state.settings).stt.clone()
-    };
-    let engine = session::prepare_engine(&stt).await?;
+    let engine = session::choose_engine(app).await?;
     Ok(with(app, |s| {
         // Closed meanwhile: use it, but do not keep the model in memory.
         if s.run.is_some() { s.engine.get_or_insert(engine).clone() } else { engine }
@@ -533,6 +529,7 @@ fn record(app: &AppHandle, engine: &Engine, language: SttLanguage, generation: u
         session::emit_level(&level_app, Speaker::Me, 0.0);
     });
 
+    let kind = engine.kind();
     let words = Arc::new(Mutex::new(Words::default()));
     let (event_app, event_words) = (app.clone(), words.clone());
     let events = tauri::async_runtime::spawn(async move {
@@ -542,7 +539,13 @@ fn record(app: &AppHandle, engine: &Engine, language: SttLanguage, generation: u
             }
             match &event {
                 SttEvent::Warning(msg) => warn(&event_app, msg.clone()),
-                SttEvent::Fatal(msg) => emit(&event_app, HeardEvent { error: Some(msg.clone()), ..Default::default() }),
+                SttEvent::Fatal(msg) | SttEvent::Limit(msg) => {
+                    // The next answer starts with the next engine.
+                    let why = if matches!(event, SttEvent::Limit(_)) { Why::Limit } else { Why::BadKey };
+                    order::engine_failed(&event_app, kind, why);
+                    drop(with(&event_app, |s| s.engine.take()));
+                    emit(&event_app, HeardEvent { error: Some(msg.clone()), ..Default::default() });
+                }
                 _ => {}
             }
             let update = {
@@ -598,11 +601,11 @@ pub async fn practice_sources(app: AppHandle, interview_id: String) -> Result<So
 /// Claude's questions for a whole interview: some from the card, some new, none of `asked`.
 #[tauri::command]
 pub async fn practice_questions(app: AppHandle, interview_id: String, count: usize, asked: Vec<String>) -> Result<Vec<Item>, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let card = card(&app, &interview_id)?;
     let count = count.clamp(1, MAX_PLANNED);
     let body = plan_request(&app.state::<ProfileStore>().get(), &app.state::<StoryStore>().all(), &card, count, &asked);
-    let (plan, _) = ask_json::<Plan>(&client, &body).await?;
+    let (plan, _) = ask_json::<Plan>(&app, &body).await?;
     let items = resolve_plan(plan, &card, count, &asked);
     if items.is_empty() { Err(i18n::t("prep.err_unreadable")) } else { Ok(items) }
 }
@@ -691,7 +694,7 @@ pub struct Reviewed {
 /// Claude's review of the answer just given to `question`.
 #[tauri::command]
 pub async fn practice_review(app: AppHandle, question: String) -> Result<Reviewed, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let found = with(&app, |s| {
         let run = s.run.as_ref()?;
         let attempt = run.attempts.iter().find(|a| key(&a.item.question) == key(&question))?;
@@ -705,7 +708,7 @@ pub async fn practice_review(app: AppHandle, question: String) -> Result<Reviewe
         &attempt.item,
         &attempt.heard,
     );
-    let (raw, usage) = ask_json::<Review>(&client, &body).await?;
+    let (raw, usd) = ask_json::<Review>(&app, &body).await?;
     let review = Review { gist: raw.gist.trim().trim_end_matches('.').to_owned(), better: raw.better.trim().to_owned(), ..raw };
     with(&app, |s| {
         let slot = s.run.as_mut().and_then(|r| r.attempts.iter_mut().find(|a| a.ended_ms == attempt.ended_ms));
@@ -714,7 +717,7 @@ pub async fn practice_review(app: AppHandle, question: String) -> Result<Reviewe
         }
     });
     save(&app);
-    Ok(Reviewed { review, usd: crate::cost::usd(DEFAULT_MODEL, &usage) })
+    Ok(Reviewed { review, usd })
 }
 
 /// The conclusion over all reviewed answers; empty when there is too little to conclude from.
@@ -724,7 +727,7 @@ pub async fn practice_summary(app: AppHandle) -> Result<String, String> {
     if run.attempts.iter().filter(|a| a.review.is_some()).count() < 2 {
         return Ok(String::new());
     }
-    let (raw, _) = ask_json::<RawSummary>(&client()?, &summary_request(&run.card, &run.attempts)).await?;
+    let (raw, _) = ask_json::<RawSummary>(&app, &summary_request(&run.card, &run.attempts)).await?;
     let summary = raw.summary.trim().to_owned();
     with(&app, |s| {
         if let Some(r) = &mut s.run {

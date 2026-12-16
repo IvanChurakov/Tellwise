@@ -16,6 +16,7 @@ mod hotkeys;
 mod tray;
 mod jsonfile;
 mod llm;
+mod order;
 mod overlay;
 mod practice;
 mod prep;
@@ -69,6 +70,7 @@ pub fn run() {
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
+        .manage(order::Rests::default())
         .manage(practice::Practice::default())
         .manage(history::Recorder::new(history::sessions_dir()))
         .setup(|app| {
@@ -96,6 +98,8 @@ pub fn run() {
             overlay::quit_app,
             overlay::get_theme,
             readiness::get_readiness,
+            order::get_order,
+            order::set_order,
             audio_test::start_audio_test,
             audio_test::start_preflight_audio,
             audio_test::stop_audio_test,

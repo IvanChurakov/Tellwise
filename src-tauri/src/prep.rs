@@ -9,13 +9,9 @@ use tauri::{AppHandle, Manager};
 use crate::{
     i18n,
     interviews::{self, Interview, InterviewStore},
-    llm::{
-        claude::{ClaudeClient, LlmEvent, Usage},
-        prompt::supports_fallback,
-    },
-    presets::DEFAULT_MODEL,
+    llm::relay::{RelayEvent, relay},
+    order::{self, Group},
     profile::{Profile, ProfileStore},
-    secrets::{self, SecretName},
     stories::{self, Story, StoryStore},
     stt::SttLanguage,
 };
@@ -145,18 +141,13 @@ pub enum Ask<'a> {
 /// A streaming request whose answer is JSON by `schema`.
 pub fn request(system: String, mut content: Vec<Value>, task: String, schema: Value, max_tokens: u32) -> Value {
     content.push(json!({ "type": "text", "text": task }));
-    let mut body = json!({
-        "model": DEFAULT_MODEL,
+    json!({
         "max_tokens": max_tokens,
         "stream": true,
         "output_config": { "effort": "medium", "format": { "type": "json_schema", "schema": schema } },
         "system": [{ "type": "text", "text": system, "cache_control": { "type": "ephemeral" } }],
         "messages": [{ "role": "user", "content": content }],
-    });
-    if supports_fallback(DEFAULT_MODEL) {
-        body["fallbacks"] = json!("default");
-    }
-    body
+    })
 }
 
 pub fn build_request(profile: &Profile, stories: &[Story], card: &Interview, ask: &Ask) -> Value {
@@ -203,27 +194,36 @@ pub fn build_story_request(story: &Story) -> Value {
     request(system, Vec::new(), i18n::tf("prompt.story_task", &[("story", &text)]), story_schema(), 4_000)
 }
 
-/// Sends the request and reads the JSON answer.
-pub async fn ask_json<T: DeserializeOwned>(client: &ClaudeClient, body: &Value) -> Result<(T, Usage), String> {
-    let mut text = String::new();
-    let outcome = client
-        .stream(body, |e| {
-            if let LlmEvent::TextDelta(t) = e {
-                text.push_str(&t);
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    match outcome.stop_reason.as_deref() {
+/// Reads a finished JSON answer.
+pub fn read_json<T: DeserializeOwned>(text: &str, stop_reason: Option<&str>) -> Result<T, String> {
+    match stop_reason {
         Some("refusal") => return Err(i18n::t("answer.refusal")),
         Some("max_tokens") => return Err(i18n::t("prep.err_cut")),
         _ => {}
     }
-    let parsed = serde_json::from_str(&text).map_err(|e| {
+    serde_json::from_str(text).map_err(|e| {
         log::warn!("prep: unreadable answer ({e})");
         i18n::t("prep.err_unreadable")
-    })?;
-    Ok((parsed, outcome.usage))
+    })
+}
+
+/// Sends the request to the first model of "preparation" that can work and reads the JSON
+/// answer; returns it with the cost in USD.
+pub async fn ask_json<T: DeserializeOwned>(app: &AppHandle, body: &Value) -> Result<(T, f64), String> {
+    let candidates = order::plan(app, Group::Prep, "");
+    let mut text = String::new();
+    let result = relay(&candidates, body, false, |m, e| order::model_failed(app, m, e), |e| match e {
+        RelayEvent::Text(t) => text.push_str(&t),
+        RelayEvent::Switched { from, to, error, .. } => {
+            text.clear();
+            let args: [(&str, &dyn std::fmt::Display); 3] = [("to", &to.label), ("from", &from.label), ("reason", &order::reason(error))];
+            crate::overlay::notify(app, i18n::tf("switch.continued", &args));
+        }
+    })
+    .await;
+    let done = result.map_err(|e| e.map_or_else(|| i18n::t("answer.err_no_key"), |e| e.to_string()))?;
+    let parsed = read_json(&text, done.outcome.stop_reason.as_deref())?;
+    Ok((parsed, crate::cost::usd(done.model.id, &done.outcome.usage)))
 }
 
 fn story_id(stories: &[Story], title: &str) -> Option<String> {
@@ -256,12 +256,9 @@ pub fn merge(card: &mut Interview, drafts: Vec<DraftQuestion>, stories: &[Story]
 
 // ---- Tauri commands -------------------------------------------------------------------------
 
-pub fn client() -> Result<ClaudeClient, String> {
-    match secrets::get(SecretName::Anthropic) {
-        Ok(Some(key)) => Ok(ClaudeClient::new(key)),
-        Ok(None) => Err(i18n::t("answer.err_no_key")),
-        Err(e) => Err(i18n::tf("answer.err_read_key", &[("e", &e)])),
-    }
+/// Stops early, before anything is read or built, if no model has a key.
+pub fn ensure_model(app: &AppHandle) -> Result<(), String> {
+    if order::usable_models(app, Group::Prep, "").is_empty() { Err(i18n::t("answer.err_no_key")) } else { Ok(()) }
 }
 
 fn card(app: &AppHandle, id: &str) -> Result<Interview, String> {
@@ -277,28 +274,28 @@ pub struct Generated {
 
 #[tauri::command]
 pub async fn generate_questions(app: AppHandle, interview_id: String) -> Result<Generated, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let stories = app.state::<StoryStore>().all();
     let body = {
         let card = card(&app, &interview_id)?;
         build_request(&app.state::<ProfileStore>().get(), &stories, &card, &Ask::Questions)
     };
-    let (drafts, usage) = ask_json::<Drafts>(&client, &body).await?;
+    let (drafts, usd) = ask_json::<Drafts>(&app, &body).await?;
     let added = interviews::change_card(&app, &interview_id, |c| Ok(merge(c, drafts.questions, &stories)))?;
-    Ok(Generated { added, usd: crate::cost::usd(DEFAULT_MODEL, &usage) })
+    Ok(Generated { added, usd })
 }
 
 /// A new draft for one question; the text in the field is replaced.
 #[tauri::command]
 pub async fn redraft_question(app: AppHandle, interview_id: String, question_id: String) -> Result<PrepQuestion, String> {
-    let client = client()?;
+    ensure_model(&app)?;
     let stories = app.state::<StoryStore>().all();
     let body = {
         let card = card(&app, &interview_id)?;
         let q = card.prep.iter().find(|q| q.id == question_id).ok_or_else(|| i18n::t("prep.err_missing"))?;
         build_request(&app.state::<ProfileStore>().get(), &stories, &card, &Ask::Answer(q))
     };
-    let (draft, _) = ask_json::<Redraft>(&client, &body).await?;
+    let (draft, _) = ask_json::<Redraft>(&app, &body).await?;
     interviews::change_card(&app, &interview_id, |c| {
         let q = c.prep.iter_mut().find(|q| q.id == question_id).ok_or_else(|| i18n::t("prep.err_missing"))?;
         q.answer = draft.answer.trim().to_owned();
@@ -357,8 +354,8 @@ pub fn save_sheet(app: AppHandle, interview_id: String, sheet: Sheet) -> Result<
 /// Claude puts what the user wrote into the story's fields. Nothing is saved here: the form
 /// shows the result and can undo it.
 #[tauri::command]
-pub async fn complete_story(story: Story) -> Result<StoryDraft, String> {
-    let (draft, _) = ask_json::<StoryDraft>(&client()?, &build_story_request(&story)).await?;
+pub async fn complete_story(app: AppHandle, story: Story) -> Result<StoryDraft, String> {
+    let (draft, _) = ask_json::<StoryDraft>(&app, &build_story_request(&story)).await?;
     Ok(draft)
 }
 

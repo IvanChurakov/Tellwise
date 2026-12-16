@@ -8,6 +8,7 @@
     getPresets,
     onOverlayState,
     onPresets,
+    onNotice,
     onWarning,
     quitApp,
     setSaveHistory,
@@ -27,6 +28,7 @@
   import Interviews from './Interviews.svelte'
   import Stories from './Stories.svelte'
   import History from './History.svelte'
+  import ModelBoard from './ModelBoard.svelte'
   import Practice from './Practice.svelte'
   import type { PracticePlan } from './PracticeSetup.svelte'
   import { getVersion } from '@tauri-apps/api/app'
@@ -38,7 +40,7 @@
   import { hk } from '../hotkeyStore.svelte'
 
   const work = ['interviews', 'history', 'profile', 'stories', 'presets'] as const
-  const settings = ['general', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
+  const settings = ['general', 'models', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
   const params = new URLSearchParams(window.location.search)
@@ -76,6 +78,7 @@
       onOverlayState((s) => (overlay = s)),
       onPresets((p) => (presets = p)),
       onWarning(toast),
+      onNotice(pushInfo),
       onMainSection((s, session) => {
         if (!isTab(s)) return
         practice = null
@@ -136,7 +139,7 @@
     <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
   </nav>
 
-  <main class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history'}>
+  <main class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history'}>
     <Toasts />
 
     {#if tab === 'interviews'}
@@ -219,8 +222,10 @@
           <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
         </section>
       {/if}
+    {:else if tab === 'models'}
+      <ModelBoard onError={toast} onKeys={() => (tab = 'keys')} />
     {:else if tab === 'audio' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} />
+      <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} onModels={() => (tab = 'models')} />
     {:else if tab === 'answers' && overlay}
       <SettingsSections {overlay} onError={toast} sections={['answers', 'budget', 'text']} />
     {:else if tab === 'profile'}
@@ -355,6 +360,9 @@
     gap: 16px;
     max-width: 640px;
     padding: 18px 22px 28px;
+  }
+  main.roomy {
+    max-width: 1000px;
   }
   /* The interview list and card fill the window and scroll on their own. */
   main.wide {

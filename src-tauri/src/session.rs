@@ -6,6 +6,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared},
+};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
@@ -16,12 +20,14 @@ use crate::{
         capture::{self, AudioDevices, CaptureHandle, Source},
         echo::EchoGuard,
     },
+    order::{self, Why},
     overlay::{AppState, persist, warn},
     secrets::{self, SecretName},
     settings::{AudioSettings, SttProviderKind, SttSettings},
     stt::{
         Speaker, SttEvent, SttLanguage, SttProvider,
         deepgram::DeepgramProvider,
+        gemini::GeminiProvider,
         whisper::{SharedWhisper, WhisperProvider},
         whisper_model,
     },
@@ -35,6 +41,10 @@ pub const EVT_SESSION: &str = "session://state";
 
 /// Chunks buffered between capture and STT (5 s); older audio is dropped if STT stalls.
 const CHANNEL_CAPACITY: usize = 50;
+/// The same while another engine is loading after a failure (30 s; Whisper may need 10).
+const LOADING_CAPACITY: usize = 300;
+/// After so many failed reconnections another engine takes over, if there is one.
+const GIVE_UP_AFTER: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +84,8 @@ struct Channel {
     device: Option<String>,
     /// The user knows that this channel has no device.
     reported: bool,
+    /// Known once it has loaded.
+    engine: Option<SttProviderKind>,
 }
 
 struct Inner {
@@ -167,14 +179,24 @@ fn speaker_label(speaker: Speaker) -> String {
 #[derive(Clone)]
 pub enum Engine {
     Deepgram { api_key: String },
+    Gemini { api_key: String },
     /// Both channels share one decoder state (memory); see `SharedWhisper`.
     Whisper { shared: Arc<SharedWhisper>, vad_model: Option<String> },
 }
 
 impl Engine {
+    pub fn kind(&self) -> SttProviderKind {
+        match self {
+            Engine::Deepgram { .. } => SttProviderKind::Deepgram,
+            Engine::Gemini { .. } => SttProviderKind::Gemini,
+            Engine::Whisper { .. } => SttProviderKind::Whisper,
+        }
+    }
+
     pub fn provider(&self) -> Box<dyn SttProvider> {
         match self {
             Engine::Deepgram { api_key } => Box::new(DeepgramProvider::new(api_key.clone())),
+            Engine::Gemini { api_key } => Box::new(GeminiProvider::new(api_key.clone())),
             Engine::Whisper { shared, vad_model } => {
                 Box::new(WhisperProvider::new(shared.clone(), vad_model.clone()))
             }
@@ -186,8 +208,14 @@ impl Engine {
 /// mostly GPU-backed) are released; the next start reloads them in about a second.
 const UNLOAD_AFTER_PAUSE: std::time::Duration = std::time::Duration::from_secs(60);
 
-pub async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
-    match stt.provider {
+async fn prepare_engine(kind: SttProviderKind, stt: &SttSettings) -> Result<Engine, String> {
+    match kind {
+        SttProviderKind::Gemini => {
+            let api_key = secrets::get(SecretName::Google)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| crate::i18n::t("session.err_no_google"))?;
+            Ok(Engine::Gemini { api_key })
+        }
         SttProviderKind::Deepgram => {
             let api_key = secrets::get(SecretName::Deepgram)
                 .map_err(|e| crate::i18n::tf("session.err_read_deepgram", &[("e", &e)]))?
@@ -207,6 +235,36 @@ pub async fn prepare_engine(stt: &SttSettings) -> Result<Engine, String> {
             Ok(Engine::Whisper { shared, vad_model })
         }
     }
+}
+
+/// The first engine in the user's order that can start.
+pub async fn choose_engine(app: &AppHandle) -> Result<Engine, String> {
+    let stt = {
+        let state = app.state::<AppState>();
+        lock(&state.settings).stt.clone()
+    };
+    let mut kinds = order::usable_engines(app);
+    if kinds.is_empty() {
+        kinds.push(stt.provider); // Explains what it lacks.
+    }
+    let mut first_error = None;
+    for kind in kinds {
+        match prepare_engine(kind, &stt).await {
+            Ok(engine) => return Ok(engine),
+            Err(e) => {
+                log::warn!("{kind:?} cannot start: {e}");
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    Err(first_error.unwrap_or_default())
+}
+
+/// An engine that may still be loading; audio waits for it.
+type ComingEngine = Shared<BoxFuture<'static, Option<Engine>>>;
+
+fn at_once(engine: Engine) -> ComingEngine {
+    std::future::ready(Some(engine)).boxed().shared()
 }
 
 pub async fn start(app: &AppHandle) -> Result<(), String> {
@@ -233,7 +291,7 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
         let s = lock(&state.settings);
         (s.audio.clone(), s.stt.clone())
     };
-    let engine = match prepare_engine(&stt).await {
+    let engine = match choose_engine(app).await {
         Ok(e) => e,
         Err(e) => {
             stop(app);
@@ -256,7 +314,7 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
     let mut started = 0;
     for speaker in [Speaker::Me, Speaker::Them] {
         let device = capture::resolve(side(&devices, speaker), wanted(&audio, speaker)).map(|d| d.id.clone());
-        match start_channel(app, speaker, device, &audio, &stt, &engine) {
+        match start_channel(app, speaker, device, &audio, &stt, at_once(engine.clone())) {
             Ok(channel) => {
                 let m = manager(app);
                 lock(&m.inner).channels.insert(speaker, channel);
@@ -344,7 +402,7 @@ pub fn follow_devices(app: &AppHandle, devices: &AudioDevices) {
         };
         let Some(target) = target else { continue };
         drop(old);
-        match start_channel(app, speaker, Some(target.id.clone()), &audio, &stt, &engine) {
+        match start_channel(app, speaker, Some(target.id.clone()), &audio, &stt, at_once(engine)) {
             Ok(channel) => {
                 let late = {
                     let m = manager(app);
@@ -369,10 +427,11 @@ fn start_channel(
     device: Option<String>,
     audio: &AudioSettings,
     stt: &SttSettings,
-    engine: &Engine,
+    engine: ComingEngine,
 ) -> Result<Channel, String> {
     static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let kind = engine.peek().and_then(|e| e.as_ref().map(Engine::kind));
     let chosen = device.clone().or_else(|| wanted(audio, speaker).map(str::to_owned));
     let (source, language) = match speaker {
         Speaker::Me => (Source::Microphone(chosen), stt.language_me),
@@ -384,11 +443,20 @@ fn start_channel(
     .map_err(|e| e.to_string())?;
 
     set_status(app, speaker, ChannelStatus::Connecting);
-    let (pcm_tx, pcm_rx) = mpsc::channel::<Vec<i16>>(CHANNEL_CAPACITY);
+    // While the engine is loading, words wait here instead of being lost.
+    let capacity = if engine.peek().is_some() { CHANNEL_CAPACITY } else { LOADING_CAPACITY };
+    let (pcm_tx, pcm_rx) = mpsc::channel::<Vec<i16>>(capacity);
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<SttEvent>();
-    let provider = engine.provider();
-    log::info!("starting {} STT for {speaker:?} ({language:?})", provider.name());
-    tauri::async_runtime::spawn(provider.session(language, pcm_rx, ev_tx));
+    let engine_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(engine) = engine.await else { return };
+        let provider = engine.provider();
+        log::info!("starting {} STT for {speaker:?} ({language:?})", provider.name());
+        if let Some(c) = lock(&manager(&engine_app).inner).channels.get_mut(&speaker) {
+            c.engine = Some(engine.kind());
+        }
+        provider.session(language, pcm_rx, ev_tx).await;
+    });
 
     // Capture → level meter + STT. Ends when the capture stops; dropping `pcm_tx` then lets
     // the STT session finish the stream gracefully.
@@ -409,10 +477,125 @@ fn start_channel(
     let transcript = manager(app).transcript();
     tauri::async_runtime::spawn(async move {
         while let Some(event) = ev_rx.recv().await {
+            // A run that was replaced may still deliver its last words, but not its troubles.
+            let trouble = matches!(event, SttEvent::Fatal(_) | SttEvent::Limit(_) | SttEvent::Reconnecting { .. } | SttEvent::Connected);
+            if trouble && !is_current(&event_app, speaker, run) {
+                continue;
+            }
             handle_stt_event(&event_app, &transcript, speaker, event);
         }
     });
-    Ok(Channel { capture: Some(capture), run, device, reported: false })
+    Ok(Channel { capture: Some(capture), run, device, reported: false, engine: kind })
+}
+
+fn is_current(app: &AppHandle, speaker: Speaker, run: u64) -> bool {
+    // A run that is not listed yet has just started: Whisper is ready at once.
+    lock(&manager(app).inner).channels.get(&speaker).is_none_or(|c| c.run <= run)
+}
+
+/// The engine behind `speaker` failed: both channels move to the next one in the user's order.
+/// They listen on at once, and the new engine catches up when it is ready. Returns false if
+/// there is no other engine.
+fn next_engine(app: &AppHandle, speaker: Speaker, why: Why) -> bool {
+    let (failed, generation) = {
+        let m = manager(app);
+        let inner = lock(&m.inner);
+        // Nothing is known while the next engine is loading: it has already been taken care of.
+        let listed = inner.channels.get(&speaker).map(|c| c.engine.or(inner.engine.as_ref().map(Engine::kind)));
+        let Some(failed) = listed.flatten() else { return true };
+        (failed, inner.generation)
+    };
+    let others: Vec<SttProviderKind> =
+        order::usable_engines(app).into_iter().filter(|k| *k != failed && order::engine_works(app, *k)).collect();
+    if others.is_empty() {
+        if why != Why::Busy {
+            order::engine_failed(app, failed, why);
+        }
+        return false;
+    }
+    let old = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        if inner.generation != generation {
+            return true;
+        }
+        inner.engine = None; // The device watcher waits too.
+        std::mem::take(&mut inner.channels)
+    };
+    order::engine_failed(app, failed, why);
+
+    let (audio, stt) = {
+        let state = app.state::<AppState>();
+        let s = lock(&state.settings);
+        (s.audio.clone(), s.stt.clone())
+    };
+    let devices: HashMap<Speaker, Option<String>> = old.iter().map(|(s, c)| (*s, c.device.clone())).collect();
+    // Dropping the captures ends the old sessions, which then deliver their last words.
+    std::thread::spawn(move || drop(old));
+
+    let loading_app = app.clone();
+    let loading_stt = stt.clone();
+    let coming: ComingEngine = async move {
+        for kind in others {
+            match prepare_engine(kind, &loading_stt).await {
+                Ok(engine) => {
+                    let m = manager(&loading_app);
+                    let mut inner = lock(&m.inner);
+                    if inner.generation != generation {
+                        return None; // Paused meanwhile.
+                    }
+                    inner.engine = Some(engine.clone());
+                    drop(inner);
+                    let reason = crate::i18n::t(match why {
+                        Why::Limit => "switch.limit",
+                        Why::BadKey => "switch.key",
+                        Why::Busy => "switch.network",
+                    });
+                    crate::overlay::notify(
+                        &loading_app,
+                        crate::i18n::tf("switch.voice", &[("to", &order::engine_name(kind)), ("from", &order::engine_name(failed)), ("reason", &reason)]),
+                    );
+                    return Some(engine);
+                }
+                Err(e) => log::warn!("{kind:?} cannot take over: {e}"),
+            }
+        }
+        if lock(&manager(&loading_app).inner).generation == generation {
+            stop(&loading_app);
+            warn(&loading_app, crate::i18n::t("session.err_no_engine"));
+        }
+        None
+    }
+    .boxed()
+    .shared();
+    // Load even if no channel could be started.
+    tauri::async_runtime::spawn(coming.clone());
+
+    for (speaker, device) in devices {
+        match start_channel(app, speaker, device, &audio, &stt, coming.clone()) {
+            Ok(channel) => {
+                let late = {
+                    let m = manager(app);
+                    let mut inner = lock(&m.inner);
+                    if inner.generation == generation { inner.channels.insert(speaker, channel) } else { Some(channel) }
+                };
+                drop(late);
+            }
+            Err(e) => {
+                warn(app, crate::i18n::tf("session.err_channel", &[("channel", &speaker_label(speaker)), ("e", &e)]));
+                set_status(app, speaker, ChannelStatus::Error);
+            }
+        }
+    }
+    true
+}
+
+/// The user reordered the engines: listen with the first one that works now.
+pub fn engine_order_changed(app: &AppHandle) {
+    let current = lock(&manager(app).inner).engine.as_ref().map(Engine::kind);
+    if current.is_some() && order::usable_engines(app).first().copied() != current {
+        restart_if_listening(app);
+    }
 }
 
 /// What to do with the user's channel when it may be hearing the speakers.
@@ -462,11 +645,17 @@ fn handle_stt_event(
                 warn(app, crate::i18n::tf("session.reconnecting", &[("channel", &speaker_label(speaker))]));
             }
             log::warn!("STT {speaker:?} reconnecting ({attempt}): {reason}");
+            if *attempt == GIVE_UP_AFTER {
+                next_engine(app, speaker, Why::Busy);
+            }
         }
         SttEvent::Warning(msg) => warn(app, msg.clone()),
-        SttEvent::Fatal(msg) => {
-            set_status(app, speaker, ChannelStatus::Error);
-            warn(app, format!("STT «{}»: {msg}", speaker_label(speaker)));
+        SttEvent::Fatal(msg) | SttEvent::Limit(msg) => {
+            let why = if matches!(event, SttEvent::Limit(_)) { Why::Limit } else { Why::BadKey };
+            if !next_engine(app, speaker, why) {
+                set_status(app, speaker, ChannelStatus::Error);
+                warn(app, format!("STT «{}»: {msg}", speaker_label(speaker)));
+            }
         }
         SttEvent::Transcript { .. } | SttEvent::UtteranceEnd | SttEvent::SpeechStarted => {}
     }
@@ -664,13 +853,14 @@ pub fn set_audio_config(app: AppHandle, config: AudioConfig) -> Result<(), Strin
         s.audio.mic_device = config.mic_device;
         s.audio.output_device = config.output_device;
         s.audio.drop_echo = config.drop_echo;
+        s.order.put_first(config.provider);
         s.stt.provider = config.provider;
         s.stt.whisper_model = config.whisper_model;
         s.stt.language_me = config.language_me;
         s.stt.language_them = config.language_them;
     }
     persist(&app);
-    crate::readiness::emit(&app);
+    order::changed(&app);
     restart_if_listening(&app);
     Ok(())
 }
@@ -707,6 +897,6 @@ pub async fn download_whisper_model(app: AppHandle, id: String) -> Result<(), St
     })
     .await;
     DOWNLOADING.store(false, Ordering::SeqCst);
-    crate::readiness::emit(&app);
+    order::changed(&app);
     result
 }

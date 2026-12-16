@@ -10,19 +10,22 @@
     systemLevel = 0,
     session,
     presets,
+    answerModel = null,
     clickThrough = false,
   }: {
     micLevel?: number
     systemLevel?: number
     session: SessionState
     presets: PresetsSnapshot | null
+    /** The model that answers now when the preset leaves it to the order. */
+    answerModel?: string | null
     clickThrough?: boolean
   } = $props()
 
   const SEGMENTS = 10
   const active = $derived(presets?.presets.find((p) => p.id === presets?.active_id))
   const modelLabel = $derived(
-    presets?.models.find((m) => m.id === active?.model)?.label.replace(/ \(.*\)$/, '') ?? '—',
+    presets?.models.find((m) => m.id === active?.model)?.label ?? answerModel ?? '—',
   )
 
   const channelText = (s: ChannelStatus) => t(`channel.${s}`)

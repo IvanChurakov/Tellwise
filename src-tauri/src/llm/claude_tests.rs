@@ -1,30 +1,15 @@
 //! `ClaudeClient` against a local fake HTTP server.
 
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::time::Duration;
 
 use serde_json::json;
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+use tokio::net::TcpListener;
+
+use super::{
+    claude::{ClaudeClient, LlmError, LlmEvent},
+    fake_server::{Reply, Server, serve, sse},
 };
-
-use super::claude::{ClaudeClient, LlmError, LlmEvent};
-use crate::prep::{Drafts, Topic, ask_json};
-
-/// One canned response: status line + headers + body.
-#[derive(Clone)]
-struct Reply {
-    status: &'static str,
-    headers: Vec<(&'static str, &'static str)>,
-    body: String,
-}
-
-fn sse(events: &[&str]) -> String {
-    events.iter().map(|e| format!("event: x\ndata: {e}\n\n")).collect()
-}
+use crate::prep::{Drafts, Topic, read_json};
 
 fn ok_stream(texts: &[&str]) -> Reply {
     let mut events = vec![
@@ -47,66 +32,25 @@ fn error_reply(status: &'static str, kind: &str, headers: Vec<(&'static str, &'s
     }
 }
 
-struct Server {
-    url: String,
-    /// Raw request heads received, in order.
-    requests: Arc<Mutex<Vec<String>>>,
-}
-
-async fn serve(replies: Vec<Reply>) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let log = requests.clone();
-    tokio::spawn(async move {
-        for reply in replies {
-            let Ok((mut sock, _)) = listener.accept().await else { return };
-            let head = read_request(&mut sock).await;
-            log.lock().unwrap().push(head);
-            let mut out = format!("HTTP/1.1 {}\r\nconnection: close\r\n", reply.status);
-            for (k, v) in &reply.headers {
-                out.push_str(&format!("{k}: {v}\r\n"));
-            }
-            out.push_str(&format!("content-length: {}\r\n\r\n", reply.body.len()));
-            out.push_str(&reply.body);
-            let _ = sock.write_all(out.as_bytes()).await;
-            let _ = sock.shutdown().await;
-        }
-    });
-    Server { url, requests }
-}
-
-async fn read_request(sock: &mut TcpStream) -> String {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let n = sock.read(&mut chunk).await.unwrap();
-        buf.extend_from_slice(&chunk[..n]);
-        let text = String::from_utf8_lossy(&buf).to_string();
-        if let Some(end) = text.find("\r\n\r\n") {
-            let len = text[..end]
-                .lines()
-                .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
-                .unwrap_or(0);
-            if buf.len() >= end + 4 + len {
-                return text;
-            }
-        }
-        if n == 0 {
-            return text;
-        }
-    }
-}
-
 #[tokio::test]
 async fn structured_answer_is_read_from_the_stream() {
     let json = r#"{"questions":[{"topic":"company","question":"Why us?","answer":"Payments.","story":"","needs_story":false}]}"#;
     let (a, b) = json.split_at(40);
-    let server = serve(vec![ok_stream(&[a, b]), ok_stream(&["not json"])]).await;
-    let (drafts, usage) = ask_json::<Drafts>(&client(&server), &body("claude-sonnet-5-5")).await.unwrap();
+    let server = serve(vec![ok_stream(&[a, b])]).await;
+    let mut text = String::new();
+    let outcome = client(&server)
+        .stream(&body("claude-sonnet-5-5"), |e| {
+            if let LlmEvent::TextDelta(t) = e {
+                text.push_str(&t);
+            }
+        })
+        .await
+        .unwrap();
+    let drafts: Drafts = read_json(&text, outcome.stop_reason.as_deref()).unwrap();
     assert_eq!((drafts.questions[0].topic, drafts.questions[0].question.as_str()), (Topic::Company, "Why us?"));
-    assert_eq!(usage.output_tokens, 7);
-    assert!(ask_json::<Drafts>(&client(&server), &body("claude-sonnet-5-5")).await.is_err());
+    assert_eq!(outcome.usage.output_tokens, 7);
+    assert!(read_json::<Drafts>("not json", Some("end_turn")).is_err());
+    assert!(read_json::<Drafts>(&text, Some("max_tokens")).is_err(), "a cut answer is not used even if it reads");
 }
 
 fn client(server: &Server) -> ClaudeClient {
