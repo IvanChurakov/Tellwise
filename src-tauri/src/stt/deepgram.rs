@@ -27,7 +27,8 @@ pub fn build_url(base: &str, language: SttLanguage) -> String {
     let lang = match language {
         SttLanguage::Uk => "language=uk",
         SttLanguage::En => "language=en",
-        SttLanguage::Auto => "language=multi&language_hint=uk&language_hint=en",
+        SttLanguage::No => "language=no",
+        SttLanguage::Auto => "language=multi&language_hint=uk&language_hint=en&language_hint=no",
     };
     format!(
         "{base}?model=nova-3&encoding=linear16&sample_rate={rate}&channels=1\
@@ -396,6 +397,7 @@ mod tests {
     #[test]
     fn url_english() {
         assert!(build_url(DEFAULT_BASE_URL, SttLanguage::En).contains("language=en"));
+        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::No).ends_with("&language=no"));
     }
 
     #[test]
@@ -404,6 +406,7 @@ mod tests {
         assert!(url.contains("language=multi"));
         assert!(url.contains("language_hint=uk"));
         assert!(url.contains("language_hint=en"));
+        assert!(url.contains("language_hint=no"));
     }
 
     const FINAL: &str = r#"{"type":"Results","channel_index":[0,1],"duration":2.91,"start":2.84,

@@ -84,7 +84,9 @@ export const deleteApiKey = (name: SecretName) => invoke<void>('delete_api_key',
 
 export type Speaker = 'me' | 'them'
 export type ChannelStatus = 'off' | 'connecting' | 'live' | 'reconnecting' | 'error'
-export type SttLanguage = 'uk' | 'en' | 'auto'
+export type SttLanguage = 'uk' | 'en' | 'no' | 'auto'
+/** In the order the lists show them. */
+export const STT_LANGUAGES: SttLanguage[] = ['auto', 'uk', 'en', 'no']
 
 export interface SessionState {
   listening: boolean
@@ -169,7 +171,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
 export type Effort = 'low' | 'medium' | 'high'
 export type Length = 'concise' | 'detailed'
-export type AnswerLanguage = 'auto' | 'uk' | 'en'
+export type AnswerLanguage = 'auto' | 'uk' | 'en' | 'no'
 
 export interface Usage {
   input_tokens: number

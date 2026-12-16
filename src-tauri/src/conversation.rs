@@ -11,7 +11,7 @@ pub const HARD_CAP: usize = 16_000;
 /// The cached prefix moves only after this many tokens of new closed lines.
 pub const STABLE_STEP: usize = 1_500;
 
-/// Rough token estimate for Ukrainian/English text (no network call).
+/// Rough token estimate for Ukrainian, English or Norwegian text (no network call).
 pub fn estimate_tokens(text: &str) -> usize {
     text.chars().count() / 3 + 1
 }
@@ -42,7 +42,7 @@ pub fn is_question(text: &str) -> bool {
         || QUESTION_PHRASES.iter().any(|(a, b)| *a == first && *b == second)
 }
 
-const LEAD_INS: &[&str] = &["а", "і", "й", "та", "так", "and", "so", "ok", "okay"];
+const LEAD_INS: &[&str] = &["а", "і", "й", "та", "так", "and", "so", "ok", "okay", "og", "så", "men"];
 
 const QUESTION_WORDS: &[&str] = &[
     // Ukrainian
@@ -54,9 +54,16 @@ const QUESTION_WORDS: &[&str] = &[
     "what", "how", "why", "when", "where", "who", "whom", "whose", "which", "can", "could",
     "would", "will", "should", "do", "does", "did", "is", "are", "was", "were", "have", "has",
     "explain", "describe", "compare", "imagine",
+    // Norwegian
+    "hva", "hvordan", "hvorfor", "når", "hvor", "hvem", "hvilken", "hvilket", "hvilke", "kan", "kunne", "vil", "ville",
+    "skal", "har", "hadde", "synes", "tror", "fortell", "forklar", "beskriv", "sammenlign", "nevn", "tenk",
 ];
 
-const QUESTION_PHRASES: &[(&str, &str)] = &[("tell", "me"), ("walk", "me"), ("talk", "me")];
+// "er" alone is also an English hesitation ("Er, I think…").
+const QUESTION_PHRASES: &[(&str, &str)] = &[
+    ("tell", "me"), ("walk", "me"), ("talk", "me"), ("er", "du"), ("er", "det"), ("er", "dere"), ("var", "det"), ("var", "du"),
+    ("gjør", "du"), ("gjør", "dere"),
+];
 
 /// Work for the summariser: compress `lines` (absolute indices `from..upto`) into a new
 /// cumulative summary.
@@ -178,6 +185,16 @@ mod tests {
             "Walk me through your last project",
         ] {
             assert!(is_question(q), "{q}");
+        }
+    }
+
+    #[test]
+    fn norwegian_questions_by_opening_word() {
+        for q in ["Hva er en indeks", "Og hvordan finner du en treg spørring", "Er du vant til Rust", "Fortell om deg selv", "Har du jobbet med dette"] {
+            assert!(is_question(q), "{q}");
+        }
+        for s in ["Er, I think so", "Jeg har jobbet med dette", "Det er en fin løsning", "Vi skriver i morgen"] {
+            assert!(!is_question(s), "{s}");
         }
     }
 

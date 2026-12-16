@@ -45,7 +45,7 @@ export function firstSentence(text: string): string {
 
 // A number, possibly with a currency before and a unit after, standing on its own.
 const NUMBER =
-  /(?<![\p{L}\d])(?:[$€₴£]\s?)?\d+(?:[.,:/ ]\d+)*(?:\s?(?:%|млрд|млн|тис\.?|хв|год|мс|сек|ms|min|sec|bn|k|m|h|s)(?![\p{L}\d]))?(?![\p{L}\d])/giu
+  /(?<![\p{L}\d])(?:[$€₴£]\s?)?\d+(?:[.,:/ ]\d+)*(?:\s?(?:%|млрд|млн|тис\.?|хв|год|мс|сек|ms|min|sec|sek|timer|mill\.?|mrd\.?|kr|bn|k|m|h|s)(?![\p{L}\d]))?(?![\p{L}\d])/giu
 
 /** Splits a line so that numbers can be shown in bold. */
 export function emphasize(text: string): { text: string; strong: boolean }[] {

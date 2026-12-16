@@ -280,6 +280,7 @@ const responses: Record<string, unknown> = {
     available: [
       { code: 'uk', name: 'Українська' },
       { code: 'en', name: 'English' },
+      { code: 'no', name: 'Norsk (bokmål)' },
     ],
   },
   api_key_status: { deepgram: true, anthropic: params.has('key') },

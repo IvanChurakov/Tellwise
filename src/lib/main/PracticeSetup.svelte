@@ -19,7 +19,7 @@
   import { t } from '../i18n/index.svelte'
   import { getReadiness, onReadiness, onSessions, practiceQuestions, practiceSources, type PracticeSources, type Readiness } from '../ipc'
   import Icon from '../Icon.svelte'
-  import { COUNTS, languageOf, localVoice, toItem, USD_PER_ANSWER, weakItems } from './practice'
+  import { COUNTS, languageOf, localVoice, toItem, USD_PER_ANSWER, VOICE_LANGUAGES, weakItems } from './practice'
 
   let {
     interview,
@@ -67,11 +67,11 @@
   })
   /** Says which questions will stay silent: the ones whose language has no voice here. */
   const voiceNote = $derived.by(() => {
-    const has = { uk: !!localVoice(voices, 'uk'), en: !!localVoice(voices, 'en') }
-    if (!has.uk && !has.en) return t('practice.voice_none')
+    const silent = VOICE_LANGUAGES.filter((l) => !localVoice(voices, l))
+    if (silent.length === VOICE_LANGUAGES.length) return t('practice.voice_none')
     const needs = new Set(listed.map((q) => languageOf(q.question)))
     if (interview.language_them !== 'auto') needs.add(interview.language_them)
-    const missing = (['uk', 'en'] as const).find((l) => needs.has(l) && !has[l])
+    const missing = silent.find((l) => needs.has(l))
     return [t('practice.voice_note'), missing ? t(`practice.voice_no_${missing}`) : ''].filter(Boolean).join(' ')
   })
 

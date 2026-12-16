@@ -181,7 +181,7 @@ fn run(
             interim_at = current.len();
             let current = current.to_vec();
             if decoder.language == SttLanguage::Auto && utterance_lang.is_none() {
-                utterance_lang = detect_uk_or_en(&mut state, &to_f32_padded(&current)).ok();
+                utterance_lang = detect_language(&mut state, &to_f32_padded(&current)).ok();
             }
             let text =
                 decode_or_warn(&mut state, &current, decoder, Pass::Interim, utterance_lang, &emit);
@@ -228,17 +228,18 @@ fn transcribe(
     let lang = match decoder.language {
         SttLanguage::Uk => "uk",
         SttLanguage::En => "en",
-        // Auto means "Ukrainian or English": Whisper's free detection drifts to Russian or
-        // Chinese on short or noisy clips, so only these two are compared.
+        SttLanguage::No => "no",
+        // Auto means one of the app's languages: Whisper's free detection drifts to Russian or
+        // Chinese on short or noisy clips, so only these are compared.
         SttLanguage::Auto => match known_lang {
             Some(l) => l,
-            None => detect_uk_or_en(state, &samples)?,
+            None => detect_language(state, &samples)?,
         },
     };
     decode(state, &samples, lang, decoder.vad_model.as_deref(), pass)
 }
 
-fn detect_uk_or_en(
+fn detect_language(
     state: &mut WhisperState,
     samples: &[f32],
 ) -> Result<&'static str, whisper_rs::WhisperError> {
@@ -249,7 +250,8 @@ fn detect_uk_or_en(
             .and_then(|id| probs.get(usize::try_from(id).ok()?).copied())
             .unwrap_or(0.0)
     };
-    Ok(pick_uk_or_en(p("uk"), p("en")))
+    // Whisper counts the two written forms of Norwegian apart; speech is the same.
+    Ok(pick_language(p("uk"), p("en"), p("no") + p("nn")))
 }
 
 fn decode(
@@ -292,9 +294,10 @@ fn decode(
     Ok(clean_transcript(&text))
 }
 
-/// Ties go to Ukrainian.
-fn pick_uk_or_en(p_uk: f32, p_en: f32) -> &'static str {
-    if p_en > p_uk { "en" } else { "uk" }
+/// Ties go to the earlier one.
+fn pick_language(uk: f32, en: f32, no: f32) -> &'static str {
+    let (best, p) = if en > uk { ("en", en) } else { ("uk", uk) };
+    if no > p { "no" } else { best }
 }
 
 /// PCM16 → f32, padded with silence to the minimum clip length whisper.cpp accepts.
@@ -333,10 +336,19 @@ mod tests {
     }
 
     #[test]
-    fn auto_picks_the_likelier_of_uk_and_en() {
-        assert_eq!(pick_uk_or_en(0.6, 0.1), "uk");
-        assert_eq!(pick_uk_or_en(0.05, 0.3), "en");
-        assert_eq!(pick_uk_or_en(0.0, 0.0), "uk");
+    fn auto_picks_the_likeliest_of_the_apps_languages() {
+        assert_eq!(pick_language(0.6, 0.1, 0.2), "uk");
+        assert_eq!(pick_language(0.05, 0.3, 0.1), "en");
+        assert_eq!(pick_language(0.05, 0.3, 0.5), "no");
+        assert_eq!(pick_language(0.0, 0.0, 0.0), "uk");
+        assert_eq!(pick_language(0.0, 0.4, 0.4), "en");
+    }
+
+    #[test]
+    fn whisper_knows_every_language_code_used_here() {
+        for code in ["uk", "en", "no", "nn"] {
+            assert!(whisper_rs::get_lang_id(code).is_some(), "{code}");
+        }
     }
 
     #[test]
@@ -367,6 +379,7 @@ mod live_tests {
         match std::env::var("IH_TEST_LANG").as_deref() {
             Ok("uk") => SttLanguage::Uk,
             Ok("en") => SttLanguage::En,
+            Ok("no") => SttLanguage::No,
             _ => SttLanguage::Auto,
         }
     }

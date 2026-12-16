@@ -20,13 +20,23 @@ export function cardQuestion(card: Interview, item: PracticeItem): PrepQuestion 
   return card.prep.find((q) => q.id === item.question_id) ?? card.prep.find((q) => key(q.question) === key(item.question)) ?? null
 }
 
-export function languageOf(text: string): 'uk' | 'en' {
-  return /\p{Script=Cyrillic}/u.test(text) ? 'uk' : 'en'
+export const VOICE_LANGUAGES = ['uk', 'en', 'no'] as const
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number]
+
+/** Common Norwegian words that English does not have. */
+const NORWEGIAN =
+  /[æøå]|(?<!\p{L})(?:og|er|ikke|det|hva|hvordan|hvorfor|hvor|hvem|hvilke[nt]?|jeg|deg|din|ditt|dine|av|til|har|hvis|fortell|beskriv|forklar|noe|noen|skal)(?!\p{L})/iu
+
+export function languageOf(text: string): VoiceLanguage {
+  if (/\p{Script=Cyrillic}/u.test(text)) return 'uk'
+  return NORWEGIAN.test(text) ? 'no' : 'en'
 }
 
 /** A voice that works on this computer. Online voices would send the question to their service. */
-export function localVoice(voices: SpeechSynthesisVoice[], lang: 'uk' | 'en'): SpeechSynthesisVoice | null {
-  const mine = voices.filter((v) => v.localService && v.lang.toLowerCase().startsWith(lang))
+export function localVoice(voices: SpeechSynthesisVoice[], lang: VoiceLanguage): SpeechSynthesisVoice | null {
+  // Windows calls Norwegian by its written form: nb-NO.
+  const codes = lang === 'no' ? ['nb', 'no', 'nn'] : [lang]
+  const mine = voices.filter((v) => v.localService && codes.includes(v.lang.toLowerCase().split(/[-_]/)[0]))
   return mine.find((v) => v.default) ?? mine[0] ?? null
 }
 

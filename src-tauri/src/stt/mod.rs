@@ -27,6 +27,7 @@ pub enum Speaker {
 pub enum SttLanguage {
     Uk,
     En,
+    No,
     #[default]
     Auto,
 }

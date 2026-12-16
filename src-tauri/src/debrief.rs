@@ -125,6 +125,7 @@ fn build_letter_request(
     let language = i18n::t(match language {
         SttLanguage::Uk => "prompt.letter_lang_uk",
         SttLanguage::En => "prompt.letter_lang_en",
+        SttLanguage::No => "prompt.letter_lang_no",
         SttLanguage::Auto => "prompt.letter_lang_auto",
     });
     let mut task = i18n::tf("prompt.letter_task", &[("language", &language), ("transcript", &numbered(&session.lines))]);

@@ -49,6 +49,7 @@
     type KeyStatus,
     type OverlayState,
     type SecretName,
+    STT_LANGUAGES,
     type SttLanguage,
     type SttProviderKind,
     type WhisperModelInfo,
@@ -104,8 +105,6 @@
     const next = answer
     run(() => setAnswerSettings(next))
   }
-
-  const languages: SttLanguage[] = ['auto', 'uk', 'en']
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -321,7 +320,7 @@
           <select
             value={config.language_me}
             onchange={(e) => updateConfig({ language_me: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
+            {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
           </select>
         </label>
         <label class="field">
@@ -330,7 +329,7 @@
             value={config.language_them}
             onchange={(e) =>
               updateConfig({ language_them: e.currentTarget.value as SttLanguage })}>
-            {#each languages as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
+            {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
           </select>
         </label>
       </div>

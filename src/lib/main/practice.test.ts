@@ -18,11 +18,17 @@ describe('practice', () => {
     expect(localVoice(voices, 'en')?.name).toBe('Hazel')
     expect(localVoice(voices, 'uk')).toBeNull()
     expect(localVoice([voice('Polina Online', 'uk-UA', false)], 'uk')).toBeNull()
+    expect(localVoice([voice('Jon', 'nb-NO', true)], 'no')?.name).toBe('Jon')
+    expect(localVoice(voices, 'no')).toBeNull()
   })
 
   it('tells the language of a question with foreign terms', () => {
     expect(languageOf('Коли Arc<Mutex<T>> стає вузьким місцем?')).toBe('uk')
     expect(languageOf('Why Acme?')).toBe('en')
+    expect(languageOf('How do you deal with a slow database query?')).toBe('en')
+    expect(languageOf('Hva er en indeks?')).toBe('no')
+    expect(languageOf('Fortell om deg selv')).toBe('no')
+    expect(languageOf('Hvordan finner du en treg spørring i PostgreSQL?')).toBe('no')
   })
 
   it('finds the question on the card by id, then by words', () => {

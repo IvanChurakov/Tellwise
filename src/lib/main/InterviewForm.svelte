@@ -10,7 +10,7 @@
     STAGES,
     type Interview,
     type PresetsSnapshot,
-    type SttLanguage,
+    STT_LANGUAGES,
   } from '../ipc'
 
   let {
@@ -107,7 +107,7 @@
   <label>
     {t('interview.language')}
     <select bind:value={draft.language_them}>
-      {#each ['auto', 'uk', 'en'] as SttLanguage[] as l (l)}<option value={l}>{t(`interview.lang_${l}`)}</option>{/each}
+      {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`interview.lang_${l}`)}</option>{/each}
     </select>
   </label>
   <label class="wide">

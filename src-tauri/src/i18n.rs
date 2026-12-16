@@ -12,6 +12,7 @@ use std::{
 const SOURCES: &[(&str, &str)] = &[
     ("uk", include_str!("../../src/locales/uk.json")),
     ("en", include_str!("../../src/locales/en.json")),
+    ("no", include_str!("../../src/locales/no.json")),
 ];
 
 /// Used when the Windows language has no catalog.
@@ -37,8 +38,10 @@ pub fn languages() -> Vec<(&'static str, String)> {
     CATALOGS.iter().map(|(code, _)| (*code, t_in(code, "language.native"))).collect()
 }
 
-/// The bundled code matching `code` (e.g. "en"), if any.
+/// The bundled code matching `code` (e.g. "en"), if any. Windows names both written forms of
+/// Norwegian on their own ("nb", "nn"); the catalog is one.
 pub fn supported(code: &str) -> Option<&'static str> {
+    let code = if ["nb", "nn"].iter().any(|c| c.eq_ignore_ascii_case(code)) { "no" } else { code };
     SOURCES.iter().map(|(c, _)| *c).find(|c| c.eq_ignore_ascii_case(code))
 }
 
@@ -164,8 +167,8 @@ mod tests {
     #[test]
     fn every_catalog_names_itself() {
         let langs = languages();
-        assert_eq!(langs.iter().map(|(c, _)| *c).collect::<Vec<_>>(), ["uk", "en"]);
-        assert_eq!(langs[1].1, "English");
+        assert_eq!(langs.iter().map(|(c, _)| *c).collect::<Vec<_>>(), ["uk", "en", "no"]);
+        assert_eq!((langs[1].1.as_str(), langs[2].1.as_str()), ("English", "Norsk (bokmål)"));
     }
 
     #[test]
@@ -190,6 +193,9 @@ mod tests {
         assert_eq!(resolve(None, "uk-UA"), "uk");
         assert_eq!(resolve(None, "en-GB"), "en");
         assert_eq!(resolve(None, "de-DE"), "en");
+        assert_eq!(resolve(None, "nb-NO"), "no");
+        assert_eq!(resolve(None, "nn-NO"), "no");
+        assert_eq!(resolve(Some("no"), "uk-UA"), "no");
         assert_eq!(resolve(Some("zz"), "uk-UA"), "uk");
         assert_eq!(supported("EN"), Some("en"));
     }

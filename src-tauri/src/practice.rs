@@ -60,11 +60,11 @@ fn key(question: &str) -> String {
 
 /// Never anything but fillers.
 const FILLERS: &[&str] = &[
-    "um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "ем", "емм", "е-е", "е-е-е", "ее", "еее", "гм", "ну", "коротше",
+    "um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "eh", "ehm", "øh", "øhm", "ем", "емм", "е-е", "е-е-е", "ее", "еее", "гм", "ну", "коротше",
 ];
 /// Ordinary words too: they count only between punctuation marks ("and, like, look").
 const SET_OFF_FILLERS: &[&str] = &[
-    "like", "you know", "i mean", "basically", "actually", "literally", "kind of", "sort of", "типу", "значить",
+    "like", "you know", "i mean", "basically", "actually", "literally", "kind of", "sort of", "er", "liksom", "altså", "på en måte", "ikke sant", "типу", "значить",
     "в принципі", "власне", "як би", "скажімо так", "так би мовити", "знаєте", "розумієте",
 ];
 
@@ -220,6 +220,7 @@ fn plan_request(profile: &Profile, stories: &[Story], card: &Interview, count: u
     let language = i18n::t(match card.language_them {
         SttLanguage::Uk => "prompt.practice_lang_uk",
         SttLanguage::En => "prompt.practice_lang_en",
+        SttLanguage::No => "prompt.practice_lang_no",
         SttLanguage::Auto => "prompt.practice_lang_auto",
     });
     let task = i18n::tf(
@@ -801,6 +802,10 @@ mod tests {
         assert_eq!(count("Ну, я, типу, переписав. Ну й усе"), [("ну".to_owned(), 2), ("типу".to_owned(), 1)]);
         assert_eq!(count("Um, I uh... added it"), [("um".to_owned(), 1), ("uh".to_owned(), 1)]);
         assert!(count("").is_empty());
+        // "er" hesitates in English and is an ordinary verb in Norwegian.
+        assert_eq!(count("Er, yes, it was slow."), [("er".to_owned(), 1)]);
+        assert!(count("Jeg er utvikler, og det er en fin jobb.").is_empty());
+        assert_eq!(count("Eh, jeg har, liksom, prøvd det."), [("eh".to_owned(), 1), ("liksom".to_owned(), 1)]);
     }
 
     #[test]

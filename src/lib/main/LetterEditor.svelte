@@ -74,6 +74,7 @@
       <option value="auto">{t('letter.lang_auto')}</option>
       <option value="uk">{t('interview.lang_uk')}</option>
       <option value="en">{t('interview.lang_en')}</option>
+      <option value="no">{t('interview.lang_no')}</option>
     </select>
   </label>
   <span class="spacer"></span>

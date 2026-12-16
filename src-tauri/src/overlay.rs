@@ -870,7 +870,7 @@ pub struct LanguageInfo {
 
 fn language_info(choice: Option<&str>) -> LanguageInfo {
     LanguageInfo {
-        choice: choice.unwrap_or("system").to_string(),
+        choice: choice.and_then(crate::i18n::supported).unwrap_or("system").to_string(),
         resolved: crate::i18n::current(),
         available: crate::i18n::languages()
             .into_iter()
@@ -887,7 +887,12 @@ pub fn get_language(state: State<'_, AppState>) -> LanguageInfo {
 /// `choice`: "system" or a bundled language code. Applies to every window, the tray and new text.
 #[tauri::command]
 pub fn set_language(app: AppHandle, choice: String) -> LanguageInfo {
-    let saved = (choice != "system").then(|| choice.clone());
+    let saved = crate::i18n::supported(&choice).map(str::to_owned);
+    if saved.is_none() && choice != "system" {
+        // Not a language of this app: change nothing.
+        let current = lock(&app.state::<AppState>().settings).language.clone();
+        return language_info(current.as_deref());
+    }
     let resolved = crate::i18n::resolve(saved.as_deref(), &crate::i18n::system_locale());
     crate::i18n::set_current(resolved);
     let show_tray = {

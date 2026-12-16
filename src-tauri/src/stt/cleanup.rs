@@ -18,6 +18,10 @@ const PHANTOMS: &[&str] = &[
     "thanks for watching",
     "subtitles by the amaraorg community",
     "please subscribe",
+    "teksting av nicolai winther",
+    "undertekster av aimedia",
+    "takk for at du så på",
+    "takk for at dere så på",
     "you",
     // A lone "thanks" is the most common phantom on music and noise; as a real reply in an
     // interview it carries nothing worth answering.
@@ -26,6 +30,8 @@ const PHANTOMS: &[&str] = &[
     "спасибо",
     "thank you",
     "thanks",
+    "takk",
+    "tusen takk",
 ];
 
 pub fn clean_transcript(text: &str) -> String {
@@ -96,6 +102,9 @@ mod tests {
             "Дякую!",
             "Thank you.",
             "Дякую.",
+            "Undertekster av Ai-Media",
+            "Takk for at du så på!",
+            "Tusen takk.",
         ] {
             assert_eq!(clean_transcript(t), "", "{t}");
         }

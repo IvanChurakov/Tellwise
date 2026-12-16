@@ -40,6 +40,7 @@ pub enum AnswerLanguage {
     Auto,
     Uk,
     En,
+    No,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -191,6 +192,20 @@ pub fn default_presets() -> Vec<Preset> {
         p("general", Length::Concise, Effort::Low, 1024),
     ]
 }
+
+/// Texts starters had in earlier versions (id, name, prompt): still not the user's own words.
+const OLD_STARTERS: &[(&str, &str, &str)] = &[
+    (
+        "translate-uk-en",
+        "Переклад UA↔EN",
+        "Перекладай останню репліку співрозмовника: з англійської — українською, з української — англійською. Видай лише переклад природною мовою, без пояснень. Якщо репліка — питання до кандидата, після перекладу додай один рядок із короткою відповіддю мовою оригіналу.",
+    ),
+    (
+        "translate-uk-en",
+        "Translation UA↔EN",
+        "Translate the other person’s last line: English into Ukrainian, Ukrainian into English. Output only a natural translation, no explanations. If the line is a question to the candidate, add one line after the translation with a short answer in the original language.",
+    ),
+];
 
 fn starter_file() -> PresetFile {
     let presets = default_presets();
@@ -351,7 +366,7 @@ impl PresetStore {
             let (name_key, prompt_key) = (format!("preset.{}.name", p.id), format!("preset.{}.prompt", p.id));
             let untouched = i18n::languages().iter().any(|(code, _)| {
                 p.name == i18n::t_in(code, &name_key) && p.prompt == i18n::t_in(code, &prompt_key)
-            });
+            }) || OLD_STARTERS.contains(&(p.id.as_str(), p.name.as_str(), p.prompt.as_str()));
             if !untouched {
                 continue; // not a starter, or edited by the user
             }
@@ -409,6 +424,21 @@ mod tests {
         let tech = s.list().iter().find(|p| p.id == "tech-interview").unwrap();
         assert_eq!(tech.name, i18n::t_in("uk", "preset.tech-interview.name"));
         assert!(!s.relocalize_starters("uk"), "nothing left to change");
+    }
+
+    #[test]
+    fn starters_of_an_earlier_version_get_the_new_text() {
+        for (id, name, prompt) in OLD_STARTERS {
+            let (_dir, mut s) = store();
+            let old = Preset { name: (*name).into(), prompt: (*prompt).into(), ..s.list().iter().find(|p| p.id == *id).unwrap().clone() };
+            s.upsert(old.clone()).unwrap();
+            assert!(s.relocalize_starters("no"));
+            let p = s.list().iter().find(|p| p.id == *id).unwrap();
+            assert_eq!(p.prompt, i18n::t_in("no", "preset.translate-uk-en.prompt"));
+            s.upsert(Preset { name: "Мій".into(), ..old }).unwrap();
+            s.relocalize_starters("en");
+            assert_eq!(s.list().iter().find(|p| p.id == *id).unwrap().name, "Мій");
+        }
     }
 
     #[test]

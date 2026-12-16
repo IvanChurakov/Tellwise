@@ -159,6 +159,7 @@
         <option value="auto">{t('presets.lang_auto')}</option>
         <option value="uk">{t('presets.lang_uk')}</option>
         <option value="en">{t('presets.lang_en')}</option>
+        <option value="no">{t('presets.lang_no')}</option>
       </select>
     </label>
     <label class="field" title={t('presets.effort_tip')}>

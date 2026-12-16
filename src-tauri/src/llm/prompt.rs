@@ -70,6 +70,7 @@ pub fn system_text(preset: &Preset) -> String {
         AnswerLanguage::Auto => "prompt.lang_auto",
         AnswerLanguage::Uk => "prompt.lang_uk",
         AnswerLanguage::En => "prompt.lang_en",
+        AnswerLanguage::No => "prompt.lang_no",
     });
     format!("{}\n\n{rules}\n{length}\n{language}", preset.prompt.trim())
 }
@@ -379,6 +380,8 @@ mod tests {
         assert!(s.contains("англійською"));
         p.language = AnswerLanguage::Uk;
         assert!(system_text(&p).contains("українською"));
+        p.language = AnswerLanguage::No;
+        assert!(system_text(&p).contains("норвезькою"));
     }
 
     #[test]
