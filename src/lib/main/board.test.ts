@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrderCard, OrderGroup } from '../ipc'
 import { dropIndex, moved, stepped, working } from './board'
 
-const card = (id: string, state: OrderCard['state'] = 'ok'): OrderCard => ({ id, label: id, usd_per_hour: 1, free_tier: false, state, until_ms: null })
+const card = (id: string, state: OrderCard['state'] = 'ok'): OrderCard => ({ id, label: id, usd_per_hour: 1, free_tier: false, state, until_ms: null, effort: 'low', efforts: ['low', 'medium'] })
 const group = (on: string[], off: string[]): OrderGroup => ({ id: 'live', on: on.map((x) => card(x)), off: off.map((x) => card(x)) })
 const ids = (g: OrderGroup | null) => g && [g.on.map((c) => c.id).join(''), g.off.map((c) => c.id).join('')]
 

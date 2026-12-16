@@ -166,7 +166,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 // ---- answers / presets ---------------------------------------------------------------------
 
 export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
-export type Effort = 'low' | 'medium' | 'high'
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh'
 export type Length = 'concise' | 'detailed'
 export type AnswerLanguage = 'auto' | 'uk' | 'en' | 'no'
 
@@ -204,7 +204,8 @@ export interface Preset {
   prompt: string
   model: string
   max_tokens: number
-  effort: Effort
+  /** null: as the board says for the model. */
+  effort: Effort | null
   length: Length
   language: AnswerLanguage
   use_profile: boolean
@@ -398,6 +399,9 @@ export interface OrderCard {
   state: 'ok' | 'no_key' | 'bad_key' | 'limit' | 'busy' | 'no_model'
   /** When a limit ends. */
   until_ms: number | null
+  /** How deep it thinks, and the levels it knows; null and none for speech. */
+  effort: Effort | null
+  efforts: Effort[]
 }
 export interface OrderGroup {
   id: 'live' | 'prep' | 'voice'
@@ -407,6 +411,7 @@ export interface OrderGroup {
 }
 export const getOrder = () => invoke<OrderGroup[]>('get_order')
 export const setOrder = (group: OrderGroup['id'], ids: string[]) => invoke<void>('set_order', { group, ids })
+export const setEffort = (group: OrderGroup['id'], id: string, effort: Effort) => invoke<void>('set_effort', { group, id, effort })
 export const onOrder = (cb: (g: OrderGroup[]) => void) => listen<OrderGroup[]>('order://changed', (e) => cb(e.payload))
 
 export const openOnboarding = () => invoke<void>('open_onboarding')

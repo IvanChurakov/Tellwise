@@ -149,7 +149,7 @@
   "presets.lang_en": "English",
   "presets.lang_no": "Norsk",
   "presets.effort": "Глибина",
-  "presets.effort_tip": "Більша глибина — точніше, але повільніший початок відповіді",
+  "presets.effort_tip": "Глибше — точніше, але відповідь починається пізніше й коштує більше",
   "presets.effort_low": "Швидко",
   "presets.effort_medium": "Середньо",
   "presets.effort_high": "Ретельно",
@@ -832,5 +832,10 @@
   "menu.engine_open": "Відкрити",
   "keys.google_free": "На безкоштовному тарифі Google використовує надіслане для своїх продуктів, і це можуть читати люди. На платному ні.",
   "wiz.gemini_desc": "Хмара Google: є безкоштовний ліміт, але тоді Google використовує звук для своїх продуктів. Потрібен ключ API.",
-  "wiz.google_key": "Ключ Google"
+  "wiz.google_key": "Ключ Google",
+  "presets.effort_board": "Як у «Моделі й голос»",
+  "presets.effort_xhigh": "Найретельніше",
+  "presets.max_tokens_tip": "Скільки тексту може мати відповідь. Місце на роздуми програма додає сама.",
+  "order.depth_hint": "Глибше — розумніше, але відповідь починається пізніше й коштує більше.",
+  "order.depth": "Глибина, {name}"
 }

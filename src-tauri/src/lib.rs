@@ -100,6 +100,7 @@ pub fn run() {
             readiness::get_readiness,
             order::get_order,
             order::set_order,
+            order::set_effort,
             audio_test::start_audio_test,
             audio_test::start_preflight_audio,
             audio_test::stop_audio_test,

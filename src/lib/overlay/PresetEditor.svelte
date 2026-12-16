@@ -68,7 +68,7 @@
       prompt: t('presets.new_prompt'),
       model: '',
       max_tokens: 1024,
-      effort: 'low',
+      effort: null,
       length: 'concise',
       language: 'auto',
       use_profile: true,
@@ -137,7 +137,7 @@
         {#each snapshot.models as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
       </select>
     </label>
-    <label class="field">
+    <label class="field" title={t('presets.max_tokens_tip')}>
       <span>{t('presets.max_tokens')}</span>
       <input
         type="number"
@@ -165,10 +165,12 @@
     </label>
     <label class="field" title={t('presets.effort_tip')}>
       <span>{t('presets.effort')}</span>
-      <select value={draft.effort} onchange={(e) => edit('effort', e.currentTarget.value as Preset['effort'])}>
+      <select value={draft.effort ?? ''} onchange={(e) => edit('effort', (e.currentTarget.value || null) as Preset['effort'])}>
+        <option value="">{t('presets.effort_board')}</option>
         <option value="low">{t('presets.effort_low')}</option>
         <option value="medium">{t('presets.effort_medium')}</option>
         <option value="high">{t('presets.effort_high')}</option>
+        <option value="xhigh">{t('presets.effort_xhigh')}</option>
       </select>
     </label>
   </div>

@@ -31,6 +31,8 @@ const orderCard = (id: string, label: string, usd_per_hour: number, free_tier = 
   id, label, usd_per_hour, free_tier,
   state: params.has('limit') && (id === 'gemini-4-hydrogen' || id === 'gemini') ? 'limit' : !params.has('key') && id !== 'whisper' ? 'no_key' : 'ok',
   until_ms: new Date().setHours(34, 0, 0, 0),
+  effort: (usd_per_hour && !['gemini', 'deepgram'].includes(id) ? 'low' : null) as string | null,
+  efforts: ['low', 'medium', 'high', ...(/claude|hydrogen/.test(id) ? ['xhigh'] : [])],
 })
 const sonnet = orderCard('claude-sonnet-5-5', 'Claude Sonnet 5.5', 0.51)
 const opus = orderCard('claude-opus-5-5', 'Claude Opus 5.5', 1.02)
@@ -421,6 +423,12 @@ const answer =
         const all = [...g.on, ...g.off]
         return { ...g, on: ids.map((id) => all.find((c) => c.id === id)!), off: all.filter((c) => !ids.includes(c.id)) }
       })
+      emit('order://changed', order)
+      return null
+    }
+    if (cmd === 'set_effort') {
+      const set = (c: ReturnType<typeof orderCard>) => (c.id === args.id ? { ...c, effort: args.effort as string } : c)
+      order = order.map((g) => (g.id === args.group ? { ...g, on: g.on.map(set), off: g.off.map(set) } : g))
       emit('order://changed', order)
       return null
     }

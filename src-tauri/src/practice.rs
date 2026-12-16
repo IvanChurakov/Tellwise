@@ -24,7 +24,7 @@ use crate::{
     interviews::{self, Interview, InterviewStore},
     order::{self, Why},
     overlay::{AppState, warn},
-    prep::{self, DraftQuestion, Topic, ask_json, ensure_model, object, request},
+    prep::{self, DraftQuestion, Topic, ask_quick, ensure_model, object, request},
     profile::{Profile, ProfileStore},
     session::{self, Engine},
     stories::{Story, StoryStore},
@@ -205,12 +205,6 @@ struct RawSummary {
 
 // ---- requests -------------------------------------------------------------------------------
 
-/// The user is waiting in front of the screen: quick answers matter more than deep ones.
-fn quick(mut body: Value) -> Value {
-    body["output_config"]["effort"] = json!("low");
-    body
-}
-
 fn plan_request(profile: &Profile, stories: &[Story], card: &Interview, count: usize, asked: &[String]) -> Value {
     let me = i18n::t("speaker.me");
     let system = debrief::context(i18n::tf("prompt.practice_plan_system", &[("me", &me)]), profile, stories, Some(card));
@@ -227,7 +221,7 @@ fn plan_request(profile: &Profile, stories: &[Story], card: &Interview, count: u
         "prompt.practice_plan_task",
         &[("count", &count), ("language", &language), ("known", &bullets(known)), ("asked", &bullets(asked))],
     );
-    quick(request(system, profile.document_blocks(), task, plan_schema(), 6_000))
+    request(system, profile.document_blocks(), task, plan_schema(), 6_000)
 }
 
 /// Questions from the card keep their own words and id; repeats are dropped.
@@ -259,7 +253,7 @@ fn review_request(profile: &Profile, stories: &[Story], card: &Interview, item: 
     if let Some(draft) = draft {
         task.push_str(&format!("\n\n{}", i18n::tf("prompt.practice_draft", &[("draft", &draft)])));
     }
-    quick(request(system, profile.document_blocks(), task, review_schema(), 5_000))
+    request(system, profile.document_blocks(), task, review_schema(), 5_000)
 }
 
 fn summary_request(card: &SessionCard, attempts: &[Attempt]) -> Value {
@@ -272,7 +266,7 @@ fn summary_request(card: &SessionCard, attempts: &[Attempt]) -> Value {
     let role = [card.role.trim(), card.company.trim()].join(", ");
     let task = i18n::tf("prompt.practice_summary_task", &[("role", &role), ("reviews", &reviews.join("\n"))]);
     let schema = object(json!({ "summary": { "type": "string" } }));
-    quick(request(i18n::tf("prompt.practice_system", &[("me", &me)]), Vec::new(), task, schema, 2_000))
+    request(i18n::tf("prompt.practice_system", &[("me", &me)]), Vec::new(), task, schema, 2_000)
 }
 
 /// The card's question an item stands for.
@@ -605,7 +599,7 @@ pub async fn practice_questions(app: AppHandle, interview_id: String, count: usi
     let card = card(&app, &interview_id)?;
     let count = count.clamp(1, MAX_PLANNED);
     let body = plan_request(&app.state::<ProfileStore>().get(), &app.state::<StoryStore>().all(), &card, count, &asked);
-    let (plan, _) = ask_json::<Plan>(&app, &body).await?;
+    let (plan, _) = ask_quick::<Plan>(&app, &body).await?;
     let items = resolve_plan(plan, &card, count, &asked);
     if items.is_empty() { Err(i18n::t("prep.err_unreadable")) } else { Ok(items) }
 }
@@ -708,7 +702,7 @@ pub async fn practice_review(app: AppHandle, question: String) -> Result<Reviewe
         &attempt.item,
         &attempt.heard,
     );
-    let (raw, usd) = ask_json::<Review>(&app, &body).await?;
+    let (raw, usd) = ask_quick::<Review>(&app, &body).await?;
     let review = Review { gist: raw.gist.trim().trim_end_matches('.').to_owned(), better: raw.better.trim().to_owned(), ..raw };
     with(&app, |s| {
         let slot = s.run.as_mut().and_then(|r| r.attempts.iter_mut().find(|a| a.ended_ms == attempt.ended_ms));
@@ -727,7 +721,7 @@ pub async fn practice_summary(app: AppHandle) -> Result<String, String> {
     if run.attempts.iter().filter(|a| a.review.is_some()).count() < 2 {
         return Ok(String::new());
     }
-    let (raw, _) = ask_json::<RawSummary>(&app, &summary_request(&run.card, &run.attempts)).await?;
+    let (raw, _) = ask_quick::<RawSummary>(&app, &summary_request(&run.card, &run.attempts)).await?;
     let summary = raw.summary.trim().to_owned();
     with(&app, |s| {
         if let Some(r) = &mut s.run {

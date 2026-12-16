@@ -1,7 +1,7 @@
 //! Every model the app can ask, whose it is and what it costs (USD per million tokens).
 
 use chrono::{Local, NaiveDate};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::secrets::SecretName;
 
@@ -28,6 +28,50 @@ impl Provider {
     }
 }
 
+/// How long a model thinks before it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    XHigh,
+}
+
+impl Effort {
+    pub const ALL: [Effort; 4] = [Effort::Low, Effort::Medium, Effort::High, Effort::XHigh];
+
+    /// As Claude's API calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::XHigh => "xhigh",
+        }
+    }
+
+    /// Thoughts count against the output limit, so they get tokens of their own: otherwise a
+    /// model that thought for long would be cut off in the middle of its answer.
+    pub fn room(self) -> u64 {
+        match self {
+            Effort::Low => 4_096,
+            Effort::Medium => 8_192,
+            Effort::High => 16_384,
+            Effort::XHigh => 32_768,
+        }
+    }
+
+    /// One level less, for the moments when the user is waiting in front of the screen.
+    pub fn quicker(self) -> Self {
+        match self {
+            Effort::Low | Effort::Medium => Effort::Low,
+            Effort::High => Effort::Medium,
+            Effort::XHigh => Effort::High,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Price {
     pub input: f64,
@@ -43,14 +87,15 @@ pub struct Model {
     price: Price,
     /// Google lets it be used without paying, within its limits.
     pub free_tier: bool,
+    deepest: Effort,
 }
 
 const fn claude(id: &'static str, label: &'static str, input: f64, output: f64, cache_read: f64) -> Model {
-    Model { id, label, provider: Provider::Anthropic, price: Price { input, output, cache_read }, free_tier: false }
+    Model { id, label, provider: Provider::Anthropic, price: Price { input, output, cache_read }, free_tier: false, deepest: Effort::XHigh }
 }
 
-const fn gemini(id: &'static str, label: &'static str, input: f64, output: f64, cache_read: f64, free_tier: bool) -> Model {
-    Model { id, label, provider: Provider::Google, price: Price { input, output, cache_read }, free_tier }
+const fn gemini(id: &'static str, label: &'static str, input: f64, output: f64, cache_read: f64, free_tier: bool, deepest: Effort) -> Model {
+    Model { id, label, provider: Provider::Google, price: Price { input, output, cache_read }, free_tier, deepest }
 }
 
 /// In the order the lists show them.
@@ -58,10 +103,10 @@ pub const MODELS: &[Model] = &[
     claude("claude-sonnet-5-5", "Claude Sonnet 5.5", 2.0, 10.0, 0.10),
     claude("claude-opus-5-5", "Claude Opus 5.5", 4.0, 20.0, 0.20),
     claude("claude-haiku-5-5", "Claude Haiku 5.5", 0.10, 0.50, 0.01),
-    gemini("gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50, 0.075, true),
-    gemini("gemini-4-carbon", "Gemini 4 Carbon", 4.0, 20.0, 0.20, false),
-    gemini(FLASH, "Gemini 3.8 Flash", 0.75, 3.75, 0.075, true),
-    gemini("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", 0.30, 2.50, 0.03, true),
+    gemini("gemini-4-hydrogen", "Gemini 4 Hydrogen", 1.50, 7.50, 0.075, true, Effort::XHigh),
+    gemini("gemini-4-carbon", "Gemini 4 Carbon", 4.0, 20.0, 0.20, false, Effort::High),
+    gemini(FLASH, "Gemini 3.8 Flash", 0.75, 3.75, 0.075, true, Effort::High),
+    gemini("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", 0.30, 2.50, 0.03, true, Effort::High),
 ];
 
 const FLASH: &str = "gemini-3.8-flash";
@@ -76,6 +121,15 @@ pub fn find(id: &str) -> Option<&'static Model> {
 }
 
 impl Model {
+    /// The levels this model knows.
+    pub fn efforts(&self) -> Vec<Effort> {
+        Effort::ALL.into_iter().filter(|e| *e <= self.deepest).collect()
+    }
+
+    pub fn at_most(&self, effort: Effort) -> Effort {
+        effort.min(self.deepest)
+    }
+
     pub fn price(&self) -> Price {
         self.price_on(Local::now().date_naive())
     }
@@ -98,6 +152,17 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_is_not_asked_for_more_than_it_knows() {
+        let (sonnet, flash) = (find("claude-sonnet-5-5").unwrap(), find(FLASH).unwrap());
+        assert_eq!((sonnet.efforts().len(), flash.efforts().len()), (4, 3));
+        assert_eq!((sonnet.at_most(Effort::XHigh), flash.at_most(Effort::XHigh)), (Effort::XHigh, Effort::High));
+        assert_eq!(Effort::ALL.map(Effort::quicker), [Effort::Low, Effort::Low, Effort::Medium, Effort::High]);
+        for e in Effort::ALL {
+            assert_eq!(serde_json::to_value(e).unwrap(), e.name(), "settings and API agree");
+        }
+    }
 
     #[test]
     fn ids_are_unique_and_the_label_says_whose_model_it_is() {

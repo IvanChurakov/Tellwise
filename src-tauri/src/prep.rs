@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
     i18n,
     interviews::{self, Interview, InterviewStore},
-    llm::relay::{RelayEvent, relay},
+    llm::relay::{Candidate, RelayEvent, relay},
     order::{self, Group},
     profile::{Profile, ProfileStore},
     stories::{self, Story, StoryStore},
@@ -144,7 +144,7 @@ pub fn request(system: String, mut content: Vec<Value>, task: String, schema: Va
     json!({
         "max_tokens": max_tokens,
         "stream": true,
-        "output_config": { "effort": "medium", "format": { "type": "json_schema", "schema": schema } },
+        "output_config": { "format": { "type": "json_schema", "schema": schema } },
         "system": [{ "type": "text", "text": system, "cache_control": { "type": "ephemeral" } }],
         "messages": [{ "role": "user", "content": content }],
     })
@@ -210,7 +210,19 @@ pub fn read_json<T: DeserializeOwned>(text: &str, stop_reason: Option<&str>) -> 
 /// Sends the request to the first model of "preparation" that can work and reads the JSON
 /// answer; returns it with the cost in USD.
 pub async fn ask_json<T: DeserializeOwned>(app: &AppHandle, body: &Value) -> Result<(T, f64), String> {
-    let candidates = order::plan(app, Group::Prep, "");
+    ask(app, body, order::plan(app, Group::Prep, "")).await
+}
+
+/// The same when the user is waiting in front of the screen: one level less deep.
+pub async fn ask_quick<T: DeserializeOwned>(app: &AppHandle, body: &Value) -> Result<(T, f64), String> {
+    let mut candidates = order::plan(app, Group::Prep, "");
+    for c in &mut candidates {
+        c.effort = c.effort.quicker();
+    }
+    ask(app, body, candidates).await
+}
+
+async fn ask<T: DeserializeOwned>(app: &AppHandle, body: &Value, candidates: Vec<Candidate>) -> Result<(T, f64), String> {
     let mut text = String::new();
     let result = relay(&candidates, body, false, |m, e| order::model_failed(app, m, e), |e| match e {
         RelayEvent::Text(t) => text.push_str(&t),

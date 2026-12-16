@@ -273,7 +273,10 @@ fn no_model(app: &AppHandle, trigger: Trigger) {
 
 fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>, images: Vec<String>) {
     let preset = active_preset(app);
-    let candidates = order::plan(app, Group::Live, &preset.model);
+    let mut candidates = order::plan(app, Group::Live, &preset.model);
+    for c in &mut candidates {
+        c.effort = prompt::effort(&preset, &task, c.effort);
+    }
     let Some(first) = candidates.first().map(|c| c.model) else {
         return no_model(app, trigger);
     };

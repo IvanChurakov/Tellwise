@@ -17,15 +17,6 @@ pub const API_URL: &str = "https://generativelanguage.googleapis.com/v1beta/mode
 /// One retry for overloaded/5xx responses before any text streamed.
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
-/// Thinking counts against the output limit here, so it gets room of its own.
-fn thinking_room(effort: &str) -> u64 {
-    match effort {
-        "low" => 4_096,
-        "medium" => 8_192,
-        _ => 16_384,
-    }
-}
-
 fn part(block: &Value) -> Option<Value> {
     let source = &block["source"];
     match block["type"].as_str()? {
@@ -61,10 +52,11 @@ pub fn translate(body: &Value) -> Value {
         "low" if body["model"].as_str().is_some_and(|m| m.ends_with("flash-lite")) => "MINIMAL",
         "low" => "LOW",
         "medium" => "MEDIUM",
+        "xhigh" => "XHIGH",
         _ => "HIGH",
     };
     let mut config = json!({
-        "maxOutputTokens": body["max_tokens"].as_u64().unwrap_or(1024) + thinking_room(effort),
+        "maxOutputTokens": body["max_tokens"].as_u64().unwrap_or(1024),
         "thinkingConfig": { "thinkingLevel": level },
     });
     if let Some(schema) = body["output_config"]["format"].get("schema") {
@@ -281,7 +273,7 @@ mod tests {
                     { "text": "question" },
                 ] }],
                 "generationConfig": {
-                    "maxOutputTokens": 5096, "thinkingConfig": { "thinkingLevel": "LOW" },
+                    "maxOutputTokens": 1000, "thinkingConfig": { "thinkingLevel": "LOW" },
                     "responseMimeType": "application/json", "responseJsonSchema": { "type": "object" },
                 },
             })
@@ -295,6 +287,8 @@ mod tests {
         assert_eq!(out["contents"][0]["parts"], json!([{ "text": "hi" }]));
         assert_eq!(out["systemInstruction"]["parts"][0]["text"], "short");
         assert_eq!(out["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MINIMAL");
+        let deep = translate(&json!({ "model": "gemini-4-hydrogen", "output_config": { "effort": "xhigh" }, "messages": [] }));
+        assert_eq!(deep["generationConfig"]["thinkingConfig"]["thinkingLevel"], "XHIGH");
         assert!(out["generationConfig"].get("responseMimeType").is_none());
     }
 

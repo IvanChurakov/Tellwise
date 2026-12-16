@@ -149,7 +149,7 @@
   "presets.lang_en": "Engelsk",
   "presets.lang_no": "Norsk",
   "presets.effort": "Grundighet",
-  "presets.effort_tip": "Mer grundighet gir bedre svar, men svaret starter senere",
+  "presets.effort_tip": "Grundigere gir bedre svar, men svaret starter senere og koster mer",
   "presets.effort_low": "Rask",
   "presets.effort_medium": "Middels",
   "presets.effort_high": "Grundig",
@@ -832,5 +832,10 @@
   "menu.engine_open": "Åpne",
   "keys.google_free": "På gratisnivået bruker Google det som sendes til å forbedre produktene sine, og mennesker kan lese det. På betalt nivå gjør de ikke det.",
   "wiz.gemini_desc": "Googles sky: har en gratis kvote, men da bruker Google lyden til produktene sine. Krever en API-nøkkel.",
-  "wiz.google_key": "Google-nøkkel"
+  "wiz.google_key": "Google-nøkkel",
+  "presets.effort_board": "Som i «Modeller og stemme»",
+  "presets.effort_xhigh": "Grundigst",
+  "presets.max_tokens_tip": "Hvor mye tekst et svar kan ha. Appen legger selv til plass til tenking.",
+  "order.depth_hint": "Grundigere er smartere, men svaret starter senere og koster mer.",
+  "order.depth": "Grundighet, {name}"
 }

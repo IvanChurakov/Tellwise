@@ -2,7 +2,10 @@
 //! The first one that can work is used. One that ran into a limit or a refused key rests, and
 //! the next takes over.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Mutex,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -11,7 +14,7 @@ use crate::{
     i18n,
     llm::{
         claude::LlmError,
-        models::{self, MODELS, Model, Provider},
+        models::{self, Effort, MODELS, Model, Provider},
         relay::{Candidate, Client},
     },
     overlay::{AppState, persist},
@@ -42,11 +45,20 @@ pub struct OrderSettings {
     pub prep: Vec<String>,
     /// Empty only in files written before the order existed.
     pub voice: Vec<SttProviderKind>,
+    /// How deep each model thinks, if the user chose it (by model id).
+    pub live_effort: BTreeMap<String, Effort>,
+    pub prep_effort: BTreeMap<String, Effort>,
 }
 
 impl Default for OrderSettings {
     fn default() -> Self {
-        Self { live: vec!["claude-sonnet-5-5".into(), "claude-haiku-5-5".into()], prep: vec!["claude-sonnet-5-5".into()], voice: Vec::new() }
+        Self {
+            live: vec!["claude-sonnet-5-5".into(), "claude-haiku-5-5".into()],
+            prep: vec!["claude-sonnet-5-5".into()],
+            voice: Vec::new(),
+            live_effort: BTreeMap::new(),
+            prep_effort: BTreeMap::new(),
+        }
     }
 }
 
@@ -72,10 +84,20 @@ impl OrderSettings {
                 *list = fallback;
             }
         }
+        for efforts in [&mut self.live_effort, &mut self.prep_effort] {
+            efforts.retain(|id, _| models::find(id).is_some());
+        }
         self.voice = unique(&self.voice, |_| true);
         if self.voice.is_empty() {
             self.voice = vec![provider];
         }
+    }
+
+    /// Speed matters in a conversation, quality in preparation.
+    pub fn effort(&self, group: Group, model: &Model) -> Effort {
+        let (chosen, usual) =
+            if group == Group::Live { (&self.live_effort, Effort::Low) } else { (&self.prep_effort, Effort::Medium) };
+        model.at_most(chosen.get(model.id).copied().unwrap_or(usual))
     }
 
     /// The engine chosen outside the board (setup wizard) becomes the first.
@@ -301,18 +323,19 @@ pub fn usable_models(app: &AppHandle, group: Group, pinned: &str) -> Vec<&'stati
     usable(&ids(list, pinned), |m| model_state(app, m).0)
 }
 
-fn candidates(models: Vec<&'static Model>) -> Vec<Candidate> {
+fn candidates(models: Vec<&'static Model>, effort: impl Fn(&Model) -> Effort) -> Vec<Candidate> {
     models
         .into_iter()
         .filter_map(|model| {
             let key = secrets::get(model.provider.key()).ok().flatten()?;
-            Some(Candidate { model, client: Client::new(model.provider, key) })
+            Some(Candidate { model, effort: effort(model), client: Client::new(model.provider, key) })
         })
         .collect()
 }
 
 pub fn plan(app: &AppHandle, group: Group, pinned: &str) -> Vec<Candidate> {
-    candidates(usable_models(app, group, pinned))
+    let order = settings(app);
+    candidates(usable_models(app, group, pinned), |m| order.effort(group, m))
 }
 
 /// Anthropic's and Google's smallest models.
@@ -330,7 +353,7 @@ pub fn plan_summary(app: &AppHandle) -> Vec<Candidate> {
             small.push(s);
         }
     }
-    candidates(small)
+    candidates(small, |_| Effort::Low)
 }
 
 pub fn usable_engines(app: &AppHandle) -> Vec<SttProviderKind> {
@@ -372,6 +395,9 @@ pub struct Card {
     free_tier: bool,
     state: State,
     until_ms: Option<u64>,
+    /// How deep it thinks and the levels it knows; nothing for speech.
+    effort: Option<Effort>,
+    efforts: Vec<Effort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -387,9 +413,18 @@ fn engine_id(engine: SttProviderKind) -> String {
 
 fn view(app: &AppHandle) -> Vec<GroupView> {
     let order = settings(app);
-    let model = |m: &'static Model| {
+    let model = |group: Group, m: &'static Model| {
         let (state, until_ms) = model_state(app, m);
-        Card { id: m.id.into(), label: m.label, usd_per_hour: m.hour_usd(), free_tier: m.free_tier, state, until_ms }
+        Card {
+            id: m.id.into(),
+            label: m.label,
+            usd_per_hour: m.hour_usd(),
+            free_tier: m.free_tier,
+            state,
+            until_ms,
+            effort: Some(order.effort(group, m)),
+            efforts: m.efforts(),
+        }
     };
     let engine = |e: SttProviderKind| {
         let (state, until_ms) = engine_state(app, e);
@@ -399,12 +434,21 @@ fn view(app: &AppHandle) -> Vec<GroupView> {
             SttProviderKind::Gemini => 0.61,
             SttProviderKind::Whisper => 0.0,
         };
-        Card { id: engine_id(e), label: engine_name(e), usd_per_hour, free_tier: e == SttProviderKind::Gemini, state, until_ms }
+        Card {
+            id: engine_id(e),
+            label: engine_name(e),
+            usd_per_hour,
+            free_tier: e == SttProviderKind::Gemini,
+            state,
+            until_ms,
+            effort: None,
+            efforts: Vec::new(),
+        }
     };
     let models = |id: Group, on: &[String]| {
         let on = ids(on, "");
-        let off = MODELS.iter().filter(|m| !on.contains(m)).map(model).collect();
-        GroupView { id, on: on.into_iter().map(model).collect(), off }
+        let off = MODELS.iter().filter(|m| !on.contains(m)).map(|m| model(id, m)).collect();
+        GroupView { id, on: on.into_iter().map(|m| model(id, m)).collect(), off }
     };
     vec![
         models(Group::Live, &order.live),
@@ -448,6 +492,24 @@ pub fn set_order(app: AppHandle, group: Group, ids: Vec<String>) -> Result<(), S
     Ok(())
 }
 
+/// How deep `id` thinks in this group.
+#[tauri::command]
+pub fn set_effort(app: AppHandle, group: Group, id: String, effort: Effort) {
+    let Some(model) = models::find(&id) else { return };
+    {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        let efforts = match group {
+            Group::Live => &mut s.order.live_effort,
+            Group::Prep => &mut s.order.prep_effort,
+            Group::Voice => return,
+        };
+        efforts.insert(id, model.at_most(effort));
+    }
+    persist(&app);
+    changed(&app);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,7 +520,7 @@ mod tests {
 
     #[test]
     fn an_older_file_keeps_its_engine_and_unknown_names_go() {
-        let mut o = OrderSettings { live: vec!["gone".into(), "gemini-4-hydrogen".into(), "gemini-4-hydrogen".into()], prep: vec!["gone".into()], voice: vec![] };
+        let mut o = OrderSettings { live: vec!["gone".into(), "gemini-4-hydrogen".into(), "gemini-4-hydrogen".into()], prep: vec!["gone".into()], ..Default::default() };
         o.normalise(SttProviderKind::Whisper);
         assert_eq!(o.live, ["gemini-4-hydrogen"]);
         assert_eq!(o.prep, OrderSettings::default().prep);
@@ -466,6 +528,18 @@ mod tests {
         o.put_first(SttProviderKind::Deepgram);
         o.put_first(SttProviderKind::Whisper);
         assert_eq!(o.voice, [SttProviderKind::Whisper, SttProviderKind::Deepgram]);
+    }
+
+    #[test]
+    fn each_group_remembers_how_deep_a_model_thinks() {
+        let json = r#"{"live_effort":{"claude-opus-5-5":"high","gemini-3.8-flash":"xhigh","gone":"low"}}"#;
+        let mut o: OrderSettings = serde_json::from_str(json).unwrap();
+        o.normalise(SttProviderKind::Whisper);
+        assert_eq!(o.live_effort.len(), 2);
+        let (opus, flash) = (model("claude-opus-5-5"), model("gemini-3.8-flash"));
+        assert_eq!((o.effort(Group::Live, opus), o.effort(Group::Prep, opus)), (Effort::High, Effort::Medium));
+        assert_eq!(o.effort(Group::Live, flash), Effort::High, "as deep as it can");
+        assert_eq!(o.effort(Group::Live, model("claude-haiku-5-5")), Effort::Low);
     }
 
     #[test]

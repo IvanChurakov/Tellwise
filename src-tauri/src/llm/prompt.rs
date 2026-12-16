@@ -10,7 +10,8 @@ use crate::i18n;
 use serde_json::{Value, json};
 
 use crate::{
-    presets::{AnswerLanguage, Effort, Length, Preset},
+    llm::models::Effort,
+    presets::{AnswerLanguage, Length, Preset},
     profile::Profile,
     stt::Speaker,
 };
@@ -41,6 +42,12 @@ pub enum Task {
     Screenshot { note: Option<String>, code: bool },
     /// The user typed a question or picked a quick action; `previous` is the answer it refers to.
     FollowUp { question: String, previous: Option<String> },
+}
+
+impl Task {
+    fn is_code(&self) -> bool {
+        matches!(self, Task::Screenshot { code: true, .. })
+    }
 }
 
 const CODE_MAX_TOKENS: u32 = 8_000;
@@ -120,6 +127,12 @@ pub fn task_text(task: &Task) -> String {
 
 /// `profile` and `context` (the active card and the user's stories) are sent only if the preset
 /// uses them (see `crate::profile`, `crate::interviews`, `crate::stories`).
+/// How deep to think: as the preset says, or else the board. Code needs some thought.
+pub fn effort(preset: &Preset, task: &Task, board: Effort) -> Effort {
+    let chosen = preset.effort.unwrap_or(board);
+    if task.is_code() { chosen.max(Effort::Medium) } else { chosen }
+}
+
 pub fn build_request(
     preset: &Preset,
     profile: Option<&Profile>,
@@ -164,20 +177,12 @@ pub fn build_request(
     }
     content.push(json!({ "type": "text", "text": tail }));
 
-    // A whole solution does not fit into the limit of a spoken answer, and needs some thought.
-    let code = matches!(task, Task::Screenshot { code: true, .. });
-    let max_tokens = if code { preset.max_tokens.max(CODE_MAX_TOKENS) } else { preset.max_tokens };
-    let effort = match preset.effort {
-        Effort::Low if code => "medium",
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
-    };
+    // A whole solution does not fit into the limit of a spoken answer.
+    let max_tokens = if task.is_code() { preset.max_tokens.max(CODE_MAX_TOKENS) } else { preset.max_tokens };
     let mut body = json!({
         "model": preset.model,
         "max_tokens": max_tokens,
         "stream": true,
-        "output_config": { "effort": effort },
         "system": [{
             "type": "text",
             "text": system,
@@ -204,7 +209,6 @@ pub fn build_summary_request(previous: Option<&str>, lines: &[TranscriptLine]) -
         "model": SUMMARY_MODEL,
         "max_tokens": 600,
         "stream": true,
-        "output_config": { "effort": "low" },
         "system": i18n::tf("prompt.summary_system", &[("me", &me())]),
         "messages": [{ "role": "user", "content": text }],
     })
@@ -256,10 +260,10 @@ mod tests {
         let ask = |code, max_tokens| {
             let p = Preset { max_tokens, ..preset() };
             let r = build_request(&p, None, None, &ctx(), &Task::Screenshot { note: None, code }, &["QQ==".into()]);
-            (r["max_tokens"].as_u64().unwrap(), r["output_config"]["effort"].as_str().unwrap().to_owned())
+            (r["max_tokens"].as_u64().unwrap(), effort(&p, &Task::Screenshot { note: None, code }, Effort::Low))
         };
-        assert_eq!(ask(false, 1024), (1024, "low".into()));
-        assert_eq!(ask(true, 1024), (8_000, "medium".into()));
+        assert_eq!(ask(false, 1024), (1024, Effort::Low));
+        assert_eq!(ask(true, 1024), (8_000, Effort::Medium));
         assert_eq!(ask(true, 12_000).0, 12_000);
     }
 
@@ -298,24 +302,20 @@ mod tests {
     }
 
     #[test]
-    fn request_has_model_tokens_stream_and_effort_but_no_sampling_params() {
+    fn request_has_model_tokens_and_stream_but_no_sampling_params() {
         let r = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
         assert_eq!(r["model"], "claude-sonnet-5-5");
         assert_eq!(r["max_tokens"], 1024);
         assert_eq!(r["stream"], true);
-        assert_eq!(r["output_config"]["effort"], "low");
         for banned in ["temperature", "top_p", "top_k", "thinking"] {
             assert!(r.get(banned).is_none(), "{banned} must not be sent");
         }
     }
 
     #[test]
-    fn effort_follows_preset() {
-        let mut p = preset();
-        p.effort = Effort::Medium;
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["output_config"]["effort"], "medium");
-        p.effort = Effort::High;
-        assert_eq!(build_request(&p, None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[])["output_config"]["effort"], "high");
+    fn the_presets_own_depth_comes_before_the_boards() {
+        let of = |own| effort(&Preset { effort: own, ..preset() }, &Task::Recent { excerpt: String::new() }, Effort::High);
+        assert_eq!((of(None), of(Some(Effort::Low)), of(Some(Effort::XHigh))), (Effort::High, Effort::Low, Effort::XHigh));
     }
 
     #[test]

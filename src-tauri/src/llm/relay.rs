@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     claude::{ClaudeClient, LlmError, LlmEvent, StreamOutcome},
     gemini::GeminiClient,
-    models::{Model, Provider},
+    models::{Effort, Model, Provider},
     prompt::supports_fallback,
 };
 use crate::i18n;
@@ -35,6 +35,7 @@ impl Client {
 
 pub struct Candidate {
     pub model: &'static Model,
+    pub effort: Effort,
     pub client: Client,
 }
 
@@ -64,10 +65,14 @@ impl std::fmt::Display for RelayError {
     }
 }
 
-/// `body` for this model, with the beginning another one wrote.
-fn for_model(body: &Value, model: &Model, begun: &str) -> Value {
+/// `body` for this model and its depth, with the beginning another one wrote.
+fn for_model(body: &Value, model: &Model, effort: Effort, begun: &str) -> Value {
+    let effort = model.at_most(effort);
     let mut body = body.clone();
     body["model"] = json!(model.id);
+    body["output_config"]["effort"] = json!(effort.name());
+    // The limit in the request is for the text alone.
+    body["max_tokens"] = json!(body["max_tokens"].as_u64().unwrap_or(1024) + effort.room());
     if let Some(o) = body.as_object_mut() {
         if supports_fallback(model.id) {
             o.insert("fallbacks".into(), json!("default"));
@@ -107,7 +112,7 @@ pub async fn relay(
         if let Some(failed) = &last {
             on_event(RelayEvent::Switched { from: failed.model, to: c.model, error: &failed.error, had_text: !begun.is_empty() });
         }
-        let request = for_model(body, c.model, if keep_start { &begun } else { "" });
+        let request = for_model(body, c.model, c.effort, if keep_start { &begun } else { "" });
         let mut text = String::new();
         let result = c
             .client
@@ -149,12 +154,12 @@ mod tests {
 
     fn claude(server: &Server) -> Candidate {
         let client = ClaudeClient::with_url("k", &server.url, Duration::from_millis(1));
-        Candidate { model: find("claude-sonnet-5-5").unwrap(), client: Client::Claude(client) }
+        Candidate { model: find("claude-sonnet-5-5").unwrap(), effort: Effort::Low, client: Client::Claude(client) }
     }
 
     fn gemini(server: &Server) -> Candidate {
         let client = GeminiClient::with_url("g-key", &server.url, Duration::from_millis(1));
-        Candidate { model: find("gemini-4-hydrogen").unwrap(), client: Client::Gemini(client) }
+        Candidate { model: find("gemini-4-hydrogen").unwrap(), effort: Effort::Low, client: Client::Gemini(client) }
     }
 
     fn body() -> Value {
@@ -270,8 +275,22 @@ mod tests {
     }
 
     #[test]
+    fn each_model_thinks_as_deep_as_it_was_told_and_has_room_for_it() {
+        let of = |id: &str, e| {
+            let mut asked = body();
+            asked["output_config"] = json!({ "format": "kept" });
+            let r = for_model(&asked, find(id).unwrap(), e, "");
+            assert_eq!(r["output_config"]["format"], "kept");
+            (r["output_config"]["effort"].as_str().unwrap().to_owned(), r["max_tokens"].as_u64().unwrap())
+        };
+        assert_eq!(of("claude-opus-5-5", Effort::Low), ("low".into(), 100 + 4_096));
+        assert_eq!(of("claude-opus-5-5", Effort::XHigh), ("xhigh".into(), 100 + 32_768));
+        assert_eq!(of("gemini-3.8-flash", Effort::XHigh), ("high".into(), 100 + 16_384), "as deep as it can");
+    }
+
+    #[test]
     fn only_models_that_support_them_get_fallbacks() {
-        let of = |id: &str| for_model(&body(), find(id).unwrap(), "").get("fallbacks").is_some();
+        let of = |id: &str| for_model(&body(), find(id).unwrap(), Effort::Low, "").get("fallbacks").is_some();
         assert!(of("claude-sonnet-5-5") && !of("claude-haiku-5-5") && !of("gemini-4-hydrogen"));
     }
 }

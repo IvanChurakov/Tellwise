@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{i18n, jsonfile, llm::models};
+use crate::{
+    i18n, jsonfile,
+    llm::models::{self, Effort},
+};
 
 /// No model of its own: the order in "Models & voice" decides.
 pub const BY_ORDER: &str = "";
@@ -16,15 +19,6 @@ fn known_model(id: &str) -> bool {
 }
 
 pub const MAX_TOKENS_RANGE: std::ops::RangeInclusive<u32> = 64..=16_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Effort {
-    #[default]
-    Low,
-    Medium,
-    High,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,8 +49,9 @@ pub struct Preset {
     pub model: String,
     #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
+    /// How deep to think; `None`: as the board says for the model.
     #[serde(default)]
-    pub effort: Effort,
+    pub effort: Option<Effort>,
     #[serde(default)]
     pub length: Length,
     #[serde(default)]
@@ -74,8 +69,8 @@ fn default_max_tokens() -> u32 {
     1024
 }
 
-/// 2: presets may leave the model to the order.
-const VERSION: u32 = 2;
+/// 2: presets may leave the model to the order. 3: and the depth to the board.
+const VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct PresetFile {
@@ -117,7 +112,12 @@ pub fn to_share(presets: &[Preset]) -> String {
             v
         })
         .collect();
-    serde_json::to_string_pretty(&serde_json::json!({ "app": "Interview Helper", "version": 1, "presets": list })).unwrap_or_default()
+    serde_json::to_string_pretty(&serde_json::json!({ "app": "Interview Helper", "version": 2, "presets": list })).unwrap_or_default()
+}
+
+/// "Fast" was what every preset had and is what the board starts with: not a choice.
+fn leave_depth_to_board(p: &mut Preset) {
+    p.effort = p.effort.filter(|e| *e != Effort::Low);
 }
 
 /// Reads a shared file. Presets without a name or a prompt are skipped; a model this version
@@ -128,6 +128,7 @@ fn from_share(text: &str) -> Result<Vec<Preset>, String> {
         return Err(bad());
     }
     let file: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| bad())?;
+    let old = file["version"].as_u64().unwrap_or(1) < 2;
     let presets: Vec<Preset> = file["presets"]
         .as_array()
         .ok_or_else(bad)?
@@ -139,6 +140,9 @@ fn from_share(text: &str) -> Result<Vec<Preset>, String> {
             let mut p: Preset = serde_json::from_value(v).ok()?;
             if !known_model(&p.model) {
                 p.model = BY_ORDER.into();
+            }
+            if old {
+                leave_depth_to_board(&mut p);
             }
             p.max_tokens = p.max_tokens.clamp(*MAX_TOKENS_RANGE.start(), *MAX_TOKENS_RANGE.end());
             validate(&p).ok()?;
@@ -169,7 +173,7 @@ impl std::error::Error for PresetError {}
 
 /// Starter presets, named and written in the current interface language.
 pub fn default_presets() -> Vec<Preset> {
-    let p = |id: &str, length: Length, effort: Effort, max_tokens: u32| Preset {
+    let p = |id: &str, length: Length, effort: Option<Effort>, max_tokens: u32| Preset {
         id: id.into(),
         name: i18n::t(&format!("preset.{id}.name")),
         prompt: i18n::t(&format!("preset.{id}.prompt")),
@@ -182,11 +186,11 @@ pub fn default_presets() -> Vec<Preset> {
         use_profile: id != "translate-uk-en",
     };
     vec![
-        p("tech-interview", Length::Concise, Effort::Low, 1024),
-        p("behavioral-star", Length::Concise, Effort::Low, 1024),
-        p("translate-uk-en", Length::Concise, Effort::Low, 768),
-        p("call-summary", Length::Detailed, Effort::Medium, 2048),
-        p("general", Length::Concise, Effort::Low, 1024),
+        p("tech-interview", Length::Concise, None, 1024),
+        p("behavioral-star", Length::Concise, None, 1024),
+        p("translate-uk-en", Length::Concise, None, 768),
+        p("call-summary", Length::Detailed, Some(Effort::Medium), 2048),
+        p("general", Length::Concise, None, 1024),
     ]
 }
 
@@ -249,7 +253,10 @@ impl PresetStore {
         }
         if file.version < VERSION {
             // Nobody chose Sonnet: it was simply there. Any other model was a choice.
-            file.presets.iter_mut().filter(|p| p.model == OLD_DEFAULT).for_each(|p| p.model = BY_ORDER.into());
+            if file.version < 2 {
+                file.presets.iter_mut().filter(|p| p.model == OLD_DEFAULT).for_each(|p| p.model = BY_ORDER.into());
+            }
+            file.presets.iter_mut().for_each(leave_depth_to_board);
             file.version = VERSION;
         }
         if !file.presets.iter().any(|p| p.id == file.active_id) {
@@ -454,6 +461,21 @@ mod tests {
         assert_eq!((s.list()[0].model.as_str(), s.list()[1].model.as_str()), (BY_ORDER, "claude-opus-5-5"));
         fs::write(&path, file(2)).unwrap();
         assert_eq!(PresetStore::load(&path).list()[0].model, OLD_DEFAULT, "chosen since");
+    }
+
+    #[test]
+    fn older_presets_leave_the_depth_to_the_board_unless_it_was_chosen() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("presets.json");
+        let list = r#"[{"id":"a","name":"N","prompt":"P","effort":"low"},{"id":"b","name":"M","prompt":"P","effort":"high"}]"#;
+        let of = |version: u32| {
+            fs::write(&path, format!(r#"{{"version":{version},"active_id":"a","presets":{list}}}"#)).unwrap();
+            PresetStore::load(&path).list().iter().map(|p| p.effort).collect::<Vec<_>>()
+        };
+        assert_eq!(of(2), [None, Some(Effort::High)]);
+        assert_eq!(of(3), [Some(Effort::Low), Some(Effort::High)], "chosen since");
+        let shared = |version: u32| from_share(&format!(r#"{{"version":{version},"presets":{list}}}"#)).unwrap()[0].effort;
+        assert_eq!((shared(1), shared(2)), (None, Some(Effort::Low)));
     }
 
     #[test]

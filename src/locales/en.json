@@ -149,7 +149,7 @@
   "presets.lang_en": "English",
   "presets.lang_no": "Norwegian",
   "presets.effort": "Depth",
-  "presets.effort_tip": "More depth is more accurate, but the answer starts later",
+  "presets.effort_tip": "Deeper is more accurate, but the answer starts later and costs more",
   "presets.effort_low": "Fast",
   "presets.effort_medium": "Balanced",
   "presets.effort_high": "Thorough",
@@ -832,5 +832,10 @@
   "menu.engine_open": "Open",
   "keys.google_free": "On the free tier Google uses what is sent to improve its products, and people may read it. On the paid tier it does not.",
   "wiz.gemini_desc": "Google’s cloud: has a free quota, but then Google uses the audio for its products. Needs an API key.",
-  "wiz.google_key": "Google key"
+  "wiz.google_key": "Google key",
+  "presets.effort_board": "As in “Models & voice”",
+  "presets.effort_xhigh": "Most thorough",
+  "presets.max_tokens_tip": "How much text an answer may have. The app adds room for thinking by itself.",
+  "order.depth_hint": "Deeper is smarter, but the answer starts later and costs more.",
+  "order.depth": "Depth, {name}"
 }

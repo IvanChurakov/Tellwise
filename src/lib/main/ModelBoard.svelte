@@ -4,7 +4,7 @@
   // be a separate window that screen sharing can see.
   import { onMount, tick } from 'svelte'
   import { currentLang, t } from '../i18n/index.svelte'
-  import { getOrder, onOrder, setOrder, type OrderCard, type OrderGroup } from '../ipc'
+  import { getOrder, onOrder, setEffort, setOrder, type Effort, type OrderCard, type OrderGroup } from '../ipc'
   import Icon from '../Icon.svelte'
   import { dropIndex, moved, stepped, working, type Place, type Zone } from './board'
 
@@ -37,6 +37,18 @@
     said = place < 0 ? t('order.turned_off', { name }) : t('order.moved', { name, n: place + 1 })
     try {
       await setOrder(next.id, next.on.map((c) => c.id))
+    } catch (e) {
+      groups = before
+      onError(String(e))
+    }
+  }
+
+  async function deepen(group: OrderGroup, id: string, effort: Effort) {
+    const before = groups
+    const set = (c: OrderCard) => (c.id === id ? { ...c, effort } : c)
+    groups = groups.map((g) => (g.id === group.id ? { ...g, on: g.on.map(set), off: g.off.map(set) } : g))
+    try {
+      await setEffort(group.id, id, effort)
     } catch (e) {
       groups = before
       onError(String(e))
@@ -136,7 +148,7 @@
 
 <header>
   <h1>{t('settings.models')}</h1>
-  <p>{t('order.hint')} {t('order.keys_tip')}</p>
+  <p>{t('order.hint')} {t('order.depth_hint')} {t('order.keys_tip')}</p>
   {#if needsKey}<button class="link" onclick={onKeys}>{t('order.keys')}</button>{/if}
 </header>
 
@@ -145,13 +157,13 @@
     {#each g[z] as c, i (c.id)}
       {@const rests = z === 'on' && c.state !== 'ok'}
       {@const held = drag?.group === g.id && drag.id === c.id}
-      <li class:line={lineBefore(g, z, i)}>
+      {@const deep = z === 'on' && c.effort !== null}
+      <li class:line={lineBefore(g, z, i)} class:held class:deep style:transform={held ? `translateY(${drag!.dy}px)` : undefined}>
         <button
           data-id={c.id}
           class:now={z === 'on' && working(g) === c.id}
           class:rests
           class:held
-          style:transform={held ? `translateY(${drag!.dy}px)` : undefined}
           aria-label={z === 'on' ? t('order.card_on', { name: c.label, n: i + 1, total: g.on.length, detail: detail(c, true) }) : t('order.card_off', { name: c.label, detail: detail(c, false) })}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onpointerdown={(e) => down(e, g.id, c.id)}
@@ -163,6 +175,16 @@
           <span class="name"><b>{c.label}</b><small>{detail(c, z === 'on')}</small></span>
           <span class="grip"><Icon name="grip" size={14} /></span>
         </button>
+        {#if deep}
+          <!-- Beside the button, not in it: a control inside another cannot be reached by keyboard. -->
+          <select
+            value={c.effort}
+            title={t('presets.effort_tip')}
+            aria-label={t('order.depth', { name: c.label })}
+            onchange={(e) => deepen(g, c.id, e.currentTarget.value as Effort)}>
+            {#each c.efforts as e (e)}<option value={e}>{t(`presets.effort_${e}`)}</option>{/each}
+          </select>
+        {/if}
       </li>
     {/each}
     {#if !g[z].length}<li class="none">{t('order.drop_off')}</li>{:else if lineAtEnd(g, z)}<li class="line end"></li>{/if}
@@ -249,6 +271,9 @@
     position: relative;
     margin-bottom: 6px;
   }
+  li.held {
+    z-index: 3;
+  }
   li:last-child {
     margin-bottom: 0;
   }
@@ -286,9 +311,32 @@
   li button:hover {
     border-color: var(--accent);
   }
+  /* The depth sits in the empty bottom row of the card. */
+  li.deep button {
+    padding-bottom: 28px;
+  }
+  li select {
+    position: absolute;
+    bottom: 5px;
+    left: 27px;
+    width: auto;
+    max-width: calc(100% - 60px);
+    padding: 1px 2px;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--accent);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  li select:hover,
+  li select:focus-visible {
+    border-color: var(--accent);
+  }
+  li select option {
+    background: var(--panel-solid);
+    color: var(--text);
+  }
   li button.held {
-    position: relative;
-    z-index: 3;
     border-color: var(--accent);
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
     cursor: grabbing;
