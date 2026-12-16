@@ -1,7 +1,7 @@
 export interface ToastItem {
   id: number
   text: string
-  /** A fix the toast offers, e.g. "setup" (opens the setup wizard). */
+  /** A fix the toast offers, "setup" (opens the keys) or "undo" (brings a cleared conversation back). */
   action?: string
   /** How many times this message arrived. */
   count: number

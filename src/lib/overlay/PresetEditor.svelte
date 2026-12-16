@@ -1,6 +1,8 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
+  import SaveButton from '../SaveButton.svelte'
+  import { onDestroy } from 'svelte'
   import PresetFiles from './PresetFiles.svelte'
   import { untrack } from 'svelte'
   import {
@@ -26,11 +28,12 @@
   let selectedId = $state(initial.id)
   let draft = $state<Preset>(structuredClone($state.snapshot(initial)))
   let dirty = $state(false)
-  let saved = $state(false)
+  let confirming = $state<'delete' | 'reset' | null>(null)
 
-  function select(id: string) {
+  function open(id: string) {
     const p = snapshot.presets.find((x) => x.id === id)
     if (!p) return
+    confirming = null
     selectedId = id
     draft = structuredClone($state.snapshot(p))
     dirty = false
@@ -39,7 +42,6 @@
   function edit<K extends keyof Preset>(key: K, value: Preset[K]) {
     draft[key] = value
     dirty = true
-    saved = false
   }
 
   async function run(action: () => Promise<unknown>) {
@@ -52,15 +54,29 @@
     }
   }
 
-  async function save() {
-    if (await run(() => savePreset($state.snapshot(draft)))) {
-      selectedId = draft.id
-      dirty = false
-      saved = true
-    }
+  /** True when there is nothing unsaved any more. */
+  async function save(): Promise<boolean> {
+    if (!dirty) return true
+    const ok = await run(() => savePreset($state.snapshot(draft)))
+    if (ok) dirty = false
+    return ok
   }
 
+  /** Switching saves what was changed: nothing is lost by a click. */
+  async function select(id: string) {
+    if (await save()) open(id)
+  }
+
+  async function close() {
+    if (await save()) onClose()
+  }
+
+  // A preset is used for answers as it is saved, so it is not saved at every keystroke,
+  // but leaving the section does not lose the changes either.
+  onDestroy(save)
+
   async function create() {
+    if (!(await save())) return
     const id = await newPresetId()
     draft = {
       id,
@@ -74,10 +90,11 @@
       use_profile: true,
     }
     selectedId = id
-    dirty = true
+    confirming = null
   }
 
   async function duplicate() {
+    if (!(await save())) return
     await run(async () => {
       const copy = await duplicatePreset(selectedId)
       selectedId = copy.id
@@ -87,16 +104,20 @@
   }
 
   async function remove() {
-    if (!confirm(t('presets.confirm_delete', { name: draft.name }))) return
+    confirming = null
     if (await run(() => deletePreset(selectedId))) {
+      dirty = false
       const next = snapshot.presets.find((p) => p.id !== selectedId)
-      if (next) select(next.id)
+      if (next) open(next.id)
     }
   }
 
   async function reset() {
-    if (!confirm(t('presets.confirm_reset'))) return
-    if (await run(resetPresets)) select(snapshot.presets[0]?.id ?? '')
+    confirming = null
+    if (await run(resetPresets)) {
+      dirty = false
+      open(snapshot.presets[0]?.id ?? '')
+    }
   }
 
   const isSaved = $derived(snapshot.presets.some((p) => p.id === selectedId))
@@ -105,12 +126,12 @@
 <div class="editor" class:page role="dialog" aria-label={t('presets.title')}>
   <div class="head">
     <h3>{t('presets.title')}</h3>
-    {#if !page}<button class="icon" title={t('common.close')} aria-label={t('common.close')} onclick={onClose}><Icon name="close" size={14} /></button>{/if}
+    {#if !page}<button class="icon" title={t('common.close')} aria-label={t('common.close')} onclick={close}><Icon name="close" size={14} /></button>{/if}
   </div>
   {#if page}<PresetFiles {onError} />{/if}
 
   <div class="row">
-    <select value={selectedId} onchange={(e) => select(e.currentTarget.value)} disabled={dirty && !isSaved}>
+    <select value={selectedId} onchange={(e) => select(e.currentTarget.value)}>
       {#each snapshot.presets as p (p.id)}
         <option value={p.id}>{p.name}</option>
       {/each}
@@ -118,7 +139,7 @@
     </select>
     <button onclick={create} title={t('presets.new')} aria-label={t('presets.new')}><Icon name="plus" size={13} /></button>
     <button onclick={duplicate} disabled={!isSaved} title={t('presets.duplicate')} aria-label={t('presets.duplicate')}><Icon name="copy" size={13} /></button>
-    <button onclick={remove} disabled={!isSaved || snapshot.presets.length < 2} title={t('common.delete')} aria-label={t('common.delete')}><Icon name="trash" size={13} /></button>
+    <button onclick={() => (confirming = 'delete')} disabled={!isSaved || snapshot.presets.length < 2} title={t('common.delete')} aria-label={t('common.delete')}><Icon name="trash" size={13} /></button>
   </div>
 
   <label class="field">
@@ -180,10 +201,21 @@
   </label>
 
   <div class="foot">
-    <button class="link" onclick={reset}>{t('presets.reset')}</button>
-    <span class="spacer"></span>
-    {#if saved && !dirty}<span class="ok">{t('common.saved')}</span>{/if}
-    <button class="primary" onclick={save} disabled={!dirty}>{t('common.save')}</button>
+    {#if confirming}
+      <span class="sure">{confirming === 'delete' ? t('presets.confirm_delete', { name: draft.name }) : t('presets.confirm_reset')}</span>
+      <button class="danger" onclick={confirming === 'delete' ? remove : reset}>{confirming === 'delete' ? t('common.delete') : t('presets.reset_now')}</button>
+      <button onclick={() => (confirming = null)}>{t('common.cancel')}</button>
+    {:else}
+      <button class="link" onclick={() => (confirming = 'reset')}>{t('presets.reset')}</button>
+      <span class="spacer"></span>
+      {#if dirty && isSaved}<button class="link" onclick={() => open(selectedId)}>{t('presets.revert')}</button>{/if}
+      <SaveButton
+        saved={!dirty && isSaved}
+        onSave={() => {
+          if (!isSaved) dirty = true
+          save()
+        }} />
+    {/if}
   </div>
 </div>
 
@@ -216,7 +248,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -291,9 +323,6 @@
     background: none;
     color: var(--muted);
   }
-  .primary {
-    border-color: var(--accent);
-  }
   .link {
     border: none;
     background: none;
@@ -309,7 +338,13 @@
   .spacer {
     flex: 1;
   }
-  .ok {
-    color: var(--them);
+  .sure {
+    flex: 1;
+    color: var(--danger-text);
+  }
+  .foot .danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
   }
 </style>

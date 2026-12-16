@@ -209,7 +209,7 @@
   .group {
     padding: 12px 16px 4px;
     color: var(--faint);
-    font-size: 11px;
+    font-size: 12px;
   }
   .item {
     display: block;

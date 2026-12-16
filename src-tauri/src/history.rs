@@ -110,7 +110,7 @@ pub fn format_segment(speaker: Speaker, text: &str, at: DateTime<Local>) -> Stri
 }
 
 pub fn format_answer(preset: &str, question: Option<&str>, text: &str) -> String {
-    let mut head = format!("> **Claude** · {preset}");
+    let mut head = format!("> **{}** · {preset}", i18n::t("export.by"));
     if let Some(q) = question.filter(|q| !q.trim().is_empty()) {
         head.push_str(&format!(" · «{}»", q.trim()));
     }
@@ -174,7 +174,7 @@ pub struct Hit {
 }
 
 #[derive(Default)]
-struct Current {
+pub struct Current {
     session: Session,
     /// The user kept this conversation although history is off.
     keep: bool,
@@ -246,8 +246,25 @@ impl Recorder {
     }
 
     /// The transcript was cleared: the next line starts another conversation.
-    fn new_session(&self) {
-        *self.lock() = Current::default();
+    fn new_session(&self) -> Current {
+        std::mem::take(&mut *self.lock())
+    }
+
+    /// Clearing was undone: what came since belongs to the old conversation.
+    fn put_back(&self, old: Current) {
+        let mut cur = self.lock();
+        let new = std::mem::replace(&mut *cur, old);
+        if !new.session.id.is_empty() && new.session.id != cur.session.id {
+            let _ = fs::remove_file(self.path(&new.session.id));
+        }
+        cur.session.answers.extend(new.session.answers);
+        cur.keep |= new.keep;
+    }
+
+    /// There is something to lose: neither saved nor thrown away by the user.
+    fn unsaved(&self) -> bool {
+        let cur = self.lock();
+        cur.session.id.is_empty() && !cur.dropped
     }
 
     /// Everything was deleted: the rest of a running conversation is not saved either.
@@ -432,8 +449,30 @@ pub fn record_answer(app: &AppHandle, preset: &str, question: Option<&str>, text
     record(app);
 }
 
-pub fn new_session(app: &AppHandle) {
-    recorder(app).new_session();
+pub fn new_session(app: &AppHandle) -> Current {
+    recorder(app).new_session()
+}
+
+pub fn put_back(app: &AppHandle, old: Current) {
+    recorder(app).put_back(old);
+    record(app);
+    emit(app);
+}
+
+/// Something was said and would be gone after the app closes.
+pub fn unsaved(app: &AppHandle) -> bool {
+    !current_lines(app).is_empty() && recorder(app).unsaved()
+}
+
+/// Saves this conversation whatever the history setting is; returns its id.
+pub fn keep(app: &AppHandle) -> Result<String, String> {
+    if current_lines(app).is_empty() {
+        return Err(i18n::t("export.err_empty"));
+    }
+    recorder(app).mark_kept();
+    record(app);
+    let id = recorder(app).current_id();
+    if id.is_empty() { Err(missing()) } else { Ok(id) } // Writing failed; `record` has said why.
 }
 
 pub fn forget(app: &AppHandle) {
@@ -486,15 +525,7 @@ pub fn save_letter(app: AppHandle, id: String, text: String) -> Result<(), Strin
 /// "Debrief" after a call: saves this conversation whatever the history setting is, and opens it.
 #[tauri::command]
 pub fn keep_session(app: AppHandle) -> Result<(), String> {
-    if current_lines(&app).is_empty() {
-        return Err(i18n::t("export.err_empty"));
-    }
-    recorder(&app).mark_kept();
-    record(&app);
-    let id = recorder(&app).current_id();
-    if id.is_empty() {
-        return Err(missing()); // Writing failed; `record` has said why.
-    }
+    let id = keep(&app)?;
     crate::overlay::open_main_window(&app, Some("history"), Some(&id));
     Ok(())
 }
@@ -527,6 +558,26 @@ mod tests {
     }
 
     #[test]
+    fn undoing_a_clear_joins_the_two_halves_in_one_file() {
+        let dir = tempdir().unwrap();
+        let r = Recorder::new(dir.path().to_owned());
+        let answer = |text: &str, at: u64| SavedAnswer { at_ms: T + at * 1000, preset: "P".into(), question: None, text: text.into() };
+        r.add_answer(answer("one", 2));
+        assert!(r.unsaved());
+        r.update(vec![line(Speaker::Them, "a", 1)], None, true).unwrap();
+        assert!(!r.unsaved());
+        let (first, old) = (r.current_id(), r.new_session());
+        r.add_answer(answer("two", 61));
+        r.update(vec![line(Speaker::Them, "b", 60)], None, true).unwrap();
+        assert_ne!(r.current_id(), first);
+        r.put_back(old);
+        r.update(vec![line(Speaker::Them, "a", 1), line(Speaker::Them, "b", 60)], None, true).unwrap();
+        let all = r.all();
+        assert_eq!((all.len(), all[0].id.as_str()), (1, first.as_str()));
+        assert_eq!((all[0].lines.len(), all[0].answers.len()), (2, 2));
+    }
+
+    #[test]
     fn nothing_is_written_while_history_is_off() {
         let (_dir, r) = recorder();
         assert!(!r.update(talk(), None, false).unwrap());
@@ -549,7 +600,7 @@ mod tests {
         let saved = r.load(&id).unwrap();
         assert_eq!((saved.letter.as_str(), saved.lines.len()), ("Hi", 5));
         assert_eq!(saved.card.unwrap().company, "Acme", "switching to no card keeps the card");
-        r.new_session();
+        drop(r.new_session());
         r.update(vec![line(Speaker::Me, "інша", 5000)], None, true).unwrap();
         assert_eq!(r.all().len(), 2);
         assert_eq!(r.all()[1].id, id, "newest first");
@@ -621,7 +672,7 @@ mod tests {
         let at = Local.with_ymd_and_hms(2026, 12, 13, 14, 2, 9).unwrap();
         assert_eq!(format_segment(Speaker::Them, " Розкажіть про себе ", at), "**14:02:09 Співрозмовник:** Розкажіть про себе\n\n");
         let s = format_answer("Технічна", Some("Що таке RAII?"), "Рядок 1\nРядок 2");
-        assert!(s.starts_with("> **Claude** · Технічна · «Що таке RAII?»\n") && s.contains("> Рядок 1\n> Рядок 2\n"));
+        assert!(s.starts_with("> **ШІ** · Технічна · «Що таке RAII?»\n") && s.contains("> Рядок 1\n> Рядок 2\n"));
         assert!(!format_answer("P", None, "x").contains("«"));
     }
 }

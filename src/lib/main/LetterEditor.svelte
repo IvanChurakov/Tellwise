@@ -2,6 +2,8 @@
   // The thank-you letter: written by Claude, edited and sent by the user from their own mail.
   import { onDestroy, untrack } from 'svelte'
   import { t } from '../i18n/index.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import { saveLetter, writeLetter, type SavedSession, type SttLanguage } from '../ipc'
   import Icon from '../Icon.svelte'
 
@@ -23,27 +25,17 @@
   let language = $state<SttLanguage>('auto')
   let writing = $state(false)
   let copied = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
 
-  async function flush() {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    onSaved(text)
-    try {
-      await saveLetter(session.id, text)
-    } catch (e) {
-      onError(String(e))
-    }
-  }
-
-  function changed() {
-    clearTimeout(timer)
-    timer = setTimeout(flush, 500)
-  }
+  const saver = new Saver(
+    () => {
+      onSaved(text)
+      return saveLetter(session.id, text)
+    },
+    (e) => onError(e),
+  )
 
   async function write() {
-    await flush()
+    await saver.flush()
     writing = true
     try {
       text = await writeLetter(session.id, language)
@@ -64,7 +56,7 @@
     }
   }
 
-  onDestroy(flush)
+  onDestroy(saver.flush)
 </script>
 
 <div class="bar">
@@ -93,11 +85,20 @@
   placeholder={t('letter.placeholder')}
   disabled={writing}
   bind:value={text}
-  oninput={changed}
-  onfocusout={flush}></textarea>
-<p>{t('letter.hint')}</p>
+  oninput={saver.changed}
+  onfocusout={saver.flush}></textarea>
+<div class="under">
+  <p>{t('letter.hint')}</p>
+  <SaveButton saved={saver.saved} onSave={saver.flush} />
+</div>
 
 <style>
+  .under {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+  }
   .bar {
     display: flex;
     flex-wrap: wrap;

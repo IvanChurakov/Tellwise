@@ -3,6 +3,8 @@
   // are saved shortly after the last change, and at once when the form closes.
   import { onDestroy, onMount, untrack } from 'svelte'
   import { t } from '../i18n/index.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import {
     deleteInterview,
     duplicateInterview,
@@ -26,32 +28,13 @@
   } = $props()
 
   let draft = $state<Interview>(untrack(() => ({ ...interview })))
-  let status = $state<'idle' | 'saving' | 'saved'>('idle')
   let confirming = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
   let company: HTMLInputElement | undefined = $state()
 
-  async function flush() {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    try {
-      await saveInterview($state.snapshot(draft))
-      if (timer === undefined) status = 'saved'
-    } catch (e) {
-      status = 'idle'
-      onError(String(e))
-    }
-  }
-
-  function changed() {
-    status = 'saving'
-    clearTimeout(timer)
-    timer = setTimeout(flush, 500)
-  }
+  const saver = new Saver(() => saveInterview($state.snapshot(draft)), (e) => onError(e))
 
   async function duplicate() {
-    await flush()
+    await saver.flush()
     try {
       onDuplicated((await duplicateInterview(draft.id)).id)
     } catch (e) {
@@ -60,8 +43,7 @@
   }
 
   async function remove() {
-    clearTimeout(timer)
-    timer = undefined
+    saver.drop()
     try {
       await deleteInterview(draft.id)
     } catch (e) {
@@ -72,11 +54,11 @@
   onMount(() => {
     if (!draft.company) company?.focus()
   })
-  onDestroy(flush)
+  onDestroy(saver.flush)
 </script>
 
 <!-- Leaving a field saves at once, so closing the window loses nothing. -->
-<form oninput={changed} onfocusout={flush} onsubmit={(e) => e.preventDefault()}>
+<form oninput={saver.changed} onfocusout={saver.flush} onsubmit={(e) => e.preventDefault()}>
   <label>
     {t('interview.company')}
     <input bind:this={company} bind:value={draft.company} />
@@ -130,9 +112,8 @@
     <button type="button" class="danger" onclick={remove}>{t('interview.delete_now')}</button>
     <button type="button" onclick={() => (confirming = false)}>{t('common.cancel')}</button>
   {:else}
-    <span class="state" role="status">
-      {status === 'saved' ? t('common.saved') : status === 'saving' ? t('interview.saving') : t('interview.autosave')}
-    </span>
+    <span class="state"></span>
+    <SaveButton saved={saver.saved} onSave={saver.flush} />
     <button type="button" onclick={duplicate}>{t('interview.duplicate')}</button>
     <button type="button" class="quiet" onclick={() => (confirming = true)}>{t('interview.delete')}</button>
   {/if}
@@ -199,6 +180,9 @@
     flex: 1;
     min-width: 120px;
     color: var(--muted);
+  }
+  .state {
+    min-width: 0;
   }
   .ask {
     color: var(--danger-text);

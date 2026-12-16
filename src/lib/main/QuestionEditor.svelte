@@ -2,6 +2,8 @@
   // An open question: its draft answer (and the question itself, if the user added it).
   import { onDestroy, onMount, untrack } from 'svelte'
   import { t } from '../i18n/index.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import { deleteQuestion, redraftQuestion, saveQuestion, type PrepQuestion, type Story } from '../ipc'
 
   let {
@@ -24,30 +26,15 @@
   let answer = $state(untrack(() => question.answer))
   let drafting = $state(false)
   let field: HTMLInputElement | undefined = $state()
-  let timer: ReturnType<typeof setTimeout> | undefined
 
   const own = $derived(question.topic === 'own')
   const source = $derived(stories.find((s) => s.id === question.story_id)?.title.trim())
 
-  async function flush() {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    try {
-      // Only the texts are ours; the pin may have changed meanwhile.
-      await saveQuestion(interviewId, { ...$state.snapshot(question), question: text, answer })
-    } catch (e) {
-      onError(String(e))
-    }
-  }
-
-  function changed() {
-    clearTimeout(timer)
-    timer = setTimeout(flush, 500)
-  }
+  // Only the texts are ours; the pin may have changed meanwhile.
+  const saver = new Saver(() => saveQuestion(interviewId, { ...$state.snapshot(question), question: text, answer }), (e) => onError(e))
 
   async function redraft() {
-    await flush()
+    await saver.flush()
     drafting = true
     try {
       answer = (await redraftQuestion(interviewId, question.id)).answer
@@ -58,8 +45,7 @@
   }
 
   async function remove() {
-    clearTimeout(timer)
-    timer = undefined
+    saver.drop()
     try {
       await deleteQuestion(interviewId, question.id)
     } catch (e) {
@@ -70,10 +56,10 @@
   onMount(() => {
     if (own && !text) field?.focus()
   })
-  onDestroy(flush)
+  onDestroy(saver.flush)
 </script>
 
-<div class="editor" oninput={changed} onfocusout={flush}>
+<div class="editor" oninput={saver.changed} onfocusout={saver.flush}>
   {#if own}
     <input bind:this={field} bind:value={text} placeholder={t('prep.question_ph')} aria-label={t('prep.question_ph')} />
   {/if}
@@ -90,6 +76,7 @@
   <button class="quiet" disabled={!hasKey || drafting || !text.trim()} title={hasKey ? undefined : t('prep.no_key')} onclick={redraft}>
     {answer.trim() ? t('prep.redraft') : t('prep.draft')}
   </button>
+  <SaveButton saved={saver.saved} onSave={saver.flush} />
   <button class="quiet" onclick={remove}>{t('interview.delete')}</button>
 </div>
 

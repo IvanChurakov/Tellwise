@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte'
   import Icon from '../Icon.svelte'
   import CheatSheet from '../CheatSheet.svelte'
+  import { stillReading } from './pace'
   import PendingShots from './PendingShots.svelte'
   import {
     answerNow,
@@ -16,6 +17,8 @@
     onAnswerStart,
     onHotkey,
     onTranscriptCleared,
+    onTranscriptRestored,
+    sendScreenshot,
     stopAnswer,
     getAnswerSettings,
     setAnswerSettings,
@@ -87,6 +90,7 @@
   function show(next: 'answer' | 'sheet') {
     tab = next === 'sheet' && hasSheet ? 'sheet' : 'answer'
     if (tab === 'answer') unseen = false
+    seenAt = performance.now()
   }
 
   function acceptInterviews(s: Interviews) {
@@ -97,6 +101,8 @@
   /** Answers of this session (cleared with the transcript); the newest is last. */
   const MAX_ANSWERS = 50
   let answers = $state<Current[]>([])
+  /** Those of a conversation that was just cleared, for "Undo". */
+  let cleared: Current[] = []
 
   /** Finished answers of this session, for "Export". */
   export function exportable() {
@@ -127,8 +133,8 @@
 
   function showPinned(id: number) {
     view = answers.findIndex((a) => a.id === id)
-    pinnedToBottom = false
     show('answer')
+    toTop()
   }
   let container: HTMLElement | undefined = $state()
   let settings = $state<AnswerSettings | null>(null)
@@ -140,6 +146,8 @@
   /** A screenshot is waiting: the next question is sent with it. */
   let shots = $state<PendingShot[]>([])
   const shotPending = $derived(shots.length > 0)
+  /** They were sent with what is typed; it goes when they do. */
+  let sent = false
   /** Index of the block whose code was just copied. */
   let copiedCode = $state<number | null>(null)
 
@@ -165,9 +173,26 @@
     run(() => ask(q, previous))
   }
 
-  function submit() {
+  async function submit() {
+    if (shots.length) {
+      sent = true
+      try {
+        await sendScreenshot(question.trim() || null)
+      } catch (e) {
+        sent = false
+        onError(String(e))
+      }
+      return
+    }
     send(question)
     question = ''
+  }
+
+  /** Ctrl+Alt+Enter with screenshots waiting sends them with the comment. */
+  export function submitShots(): boolean {
+    if (!shots.length) return false
+    submit()
+    return true
   }
 
   function toggleMode() {
@@ -176,23 +201,41 @@
     settings = next
     run(() => setAnswerSettings(next))
   }
-  let pinnedToBottom = true
   let copied = $state(false)
+  /** When the answer on screen appeared or was last scrolled. */
+  let seenAt = 0
+  /** A new auto answer waits because this one is still being read. */
+  let held = $state(false)
+  const newer = $derived(held && view < answers.length - 1 ? answers[answers.length - 1] : null)
+  /** There is text under the visible part. */
+  let below = $state(false)
+  let height = $state(0)
 
   const blocks = $derived(answer ? splitBlocks(answer.text) : [])
-  const triggerLabel = (tr: Trigger) => t(`answer.trigger.${tr}`)
 
-  function onScroll() {
-    if (!container) return
-    pinnedToBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 24
+  function measure() {
+    if (container) below = container.scrollHeight - container.scrollTop - container.clientHeight > 12
   }
 
   $effect(() => {
-    void answer?.text.length
-    if (pinnedToBottom && container) {
-      tick().then(() => container && (container.scrollTop = container.scrollHeight))
-    }
+    void [answer?.text.length, answer?.status, height, tab]
+    tick().then(measure)
   })
+
+  /** An answer is read aloud from its first line, so that is where it opens and stays. */
+  function toTop() {
+    seenAt = performance.now()
+    tick().then(() => {
+      if (container) container.scrollTop = 0
+      measure()
+    })
+  }
+
+  /** Most of a screen down (1) or up (-1); one line stays for orientation. */
+  function page(dir: number) {
+    seenAt = performance.now()
+    container?.scrollBy({ top: dir * Math.max(40, container.clientHeight - 30), behavior: 'smooth' })
+  }
 
   // Deltas are batched per animation frame: at most one re-render per frame.
   let pending = ''
@@ -220,8 +263,8 @@
     const next = Math.min(answers.length - 1, Math.max(0, (view < 0 ? answers.length - 1 : view) + delta))
     if (next === view) return
     view = next
-    pinnedToBottom = answers[next].status === 'streaming'
-    tick().then(() => container && (container.scrollTop = 0))
+    if (view === answers.length - 1) held = false
+    toTop()
   }
 
   async function copy() {
@@ -245,16 +288,24 @@
     const unlisten = [
       onAnswerStart((e) => {
         flush()
-        pinnedToBottom = true
         startedAt = performance.now()
         elapsedSecs = 0
         answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false })
         // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
+        const reading = answer
+        const hold =
+          e.trigger === 'auto' && tab === 'answer' && !!settings?.hold_reading && !!reading && stillReading(reading.text, performance.now() - seenAt)
         if (e.trigger === 'auto' && tab === 'sheet') unseen = true
         else show('answer')
         // The oldest goes, unless the user pinned it.
-        if (answers.length > MAX_ANSWERS) answers.splice(Math.max(0, answers.findIndex((a) => !a.pinned)), 1)
-        view = answers.length - 1
+        if (answers.length > MAX_ANSWERS) answers.splice(Math.max(0, answers.findIndex((a) => !a.pinned && a !== reading)), 1)
+        held = hold
+        if (hold) {
+          view = answers.findIndex((a) => a.id === reading.id)
+        } else {
+          view = answers.length - 1
+          toTop()
+        }
       }),
       onAnswerDelta((e) => {
         if (!byId(e.id)) return // an answer that is no longer kept
@@ -269,7 +320,7 @@
         // What the first model wrote goes, also what has not reached the screen yet.
         if (pendingId === e.id) pending = ''
         Object.assign(a, { text: '', source: null, model: e.model, switched: e.note })
-        pinnedToBottom = true
+        if (a === answer) toTop()
       }),
       onAnswerSource((e) => {
         const a = byId(e.id)
@@ -294,16 +345,32 @@
       }),
       onAnswerSettings((s) => (settings = s)),
       onAnswerPending((p) => (pendingQuestion = p?.question ?? null)),
-      onPendingScreenshots((s) => (shots = s)),
-      onTranscriptCleared(() => {
+      onPendingScreenshots((s) => {
+        shots = s
+        if (!s.length && sent) question = ''
+        if (!s.length) sent = false
+      }),
+      onTranscriptCleared((canUndo) => {
+        flush()
+        if (canUndo) cleared = answers.map((a) => (a.status === 'streaming' ? { ...a, status: 'stopped' } : a))
         answers = []
         view = -1
+        held = false
         show('answer')
+      }),
+      onTranscriptRestored(() => {
+        answers = [...cleared, ...answers]
+        cleared = []
+        view = answers.length - 1
+        held = false
+        toTop()
       }),
       onHotkey((action) => {
         if (action === 'prev_answer') go(-1)
         else if (action === 'next_answer') go(1)
         else if (action === 'toggle_sheet') show(tab === 'sheet' ? 'answer' : 'sheet')
+        else if (action === 'scroll_down') page(1)
+        else if (action === 'scroll_up') page(-1)
       }),
     ]
     getInterviews()
@@ -395,11 +462,18 @@
     </div>
   {/if}
 
-  {#if tab === 'sheet'}
-  <div class="body"><CheatSheet {card} {stories} {pinned} onPinned={showPinned} empty={t('cheat.empty_overlay')} /></div>
-  {:else}
-  <div class="body" bind:this={container} onscroll={onScroll}>
-    {#if !answer}
+  {#if newer && tab === 'answer'}
+    <div class="newer" role="status">
+      <span class="ptext" title={newer.question}>{t('answer.newer')}{newer.question ? `: «${newer.question}»` : ''}</span>
+      <button title={withKey(t('action.next_answer'), 'next_answer')} onclick={() => go(answers.length)}>{t('answer.show_newer')}</button>
+    </div>
+  {/if}
+
+  <div class="view">
+  <div class="body" bind:this={container} bind:clientHeight={height} onscroll={measure}>
+    {#if tab === 'sheet'}
+      <CheatSheet {card} {stories} {pinned} onPinned={showPinned} empty={t('cheat.empty_overlay')} />
+    {:else if !answer}
       <p class="placeholder">
         {t('answer.placeholder', { key: hk('answer_now') ? ` (${hk('answer_now')})` : '' })}
       </p>
@@ -430,80 +504,95 @@
       {/if}
     {/if}
   </div>
-
+  {#if below}
+    <button class="below" title={withKey(t('action.scroll_down'), 'scroll_down')} aria-label={t('action.scroll_down')} onclick={() => page(1)}><Icon name="chevron" size={14} /></button>
   {/if}
+  </div>
 
-  {#if tab === 'answer' && answer?.status === 'done' && answer.text && !shots.length}
-    <div class="quick" role="group">
-      {#each quick as a (a.label)}
-        <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
-      {/each}
+  {#if tab === 'answer' && answer}
+    <div class="tools">
+      {#if answer.status === 'done' && answer.text && !shots.length}
+        <div class="quick" role="group">
+          {#each quick as a (a.label)}
+            <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
+          {/each}
+        </div>
+      {:else}
+        <span class="state" class:live={answer.status === 'streaming'}>
+          {#if answer.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer.status === 'stopped'}{t('answer.stopped')}{:else if answer.status === 'error'}{t('answer.error')}{/if}
+        </span>
+      {/if}
+      <span class="spacer"></span>
+      {#if live && shots.length}
+        <button class="icon" title={t('answer.stop')} aria-label={t('answer.stop')} onclick={() => run(stopAnswer)}><Icon name="stop" size={14} /></button>
+      {/if}
+      {#if answer.status !== 'streaming'}
+        <button class="icon" title={t('answer.again')} aria-label={t('answer.again')} disabled={!!live} onclick={() => run(() => regenerateAnswer(answer!.id))}>
+          <Icon name="again" size={14} />
+        </button>
+      {/if}
+      {#if answer.text}
+        <button
+          class="icon"
+          class:on={answer.pinned}
+          aria-pressed={answer.pinned}
+          title={answer.pinned ? t('answer.unpin') : t('answer.pin')}
+          aria-label={answer.pinned ? t('answer.unpin') : t('answer.pin')}
+          onclick={togglePin}><Icon name="pin" size={14} fill={answer.pinned} /></button>
+        <button class="icon" class:on={copied} title={copied ? t('answer.copied') : t('answer.copy_tip')} aria-label={copied ? t('answer.copied') : t('answer.copy_tip')} onclick={copy}>
+          <Icon name={copied ? 'check' : 'copy'} size={14} />
+        </button>
+      {/if}
     </div>
   {/if}
 
   {#if shots.length}<PendingShots {shots} {onError} />{/if}
 
-  <form
-    class="ask"
-    onsubmit={(e) => {
-      e.preventDefault()
-      submit()
-    }}>
-    <button
-      class="icon"
-      type="button"
-      class:on={shotPending}
-      title={t('ask.shot')}
-      aria-label={t('ask.shot')}
-      onclick={() => run(() => takeScreenshot())}><Icon name="image" size={13} /></button>
-    <input
-      type="text"
-      bind:this={askInput}
-      bind:value={question}
-      placeholder={shotPending ? t('ask.placeholder_shot') : t('ask.placeholder')}
-      aria-label={t('ask.placeholder')}
-      spellcheck="false"
-      onkeydown={(e) => {
-        if (e.key === 'Escape') {
-          question = ''
-          e.currentTarget.blur()
-          e.stopPropagation()
-        }
-      }} />
-    <button class="icon" type="submit" title={t('ask.send')} aria-label={t('ask.send')} disabled={!question.trim()}>
-      <Icon name="send" size={13} />
-    </button>
-  </form>
-
-  <div class="actions">
-    <span class="state" class:live={answer?.status === 'streaming'}>
-      {#if answer?.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer?.status === 'stopped'}{t('answer.stopped')}{:else if answer?.status === 'error'}{t('answer.error')}{:else if answer}{triggerLabel(answer.trigger)} · {answer.preset}{/if}
-    </span>
-    <span class="spacer"></span>
-    {#if answer && tab === 'answer' && answer.status !== 'streaming'}
-      <button class="icon" title={t('answer.again')} aria-label={t('answer.again')} disabled={!!live} onclick={() => run(() => regenerateAnswer(answer!.id))}>
-        <Icon name="again" size={14} />
-      </button>
-    {/if}
-    {#if answer?.text && tab === 'answer'}
+  <div class="bottom">
+    <form
+      class="ask"
+      onsubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}>
       <button
         class="icon"
-        class:on={answer.pinned}
-        aria-pressed={answer.pinned}
-        title={answer.pinned ? t('answer.unpin') : t('answer.pin')}
-        aria-label={answer.pinned ? t('answer.unpin') : t('answer.pin')}
-        onclick={togglePin}><Icon name="pin" size={14} fill={answer.pinned} /></button>
-      <button class="btn" title={t('answer.copy_tip')} onclick={copy}>
-        <Icon name={copied ? 'check' : 'copy'} size={13} />{copied ? t('answer.copied') : t('answer.copy')}
+        type="button"
+        class:on={shotPending}
+        title={t('ask.shot')}
+        aria-label={t('ask.shot')}
+        onclick={() => run(() => takeScreenshot())}><Icon name="image" size={13} /></button>
+      <input
+        type="text"
+        bind:this={askInput}
+        bind:value={question}
+        placeholder={shotPending ? t('shot.note_placeholder') : t('ask.placeholder')}
+        aria-label={shotPending ? t('shot.note_placeholder') : t('ask.placeholder')}
+        spellcheck="false"
+        onkeydown={(e) => {
+          if (e.key === 'Escape') {
+            question = ''
+            e.currentTarget.blur()
+            e.stopPropagation()
+          }
+        }} />
+      {#if !shotPending}
+        <button class="icon" type="submit" title={t('ask.send')} aria-label={t('ask.send')} disabled={!question.trim()}>
+          <Icon name="send" size={13} />
+        </button>
+      {/if}
+    </form>
+    {#if shots.length}
+      <button class="btn primary" title={t('shot.send_tip', { key: hk('answer_now') ? `, ${hk('answer_now')}` : '' })} onclick={submit}>
+        <Icon name="send" size={13} /><span>{shots.length > 1 ? t('shot.send_many', { n: shots.length }) : t('shot.send')}</span>
       </button>
-    {/if}
-    {#if live}
-      <button class="btn primary" title={t('answer.stop_tip', { key: hk('stop_generation') ? `, ${hk('stop_generation')}` : '' })} onclick={() => run(stopAnswer)}>
-        <Icon name="stop" size={13} />{t('answer.stop')}
+    {:else if live}
+      <button class="btn primary" aria-label={t('answer.stop')} title={t('answer.stop_tip', { key: hk('stop_generation') ? `, ${hk('stop_generation')}` : '' })} onclick={() => run(stopAnswer)}>
+        <Icon name="stop" size={13} /><span>{t('answer.stop')}</span>
       </button>
     {:else}
-      <button class="btn primary" title={withKey(t('action.answer_now'), 'answer_now')} onclick={() => run(() => answerNow(null))}>
-        <Icon name="send" size={13} />{t('answer.answer')}
+      <button class="btn primary" aria-label={t('answer.answer')} title={withKey(t('action.answer_now'), 'answer_now')} onclick={() => run(() => answerNow(null))}>
+        <Icon name="spark" size={13} /><span>{t('answer.answer')}</span>
       </button>
     {/if}
   </div>
@@ -542,7 +631,7 @@
     background: transparent;
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     white-space: nowrap;
     cursor: pointer;
   }
@@ -650,7 +739,7 @@
   .count {
     min-width: 30px;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted);
     text-align: center;
   }
@@ -673,7 +762,7 @@
     border: none;
     background: transparent;
     color: var(--text);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     text-overflow: ellipsis;
     appearance: none;
@@ -699,6 +788,51 @@
     background: var(--hover);
     color: var(--text);
   }
+  .newer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 10px 6px 14px;
+    padding: 4px 4px 4px 10px;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    flex: none;
+  }
+  .newer button {
+    flex: none;
+    padding: 3px 9px;
+    border: none;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .view {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .below {
+    position: absolute;
+    right: 14px;
+    bottom: 4px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--accent);
+    cursor: pointer;
+  }
   .body {
     flex: 1;
     min-height: 0;
@@ -723,36 +857,56 @@
   .note.error {
     color: var(--danger-text);
   }
-  .quick {
+  .tools {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 4px 14px 0;
+    align-items: center;
+    gap: 2px;
+    min-height: 26px;
+    padding: 2px 10px 0 14px;
     flex: none;
   }
+  .quick {
+    display: flex;
+    gap: 3px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
   .chip {
-    padding: 2px 8px;
+    flex: none;
+    padding: 2px 6px;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: transparent;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
+    white-space: nowrap;
     cursor: pointer;
   }
   .chip:hover {
     border-color: var(--accent);
     color: var(--accent);
   }
-  .ask {
+  .tools .icon {
+    flex: none;
+  }
+  .bottom {
     display: flex;
     align-items: center;
+    gap: 8px;
+    padding: 6px 10px 9px 14px;
+    flex: none;
+  }
+  .ask {
+    display: flex;
+    flex: 1;
+    align-items: center;
     gap: 4px;
-    margin: 8px 10px 0 14px;
+    min-width: 0;
     padding: 2px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--field);
-    flex: none;
   }
   .ask:focus-within {
     border-color: var(--accent);
@@ -767,7 +921,7 @@
     color: var(--text);
     font-size: 12.5px;
   }
-  .actions .icon.on,
+  .tools .icon.on,
   .ask .icon.on {
     color: var(--accent);
   }
@@ -775,26 +929,20 @@
     opacity: 0.35;
     cursor: default;
   }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px 10px 14px;
-    flex: none;
-  }
   .state {
     overflow: hidden;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--faint);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .btn {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 6px;
-    height: 26px;
+    height: 30px;
     padding: 0 10px;
     border: none;
     border-radius: var(--radius);
@@ -811,6 +959,22 @@
   .btn.primary {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  @media (max-width: 400px) {
+    .head {
+      gap: 5px;
+      padding: 0 6px 0 10px;
+    }
+    .head > .icon,
+    .count {
+      display: none;
+    }
+    .preset {
+      min-width: 34px;
+    }
+    .btn span {
+      display: none;
+    }
   }
   .btn.primary:hover {
     background: var(--accent);
@@ -881,7 +1045,7 @@
     border-radius: var(--radius);
     background: var(--inline-code-bg);
     font-family: var(--font-mono);
-    font-size: 0.92em;
+    font-size: 0.93em;
   }
   .md :global(pre.code) {
     position: relative;
@@ -907,21 +1071,14 @@
     right: 3px;
     background: var(--code-bg);
   }
-  .md .codeblock :global(.code-lang) {
-    right: 32px;
-  }
   .md :global(pre.code code) {
     padding: 0;
     background: none;
-    font-size: 0.88em;
+    font-size: 0.93em;
   }
+  /* The text under it matters more, and the highlighting shows the language anyway. */
   .md :global(.code-lang) {
-    position: absolute;
-    top: 4px;
-    right: 8px;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--faint);
+    display: none;
   }
   .md :global(.md-link) {
     color: var(--accent);

@@ -122,6 +122,7 @@ pub fn run() {
             session::get_session_state,
             session::get_transcript,
             session::clear_transcript,
+            session::restore_conversation,
             session::list_audio_devices,
             session::get_audio_config,
             session::set_audio_config,

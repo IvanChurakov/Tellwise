@@ -84,7 +84,7 @@
   h3 {
     margin: 0 0 2px;
     color: var(--faint);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
   }
   ul {

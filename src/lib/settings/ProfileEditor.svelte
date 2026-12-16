@@ -3,6 +3,8 @@
   import { onMount } from 'svelte'
   import { t, type MsgKey } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import {
     getProfile,
     setProfile,
@@ -16,8 +18,6 @@
   let { onError }: { onError: (msg: string) => void } = $props()
 
   let profile = $state<Profile | null>(null)
-  let saved = $state(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
   let picker: HTMLInputElement | undefined = $state()
 
   const fields: { key: 'about' | 'notes'; label: MsgKey; ph: MsgKey; rows: number }[] = [
@@ -32,18 +32,7 @@
       : 0,
   )
 
-  function save(now = false) {
-    clearTimeout(timer)
-    saved = false
-    const run = () => {
-      if (!profile) return
-      setProfile($state.snapshot(profile))
-        .then(() => (saved = true))
-        .catch((e) => onError(String(e)))
-    }
-    if (now) run()
-    else timer = setTimeout(run, 700)
-  }
+  const saver = new Saver(async () => profile && setProfile($state.snapshot(profile)), (e) => onError(e))
 
   function toBase64(buf: ArrayBuffer): string {
     const bytes = new Uint8Array(buf)
@@ -74,7 +63,6 @@
     profile.files = [...before.filter((f) => !added.some((a) => a.name === f.name)), ...added]
     try {
       await setProfile($state.snapshot(profile))
-      saved = true
     } catch (e) {
       profile.files = before
       onError(String(e))
@@ -84,17 +72,16 @@
   function removeFile(name: string) {
     if (!profile) return
     profile.files = profile.files.filter((f) => f.name !== name)
-    save(true)
+    saver.changed()
+    saver.flush()
   }
 
   onMount(() => {
     getProfile()
       .then((p) => (profile = p))
       .catch((e) => onError(String(e)))
-    return () => {
-      // Leaving the tab must not lose the last keystrokes.
-      if (timer) save(true)
-    }
+    // Leaving the tab must not lose the last keystrokes.
+    return () => void saver.flush()
   })
 </script>
 
@@ -110,14 +97,13 @@
           rows={f.rows}
           placeholder={t(f.ph)}
           bind:value={profile[f.key]}
-          oninput={() => save()}
-          onblur={() => timer && save(true)}></textarea>
+          oninput={saver.changed}></textarea>
       </label>
     {/each}
     <div class="meta">
       <span class:over={textChars > PROFILE_MAX_TEXT}>{t('profile.chars', { n: textChars.toLocaleString(), max: PROFILE_MAX_TEXT.toLocaleString() })}</span>
       <span class="spacer"></span>
-      {#if saved}<span class="ok">{t('common.saved')}</span>{/if}
+      <SaveButton saved={saver.saved} onSave={saver.flush} />
     </div>
 
     <h3>{t('profile.files')}</h3>
@@ -160,7 +146,7 @@
   h3 {
     margin: 6px 0 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -197,16 +183,13 @@
     display: flex;
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
   }
   .meta .over {
     color: var(--danger-text);
   }
   .spacer {
     flex: 1;
-  }
-  .ok {
-    color: var(--accent);
   }
   .files {
     display: flex;
@@ -228,7 +211,7 @@
   .kind {
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 12px;
   }
   .name {
     flex: 1;

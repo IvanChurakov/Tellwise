@@ -253,7 +253,7 @@
     padding-top: 10px;
     border-top: 1px solid var(--divider);
     color: var(--faint);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
   }
   ul {
@@ -376,7 +376,7 @@
   small {
     display: block;
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1.35;
   }
   .rests b {

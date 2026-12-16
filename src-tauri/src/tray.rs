@@ -30,7 +30,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "toggle" => crate::overlay::toggle_visibility(app),
             "settings" => crate::overlay::open_main_window(app, None, None),
-            "quit" => crate::overlay::quit(app),
+            "quit" => crate::overlay::ask_quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

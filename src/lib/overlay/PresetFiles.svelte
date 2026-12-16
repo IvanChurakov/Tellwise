@@ -113,7 +113,7 @@
   }
   small {
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: 12px;
   }
   label small {
     display: block;

@@ -123,7 +123,7 @@ mod tests {
         let answers = md.find(&i18n::t("export.answers")).unwrap();
         assert!(transcript < answers);
         assert!(md.contains("Що таке Rc?") && md.contains("Лічильник посилань"));
-        assert_eq!(md.matches("> **Claude**").count(), 1);
+        assert_eq!(md.matches("> **ШІ**").count(), 1);
         assert_eq!(md.matches(&format!("{}:**", i18n::t("speaker.me"))).count(), 1, "empty segment left out");
     }
 

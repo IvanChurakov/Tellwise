@@ -31,11 +31,14 @@ use crate::{
         whisper::{SharedWhisper, WhisperProvider},
         whisper_model,
     },
-    transcript::{SegmentView, TranscriptStore},
+    transcript::{SegmentView, TranscriptStore, now_ms},
 };
 
 pub const EVT_TRANSCRIPT: &str = "transcript://update";
+/// Payload: whether it can be undone.
 pub const EVT_TRANSCRIPT_CLEARED: &str = "transcript://cleared";
+/// Payload: the whole transcript.
+pub const EVT_TRANSCRIPT_RESTORED: &str = "transcript://restored";
 pub const EVT_LEVEL: &str = "audio://level";
 pub const EVT_SESSION: &str = "session://state";
 
@@ -59,6 +62,10 @@ pub enum ChannelStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionState {
     pub listening: bool,
+    /// How long this conversation was listened to before `since_ms`, and (while listening)
+    /// since when (Unix ms).
+    pub listened_ms: u64,
+    pub since_ms: Option<u64>,
     pub me: ChannelStatus,
     pub them: ChannelStatus,
 }
@@ -90,6 +97,8 @@ struct Channel {
 
 struct Inner {
     listening: bool,
+    listened_ms: u64,
+    since_ms: Option<u64>,
     /// Bumped on every start/stop so a start that awaited model loading can tell it is stale.
     generation: u64,
     channels: HashMap<Speaker, Channel>,
@@ -105,13 +114,29 @@ pub struct SessionManager {
     inner: Mutex<Inner>,
     transcript: Arc<Mutex<TranscriptStore>>,
     echo: Mutex<EchoGuard>,
+    cleared: Mutex<Option<Cleared>>,
 }
+
+/// A conversation that was cleared a moment ago, in case it was a slip.
+struct Cleared {
+    token: u64,
+    transcript: TranscriptStore,
+    answers: crate::answer::Kept,
+    history: crate::history::Current,
+    cost: (crate::cost::SessionCost, bool),
+    listened_ms: u64,
+}
+
+/// How long "Undo" is offered; then the conversation is gone for good.
+const UNDO_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Default for SessionManager {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Inner {
                 listening: false,
+                listened_ms: 0,
+                since_ms: None,
                 generation: 0,
                 channels: HashMap::new(),
                 engine: None,
@@ -123,6 +148,7 @@ impl Default for SessionManager {
             }),
             transcript: Arc::new(Mutex::new(TranscriptStore::default())),
             echo: Mutex::new(EchoGuard::default()),
+            cleared: Mutex::new(None),
         }
     }
 }
@@ -135,7 +161,7 @@ impl SessionManager {
     fn snapshot(&self) -> SessionState {
         let inner = lock(&self.inner);
         let st = |s| inner.status.get(&s).copied().unwrap_or(ChannelStatus::Off);
-        SessionState { listening: inner.listening, me: st(Speaker::Me), them: st(Speaker::Them) }
+        SessionState { listening: inner.listening, listened_ms: inner.listened_ms, since_ms: inner.since_ms, me: st(Speaker::Me), them: st(Speaker::Them) }
     }
 
     /// Final transcript text of closed utterances (used by later stages).
@@ -275,6 +301,7 @@ pub async fn start(app: &AppHandle) -> Result<(), String> {
             return Ok(());
         }
         inner.listening = true;
+        inner.since_ms = Some(now_ms());
         inner.generation += 1;
         for status in inner.status.values_mut() {
             *status = ChannelStatus::Connecting;
@@ -692,6 +719,9 @@ pub fn stop(app: &AppHandle) {
         let m = manager(app);
         let mut inner = lock(&m.inner);
         inner.listening = false;
+        if let Some(since) = inner.since_ms.take() {
+            inner.listened_ms += now_ms().saturating_sub(since);
+        }
         inner.generation += 1;
         for status in inner.status.values_mut() {
             *status = ChannelStatus::Off;
@@ -739,12 +769,68 @@ pub fn toggle(app: &AppHandle) {
 
 pub fn clear(app: &AppHandle) {
     let m = manager(app);
-    lock(&m.transcript).clear();
-    crate::answer::on_cleared(app);
-    crate::history::new_session(app);
-    if let Err(e) = app.emit(EVT_TRANSCRIPT_CLEARED, ()) {
+    let transcript = lock(&m.transcript).take();
+    let answers = crate::answer::take(app);
+    let can_undo = !transcript.is_empty() || !answers.is_empty();
+    let listened_ms = {
+        let mut inner = lock(&m.inner);
+        let since = inner.since_ms;
+        if since.is_some() {
+            inner.since_ms = Some(now_ms());
+        }
+        std::mem::take(&mut inner.listened_ms) + since.map_or(0, |s| now_ms().saturating_sub(s))
+    };
+    static TOKENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let token = TOKENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let cleared = Cleared {
+        token,
+        transcript,
+        answers,
+        history: crate::history::new_session(app),
+        cost: crate::cost::take(app),
+        listened_ms,
+    };
+    // An empty conversation must not push out the one that can still be brought back.
+    if can_undo {
+        *lock(&m.cleared) = Some(cleared);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(UNDO_FOR).await;
+            let m = manager(&app);
+            let mut kept = lock(&m.cleared);
+            if kept.as_ref().is_some_and(|c| c.token == token) {
+                *kept = None;
+            }
+        });
+    }
+    if let Err(e) = app.emit(EVT_TRANSCRIPT_CLEARED, can_undo) {
         log::error!("failed to emit transcript clear: {e}");
     }
+    emit_state(app);
+}
+
+/// Nothing of a cleared conversation may stay ("Delete all my data").
+pub fn forget_cleared(app: &AppHandle) {
+    *lock(&manager(app).cleared) = None;
+}
+
+/// "Undo" after clearing: the conversation is back, with what was said since.
+#[tauri::command]
+pub fn restore_conversation(app: AppHandle) -> Result<(), String> {
+    let m = manager(&app);
+    let old = lock(&m.cleared).take().ok_or_else(|| crate::i18n::t("session.err_restore"))?;
+    let segments = {
+        let mut t = lock(&m.transcript);
+        t.put_back(old.transcript);
+        t.segments()
+    };
+    lock(&m.inner).listened_ms += old.listened_ms;
+    crate::answer::put_back(&app, old.answers);
+    crate::cost::put_back(&app, old.cost);
+    crate::history::put_back(&app, old.history);
+    let _ = app.emit(EVT_TRANSCRIPT_RESTORED, segments);
+    emit_state(&app);
+    Ok(())
 }
 
 pub fn is_listening(app: &AppHandle) -> bool {

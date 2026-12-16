@@ -369,7 +369,7 @@
   }
   .step-label {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--faint);
   }
   .dots {
@@ -401,7 +401,7 @@
   }
   h2 {
     margin: 6px 0 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
     text-transform: uppercase;

@@ -92,7 +92,7 @@
     margin-right: 4px;
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     text-transform: uppercase;
   }
   button {
@@ -104,7 +104,7 @@
     border-radius: var(--radius);
     background: transparent;
     color: var(--text);
-    font-size: 11.5px;
+    font-size: 12px;
     cursor: pointer;
   }
   button:hover:not(:disabled) {

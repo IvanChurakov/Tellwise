@@ -108,6 +108,9 @@ pub(crate) fn warn_with(app: &AppHandle, message: impl Into<String>, action: Opt
     }
 }
 
+/// The overlay has to ask before the app closes; payload: `Unfinished`.
+pub const EVT_ASK_QUIT: &str = "quit://ask";
+
 /// Something changed that needs no action; the toast closes by itself.
 pub const EVT_NOTICE: &str = "overlay://notice";
 
@@ -269,6 +272,12 @@ fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
 /// Debounced save of the overlay's position and size.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != OVERLAY_LABEL {
+        return;
+    }
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        // Alt+F4: without the overlay the app would run on unseen.
+        api.prevent_close();
+        ask_quit(window.app_handle());
         return;
     }
     if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
@@ -773,9 +782,53 @@ pub fn open_main(app: AppHandle, section: Option<MainSection>) {
     open_main_window(&app, section, None);
 }
 
+/// What closing the app now would interrupt or lose.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Unfinished {
+    listening: bool,
+    unsaved: bool,
+}
+
+fn unfinished(app: &AppHandle) -> Option<Unfinished> {
+    let u = Unfinished { listening: crate::session::is_listening(app), unsaved: crate::history::unsaved(app) };
+    (u.listening || u.unsaved).then_some(u)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Leaving {
+    Discard,
+    /// Save the conversation first, also with history off.
+    Save,
+}
+
+/// Closes the app, or returns what the window has to ask about first (`how` is the answer).
 #[tauri::command]
-pub fn quit_app(app: AppHandle) {
+pub fn quit_app(app: AppHandle, how: Option<Leaving>) -> Result<Option<Unfinished>, String> {
+    match how {
+        None => {
+            if let Some(u) = unfinished(&app) {
+                return Ok(Some(u));
+            }
+        }
+        Some(Leaving::Save) => {
+            crate::history::keep(&app)?;
+        }
+        Some(Leaving::Discard) => {}
+    }
     quit(&app);
+    Ok(None)
+}
+
+/// The same from where nothing can be asked (tray, Alt+F4): the overlay asks.
+pub fn ask_quit(app: &AppHandle) {
+    match unfinished(app) {
+        Some(u) => {
+            show(app);
+            let _ = app.emit_to(OVERLAY_LABEL, EVT_ASK_QUIT, u);
+        }
+        None => quit(app),
+    }
 }
 
 /// Exits the whole process (not hide/minimise): stops listening and the current answer first.

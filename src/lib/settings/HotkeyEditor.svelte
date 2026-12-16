@@ -14,6 +14,8 @@
     'stop_generation',
     'prev_answer',
     'next_answer',
+    'scroll_down',
+    'scroll_up',
     'toggle_sheet',
     'text_bigger',
     'text_smaller',
@@ -132,7 +134,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -180,7 +182,7 @@
   .hint {
     margin: 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
   }
   .warn {
     margin: 0;

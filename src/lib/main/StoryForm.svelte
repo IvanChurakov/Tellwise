@@ -3,6 +3,8 @@
   // with Claude" only rearranges what is written here and can be undone.
   import { onDestroy, onMount, untrack } from 'svelte'
   import { t, type MsgKey } from '../i18n/index.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import { completeStory, deleteStory, saveStory, type Story } from '../ipc'
   import Icon from '../Icon.svelte'
 
@@ -24,47 +26,28 @@
   ]
 
   let draft = $state<Story>(untrack(() => ({ ...story, tags: [...story.tags] })))
-  let status = $state<'idle' | 'saving' | 'saved'>('idle')
   let confirming = $state(false)
   let completing = $state(false)
   let missing = $state<string[]>([])
   let before = $state<Story | null>(null)
   let newTag = $state('')
   let title: HTMLInputElement | undefined = $state()
-  let timer: ReturnType<typeof setTimeout> | undefined
 
   const written = $derived(fields.some((f) => draft[f.key].trim()))
 
-  async function flush() {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    try {
-      await saveStory($state.snapshot(draft))
-      if (timer === undefined) status = 'saved'
-    } catch (e) {
-      status = 'idle'
-      onError(String(e))
-    }
-  }
-
-  function changed() {
-    status = 'saving'
-    clearTimeout(timer)
-    timer = setTimeout(flush, 500)
-  }
+  const saver = new Saver(() => saveStory($state.snapshot(draft)), (e) => onError(e))
 
   function addTag() {
     const tag = newTag.trim().replace(/,$/, '').toLowerCase()
     newTag = ''
     if (!tag || draft.tags.includes(tag)) return
     draft.tags.push(tag)
-    changed()
+    saver.changed()
   }
 
   function removeTag(tag: string) {
     draft.tags = draft.tags.filter((x) => x !== tag)
-    changed()
+    saver.changed()
   }
 
   async function complete() {
@@ -76,7 +59,7 @@
       before = original
       draft = { ...draft, ...text }
       missing = asked
-      changed()
+      saver.changed()
     } catch (e) {
       onError(String(e))
     }
@@ -88,12 +71,11 @@
     draft = before
     before = null
     missing = []
-    changed()
+    saver.changed()
   }
 
   async function remove() {
-    clearTimeout(timer)
-    timer = undefined
+    saver.drop()
     try {
       await deleteStory(draft.id)
     } catch (e) {
@@ -104,7 +86,7 @@
   onMount(() => {
     if (!draft.title) title?.focus()
   })
-  onDestroy(flush)
+  onDestroy(saver.flush)
 </script>
 
 <header>
@@ -115,8 +97,8 @@
       aria-label={t('story.title')}
       placeholder={t('story.title_ph')}
       bind:value={draft.title}
-      oninput={changed}
-      onfocusout={flush} />
+      oninput={saver.changed}
+      onfocusout={saver.flush} />
     <span class="used">{usedIn ? t('story.used_in', { where: usedIn }) : t('story.unused')}</span>
   </div>
   {#if hasKey}
@@ -159,7 +141,7 @@
 {/if}
 
 <!-- Leaving a field saves at once, so closing the window loses nothing. -->
-<div class="fields" oninput={changed} onfocusout={flush}>
+<div class="fields" oninput={saver.changed} onfocusout={saver.flush}>
   {#each fields as f (f.key)}
     <label>
       {t(`story.${f.key}`)}
@@ -174,9 +156,8 @@
     <button class="btn danger" onclick={remove}>{t('interview.delete_now')}</button>
     <button class="btn" onclick={() => (confirming = false)}>{t('common.cancel')}</button>
   {:else}
-    <span class="state" role="status">
-      {status === 'saved' ? t('common.saved') : status === 'saving' ? t('interview.saving') : t('interview.autosave')}
-    </span>
+    <span class="state"></span>
+    <SaveButton saved={saver.saved} onSave={saver.flush} />
     <button class="btn quiet" onclick={() => (confirming = true)}>{t('interview.delete')}</button>
   {/if}
 </div>
@@ -318,6 +299,9 @@
     flex: 1;
     min-width: 120px;
     color: var(--muted);
+  }
+  .state {
+    min-width: 0;
   }
   .ask {
     color: var(--danger-text);

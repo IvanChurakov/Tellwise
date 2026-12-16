@@ -97,7 +97,7 @@
     padding: 0 14px;
     border-top: 1px solid var(--divider);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     color: var(--faint);
@@ -140,6 +140,11 @@
   }
   .warn {
     color: var(--warn);
+  }
+  @media (max-width: 430px) {
+    .model {
+      display: none;
+    }
   }
   .badge {
     padding: 1px 6px;

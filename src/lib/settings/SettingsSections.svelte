@@ -332,6 +332,10 @@
         <input type="checkbox" checked={answer.auto} onchange={(e) => updateAnswer({ auto: e.currentTarget.checked })} />
         <span>{t('menu.auto_answer')}</span>
       </label>
+      <label class="row" title={t('menu.hold_tip')}>
+        <input type="checkbox" checked={answer.hold_reading} disabled={!answer.auto} onchange={(e) => updateAnswer({ hold_reading: e.currentTarget.checked })} />
+        <span>{t('menu.hold_reading')}</span>
+      </label>
       <div class="pair">
         <label class="field">
           <span class="label">{t('menu.react_to')}</span>
@@ -500,7 +504,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -554,7 +558,7 @@
     display: flex;
     gap: 8px;
     margin: -6px 0 4px 76px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .hint.key-note {
     margin: -4px 0 6px 76px;
@@ -596,7 +600,7 @@
   .hint {
     margin: 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
   }
   .hint.ok {
     color: var(--them);

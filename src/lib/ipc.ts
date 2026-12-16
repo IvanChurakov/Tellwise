@@ -44,6 +44,8 @@ export type HotkeyAction =
   | 'snap_corner'
   | 'open_main'
   | 'toggle_sheet'
+  | 'scroll_down'
+  | 'scroll_up'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -57,7 +59,7 @@ export const onOverlayState = (cb: (s: OverlayState) => void): Promise<UnlistenF
   listen<OverlayState>('overlay://state', (e) => cb(e.payload))
 export interface Warning {
   message: string
-  /** A fix the UI can offer, e.g. "setup". */
+  /** A fix the UI can offer: "setup" opens the keys. */
   action: string | null
 }
 export const onWarning = (cb: (message: string, action?: string) => void): Promise<UnlistenFn> =>
@@ -87,6 +89,9 @@ export const STT_LANGUAGES: SttLanguage[] = ['auto', 'uk', 'en', 'no']
 
 export interface SessionState {
   listening: boolean
+  /** How long this conversation was listened to before `since_ms` and, while listening, since when. */
+  listened_ms: number
+  since_ms: number | null
   me: ChannelStatus
   them: ChannelStatus
 }
@@ -156,8 +161,13 @@ export const onSessionState = (cb: (s: SessionState) => void): Promise<UnlistenF
   listen<SessionState>('session://state', (e) => cb(e.payload))
 export const onTranscript = (cb: (s: Segment) => void): Promise<UnlistenFn> =>
   listen<Segment>('transcript://update', (e) => cb(e.payload))
-export const onTranscriptCleared = (cb: () => void): Promise<UnlistenFn> =>
-  listen<null>('transcript://cleared', () => cb())
+/** `canUndo`: the conversation can be brought back for UNDO_MS. */
+export const onTranscriptCleared = (cb: (canUndo: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>('transcript://cleared', (e) => cb(e.payload))
+export const UNDO_MS = 30_000
+export const restoreConversation = () => invoke<void>('restore_conversation')
+export const onTranscriptRestored = (cb: (segments: Segment[]) => void): Promise<UnlistenFn> =>
+  listen<Segment[]>('transcript://restored', (e) => cb(e.payload))
 export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<UnlistenFn> =>
   listen<{ speaker: Speaker; level: number }>('audio://level', (e) =>
     cb(e.payload.speaker, e.payload.level),
@@ -221,6 +231,8 @@ export interface AnswerSettings {
   manual_window_secs: number
   /** Auto answers stop past this session cost (USD); 0 = no limit. */
   session_budget_usd: number
+  /** A new auto answer waits while the one on screen is probably still being read. */
+  hold_reading: boolean
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
@@ -326,7 +338,9 @@ export type HotkeyMap = Record<
   | 'move_down'
   | 'snap_corner'
   | 'open_main'
-  | 'toggle_sheet',
+  | 'toggle_sheet'
+  | 'scroll_down'
+  | 'scroll_up',
   string
 >
 
@@ -336,12 +350,18 @@ export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_histo
 export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
 export const deleteAllData = () => invoke<void>('delete_all_data')
 /** Opens (or focuses) the main window, optionally on one of its settings sections. */
-export const openMain = (section: 'general' | 'hotkeys' | null = null) => invoke<void>('open_main', { section })
+export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | null = null) => invoke<void>('open_main', { section })
 export const onMainSection = (cb: (section: string, session: string | null) => void) =>
   listen<{ section: string; session: string | null }>('main://section', (e) => cb(e.payload.section, e.payload.session))
 export const showOverlay = () => invoke<void>('show_overlay')
 export const setOpenMainOnStart = (enabled: boolean) => invoke<void>('set_open_main_on_start', { enabled })
-export const quitApp = () => invoke<void>('quit_app')
+export interface Unfinished {
+  listening: boolean
+  unsaved: boolean
+}
+/** Closes the app, or returns what to ask about first; `how` is the user's answer. */
+export const quitApp = (how: 'discard' | 'save' | null = null) => invoke<Unfinished | null>('quit_app', { how })
+export const onAskQuit = (cb: (u: Unfinished) => void) => listen<Unfinished>('quit://ask', (e) => cb(e.payload))
 export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
 export const defaultHotkeys = () => invoke<HotkeyMap>('default_hotkeys')
 export const setHotkeys = (hotkeys: HotkeyMap) => invoke<string[]>('set_hotkeys', { hotkeys })

@@ -132,9 +132,6 @@ impl ContextWindow {
         }
     }
 
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
 }
 
 fn total_tokens(lines: &[TranscriptLine]) -> usize {
@@ -300,7 +297,7 @@ mod tests {
     fn reset_forgets_summary_and_boundaries() {
         let mut w = ContextWindow::default();
         w.apply_summary(5, "s".into());
-        w.reset();
+        w = ContextWindow::default();
         let c = w.build(&[l("a")], &[]);
         assert_eq!(c.summary, None);
         assert_eq!(c.stable, vec![l("a")]);

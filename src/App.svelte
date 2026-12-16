@@ -17,6 +17,9 @@
     onSessionState,
     onTranscript,
     onTranscriptCleared,
+    onTranscriptRestored,
+    onAskQuit,
+    UNDO_MS,
     onNotice,
     onWarning,
     setLayout,
@@ -36,6 +39,7 @@
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
   import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
   import Icon from './lib/Icon.svelte'
+  import QuitDialog, { showQuit } from './lib/QuitDialog.svelte'
 
   let overlay = $state<OverlayState>({
     opacity: 0.9,
@@ -43,7 +47,7 @@
     capture_protection: true,
     text_scale: 1,
     answer_scale: 1,
-    layout: { transcript_share: 0.4, answer_only: false },
+    layout: { transcript_share: 0.28, answer_only: false },
   })
   /** Transcript share while the divider is being dragged (saved on release). */
   let dragShare = $state<number | null>(null)
@@ -88,7 +92,7 @@
     const next = Math.min(0.85, Math.max(0.15, overlay.layout.transcript_share + step))
     saveLayout({ ...overlay.layout, transcript_share: Math.round(next * 1000) / 1000 })
   }
-  let session = $state<SessionState>({ listening: false, me: 'off', them: 'off' })
+  let session = $state<SessionState>({ listening: false, listened_ms: 0, since_ms: null, me: 'off', them: 'off' })
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
   let presets = $state<PresetsSnapshot | null>(null)
@@ -121,7 +125,12 @@
       onOverlayState((s) => (overlay = s)),
       onSessionState((s) => (session = s)),
       onTranscript(upsertSegment),
-      onTranscriptCleared(() => (segments = [])),
+      onTranscriptCleared((canUndo) => {
+        segments = []
+        if (canUndo) pushInfo(t('clear.done'), 'undo', UNDO_MS)
+      }),
+      onTranscriptRestored((s) => (segments = s)),
+      onAskQuit(showQuit),
       onLevel((speaker, level) => (levels[speaker] = level)),
       onPresets((p) => (presets = p)),
       onReadiness((r) => (readiness = r)),
@@ -129,7 +138,7 @@
       onNotice(pushInfo),
       onHotkey((a) => {
         // The selection lives in the webview, so this hotkey is completed here.
-        if (a === 'answer_now' && answerView?.submitFocusedAsk()) return
+        if (a === 'answer_now' && (answerView?.submitShots() || answerView?.submitFocusedAsk())) return
         if (a === 'answer_now') answerNow(transcript?.selectedText() ?? null).catch((e) => toast(String(e)))
       }),
     ]
@@ -150,7 +159,7 @@
 </script>
 
 <main class="panel" style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
-  <TopBar {overlay} listening={session.listening} listenReady={readiness?.listen_ready ?? true} onError={toast} />
+  <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
 
   <Toasts />
@@ -223,6 +232,8 @@
     systemLevel={levels.them}
     answerModel={readiness?.answer_model ?? null}
     clickThrough={overlay.click_through} />
+
+  <QuitDialog onError={toast} />
 
   {#if editingPresets && presets}
     <PresetEditor snapshot={presets} onClose={() => (editingPresets = false)} onError={toast} />
@@ -298,7 +309,7 @@
     margin-right: 6px;
     color: var(--text);
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 500;
     text-transform: uppercase;
   }

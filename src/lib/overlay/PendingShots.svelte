@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Screenshots waiting to be sent with one question, and how Claude should answer them.
+  // Screenshots waiting to be sent with one question, and how to answer them. The comment and the
+  // button are the overlay's own, below.
   import { hk } from '../hotkeyStore.svelte'
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
@@ -8,7 +9,6 @@
     discardScreenshot,
     getScreenshotCode,
     MAX_SHOTS,
-    sendScreenshot,
     setScreenshotCode,
     takeScreenshot,
     type PendingShot,
@@ -16,8 +16,6 @@
 
   let { shots, onError }: { shots: PendingShot[]; onError: (msg: string) => void } = $props()
 
-  let note = $state('')
-  let sending = $state(false)
   let code = $state(false)
 
   async function run(action: () => Promise<unknown>) {
@@ -26,14 +24,6 @@
     } catch (e) {
       onError(String(e))
     }
-  }
-
-  async function send() {
-    if (sending) return
-    sending = true
-    // Once sent, the shots and this whole block disappear; if not, the comment stays.
-    await run(() => sendScreenshot(note.trim() || null))
-    sending = false
   }
 
   function setCode(next: boolean) {
@@ -61,7 +51,6 @@
       </button>
     {/if}
   </div>
-  <input type="text" placeholder={t('shot.note_placeholder')} aria-label={t('shot.note_placeholder')} bind:value={note} onkeydown={(e) => e.key === 'Enter' && send()} />
   <div class="line">
     <div class="format" role="radiogroup" aria-label={t('shot.format')}>
       <button role="radio" aria-checked={!code} class:on={!code} onclick={() => setCode(false)}>{t('shot.format_answer')}</button>
@@ -69,9 +58,6 @@
     </div>
     <span class="grow"></span>
     <button class="btn quiet" onclick={() => run(() => discardScreenshot(null))}>{shots.length > 1 ? t('shot.discard_all') : t('shot.discard_one')}</button>
-    <button class="btn primary" title={t('shot.send_tip', { key: hk('answer_now') ? `, ${hk('answer_now')}` : '' })} onclick={send} disabled={sending}>
-      <Icon name="send" size={13} />{shots.length > 1 ? t('shot.send_many', { n: shots.length }) : t('shot.send')}
-    </button>
   </div>
 </div>
 
@@ -122,7 +108,7 @@
     left: 0;
     padding: 0 5px;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     line-height: 15px;
   }
   .thumb button {
@@ -158,15 +144,6 @@
   .more small {
     font-family: var(--font-mono);
     font-size: 9.5px;
-  }
-  input {
-    width: 100%;
-    padding: 4px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--hover);
-    color: var(--text);
-    font-size: 12px;
   }
   ::placeholder {
     color: var(--faint);
@@ -224,15 +201,6 @@
   }
   .btn.quiet:hover {
     color: var(--text);
-  }
-  .btn.primary {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 500;
-  }
-  .btn.primary:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--on-accent);
   }
   .btn:disabled {
     opacity: 0.5;

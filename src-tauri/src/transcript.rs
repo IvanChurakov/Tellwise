@@ -103,9 +103,30 @@ impl TranscriptStore {
         self.segments().iter().filter(|s| s.at_ms >= since_ms).map(line).filter(|l| !l.text.is_empty()).collect()
     }
 
-    pub fn clear(&mut self) {
-        self.open.clear();
-        self.closed.clear();
+    pub fn is_empty(&self) -> bool {
+        self.closed.is_empty() && self.open_lines().is_empty()
+    }
+
+    /// Clears the transcript and returns what it was. Ids go on, so the two can be joined.
+    pub fn take(&mut self) -> Self {
+        Self { next_id: self.next_id, open: std::mem::take(&mut self.open), closed: std::mem::take(&mut self.closed) }
+    }
+
+    /// Puts a taken transcript back in front of what was said since. An utterance that was
+    /// cut in two by the clearing stays two.
+    pub fn put_back(&mut self, mut old: Self) {
+        let mut cut: Vec<SegmentView> = old.open.drain().map(|(_, s)| s).collect();
+        cut.sort_by_key(|s| s.id);
+        for mut s in cut {
+            s.final_text = line(&s).text;
+            s.interim_text.clear();
+            s.closed = true;
+            if !s.final_text.is_empty() {
+                old.closed.push(s);
+            }
+        }
+        old.closed.append(&mut self.closed);
+        self.closed = old.closed;
     }
 
     fn open_or_new(&mut self, speaker: Speaker) -> &mut SegmentView {
@@ -176,6 +197,24 @@ mod tests {
         assert_eq!(c.id, a.id);
         assert_eq!(c.final_text, "Як ти справляєшся?");
         assert!(c.closed);
+    }
+
+    #[test]
+    fn a_taken_transcript_goes_back_in_front_of_what_was_said_since() {
+        let mut s = TranscriptStore::default();
+        s.apply(Them, &fin("Перше.", true));
+        s.apply(Me, &fin("Я саме", false));
+        s.apply(Me, &interim("кажу"));
+        let old = s.take();
+        assert!(s.is_empty() && !old.is_empty());
+        s.apply(Them, &fin("Друге.", true));
+        s.apply(Me, &interim("далі"));
+        s.put_back(old);
+        let all = s.segments();
+        let texts: Vec<_> = all.iter().map(|x| line(x).text).collect();
+        assert_eq!(texts, ["Перше.", "Я саме кажу", "Друге.", "далі"]);
+        assert_eq!(s.closed_lines().len(), 3);
+        assert!(all.windows(2).all(|w| w[0].id < w[1].id), "ids stay unique");
     }
 
     #[test]
@@ -286,7 +325,7 @@ mod tests {
         let mut s = TranscriptStore::default();
         s.apply(Me, &fin("раз", true));
         s.apply(Them, &interim("два"));
-        s.clear();
+        s.take();
         assert!(s.segments().is_empty());
         let v = s.apply(Them, &interim("три")).unwrap();
         assert_eq!(v.final_text, "");

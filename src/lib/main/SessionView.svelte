@@ -427,7 +427,7 @@
   .who {
     color: var(--faint);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
   }
   .who b {
     display: block;

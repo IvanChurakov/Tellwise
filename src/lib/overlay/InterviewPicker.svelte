@@ -7,8 +7,7 @@
   import Icon from '../Icon.svelte'
   import { formatWhen, groupInterviews } from '../main/interviews'
 
-  let { compact = false, onError }: { /** Only the arrow: the capture warning needs the room. */ compact?: boolean; onError: (msg: string) => void } =
-    $props()
+  let { onError }: { onError: (msg: string) => void } = $props()
 
   let data = $state<Interviews>({ interviews: [], active_id: null })
   let open = $state(false)
@@ -69,7 +68,7 @@
 
 <div class="picker" bind:this={root}>
   <button class="title" class:open aria-haspopup="menu" aria-expanded={open} title={title} onclick={() => (open = !open)}>
-    {#if !compact}<span>{title}</span>{/if}
+    <span>{title}</span>
     <Icon name="chevron" size={13} />
   </button>
   {#if open}
@@ -93,10 +92,13 @@
 <style>
   .picker {
     position: relative;
-    flex: none;
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 26px;
   }
   .title {
     display: inline-flex;
+    min-width: 0;
     align-items: center;
     gap: 5px;
     height: 28px;
@@ -114,17 +116,24 @@
     background: var(--hover);
   }
   .title span {
+    min-width: 0;
     max-width: 150px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* One letter of a name says nothing. */
+  @media (max-width: 350px) {
+    .title span {
+      display: none;
+    }
   }
   .drop {
     position: absolute;
     top: 34px;
     left: -14px;
     z-index: 12;
-    width: 290px;
+    width: min(290px, calc(100vw - 20px));
     padding: 6px 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);

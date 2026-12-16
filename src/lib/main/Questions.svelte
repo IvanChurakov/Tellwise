@@ -163,7 +163,7 @@
     padding: 12px 0 6px;
     border-bottom: 1px solid var(--divider);
     color: var(--faint);
-    font-size: 11px;
+    font-size: 12px;
   }
   .group:first-child {
     padding-top: 0;

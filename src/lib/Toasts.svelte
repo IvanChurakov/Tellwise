@@ -11,16 +11,18 @@
   }
 
   /** A neutral confirmation ("copied", "saved") that closes after a few seconds. */
-  export function pushInfo(text: string) {
+  export function pushInfo(text: string, action?: string, ms = 4000) {
     const id = nextId++
-    items = addToast(items, text, undefined, id).map((x) => (x.id === id ? { ...x, info: true } : x))
-    setTimeout(() => (items = items.filter((x) => x.id !== id)), 4000)
+    // A second "cleared" is another conversation, so it gets a toast and a time of its own.
+    if (action) items = items.filter((x) => x.action !== action)
+    items = addToast(items, text, action, id).map((x) => (x.id === id ? { ...x, info: true } : x))
+    setTimeout(() => (items = items.filter((x) => x.id !== id)), ms)
   }
 </script>
 
 <script lang="ts">
   import { t } from './i18n/index.svelte'
-  import { openOnboarding } from './ipc'
+  import { openMain, restoreConversation } from './ipc'
   import Icon from './Icon.svelte'
 
   function dismiss(id: number) {
@@ -28,7 +30,8 @@
   }
 
   function act(item: ToastItem) {
-    if (item.action === 'setup') openOnboarding().catch((e) => pushToast(String(e)))
+    const fix = item.action === 'undo' ? restoreConversation() : openMain('keys')
+    fix.catch((e) => pushToast(String(e)))
     dismiss(item.id)
   }
 </script>
@@ -38,8 +41,8 @@
     {#each items as item (item.id)}
       <div class="toast" class:info={item.info}>
         <span class="text">{item.text}{#if item.count > 1}<span class="count">&nbsp;×{item.count}</span>{/if}</span>
-        {#if item.action === 'setup'}
-          <button class="act" onclick={() => act(item)}>{t('ready.setup')}</button>
+        {#if item.action}
+          <button class="act" onclick={() => act(item)}>{item.action === 'undo' ? t('clear.undo') : t('ready.add_key')}</button>
         {/if}
         <button class="close" title={t('common.close')} aria-label={t('common.close')} onclick={() => dismiss(item.id)}>
           <Icon name="close" size={12} />
@@ -72,6 +75,10 @@
     background: var(--field);
     color: var(--text);
   }
+  .toast.info .act {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
   .toast.info .close {
     color: var(--muted);
   }
@@ -91,7 +98,7 @@
     border-radius: var(--radius);
     background: var(--warn);
     color: var(--panel);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
   }

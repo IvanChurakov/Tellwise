@@ -285,9 +285,11 @@ const responses: Record<string, unknown> = {
     capture_protection: params.get('protect') !== 'off',
     text_scale: Number(params.get('scale') ?? 1),
     answer_scale: Number(params.get('ascale') ?? 1),
-    layout: { transcript_share: Number(params.get('share') ?? 0.4), answer_only: params.has('folded') },
+    layout: { transcript_share: Number(params.get('share') ?? 0.28), answer_only: params.has('folded') },
   },
-  get_session_state: params.has('paused') ? { listening: false, me: 'off', them: 'off' } : { listening: true, me: 'live', them: 'live' },
+  get_session_state: params.has('paused')
+    ? { listening: false, listened_ms: 754_000, since_ms: null, me: 'off', them: 'off' }
+    : { listening: true, listened_ms: 0, since_ms: now - 754_000, me: 'live', them: 'live' },
   get_transcript: [
     { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
     { id: 2, speaker: 'me', final_text: 'Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', interim_text: '', closed: true, at_ms: now - 9000 },
@@ -316,7 +318,7 @@ const responses: Record<string, unknown> = {
     notes: '',
     files: [{ name: 'cv.pdf', kind: 'pdf', content: '' }],
   },
-  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60 },
+  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true },
   get_screenshot_mode: 'monitor',
   get_readiness: {
     provider: 'deepgram',
@@ -346,7 +348,7 @@ const responses: Record<string, unknown> = {
     { id: 'large-v3-turbo-q5_0', label: 'Large v3 Turbo', size_bytes: 574041195, downloaded: false },
   ],
   get_hotkeys: {
-    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', toggle_sheet: 'Ctrl+Alt+G', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
+    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', toggle_sheet: 'Ctrl+Alt+G', text_bigger: '', text_smaller: '', move_left: '', move_right: '', move_up: '', move_down: '', snap_corner: '', scroll_down: 'Ctrl+Alt+PageDown', scroll_up: 'Ctrl+Alt+PageUp', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
     screenshot_region: 'Ctrl+Alt+A', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+T',
     opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
     toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
@@ -463,6 +465,15 @@ const answer =
       const { id: _, tags: __, ...text } = args.story as MockStory
       return { ...text, short: text.short || 'Одне речення про історію.', missing: ['Скільки часу це зайняло?'] }
     }
+    if (cmd === 'quit_app') return args.how ? null : { listening: !params.has('paused'), unsaved: true }
+    if (cmd === 'clear_transcript') {
+      emit('transcript://cleared', true)
+      return null
+    }
+    if (cmd === 'restore_conversation') {
+      emit('transcript://restored', responses.get_transcript)
+      return null
+    }
     if (cmd === 'set_theme') {
       emit('theme://changed', args.mode)
       return null
@@ -487,6 +498,12 @@ setTimeout(() => {
     emit('answer://switched', { id: 3, model: 'Claude Sonnet 5.5', note: 'Переписано іншою моделлю: Claude Sonnet 5.5. Gemini 4 Hydrogen: скінчився ліміт.' })
     emit('answer://delta', { id: 3, text: '**Спершу статистика.** Беру `pg_stat_statements` і дивлюся найдорожчі запити.' })
     emit('answer://done', { id: 3, stop_reason: 'end_turn', stopped: false, usage: {} })
+  }
+  // ?held: a new auto answer while the first is being read.
+  if (params.has('held')) {
+    emit('answer://start', { id: 4, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: 'А якщо інстансів сервісу кілька?' })
+    emit('answer://delta', { id: 4, text: '**Один лічильник на всіх.** Тримаю його в Redis.' })
+    emit('answer://done', { id: 4, stop_reason: 'end_turn', stopped: false, usage: {} })
   }
   if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })
   if (params.has('warn')) {

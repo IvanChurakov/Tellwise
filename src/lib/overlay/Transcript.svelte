@@ -125,12 +125,12 @@
   }
   .time {
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     line-height: 1.3;
     color: var(--faint);
   }
   .who {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1.3;
     letter-spacing: 0.04em;
@@ -162,7 +162,7 @@
     border-radius: var(--radius);
     background: var(--raised);
     color: var(--accent);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     cursor: pointer;
   }

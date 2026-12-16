@@ -10,7 +10,6 @@
     onPresets,
     onNotice,
     onWarning,
-    quitApp,
     setSaveHistory,
     setShowTray,
     setAutostart,
@@ -36,6 +35,7 @@
   import HotkeyEditor from '../settings/HotkeyEditor.svelte'
   import WindowTitleBar from '../WindowTitleBar.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
+  import QuitDialog, { requestQuit } from '../QuitDialog.svelte'
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
@@ -136,7 +136,7 @@
       <button class:active={tab === id} aria-current={tab === id ? 'page' : undefined} onclick={() => (tab = id)}>{t(`settings.${id}`)}</button>
     {/each}
     <span class="spacer"></span>
-    <button class="quit" onclick={() => run(quitApp)}>{t('menu.quit')}</button>
+    <button class="quit" onclick={() => run(requestQuit)}>{t('menu.quit')}</button>
   </nav>
 
   <main class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history'}>
@@ -174,7 +174,7 @@
       <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'keys')} />
     {:else if tab === 'general'}
       {#if overlay}
-        <SettingsSections {overlay} onError={toast} sections={['appearance', 'window']} />
+        <SettingsSections {overlay} onError={toast} sections={['appearance', 'text', 'window']} />
       {/if}
       {#if flags}
         <section>
@@ -227,7 +227,7 @@
     {:else if tab === 'audio' && overlay}
       <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} onModels={() => (tab = 'models')} />
     {:else if tab === 'answers' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['answers', 'budget', 'text']} />
+      <SettingsSections {overlay} onError={toast} sections={['answers', 'budget']} />
     {:else if tab === 'profile'}
       <ProfileEditor onError={toast} />
     {:else if tab === 'presets'}
@@ -289,6 +289,7 @@
 </div>
 {/if}
 </div>
+<QuitDialog onError={toast} />
 <ResizeHandles />
 
 <style>
@@ -342,7 +343,7 @@
   nav .group {
     margin: 14px 10px 4px;
     color: var(--faint);
-    font-size: 11px;
+    font-size: 12px;
   }
   nav .quit {
     color: var(--danger-text);
@@ -379,7 +380,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -393,7 +394,7 @@
   .hint {
     margin: 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     word-break: break-all;
   }
   .about h2 {

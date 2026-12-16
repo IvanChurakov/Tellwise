@@ -2,6 +2,8 @@
   // "Cheat sheet" tab: what to show on the left, how it will look in the overlay on the right.
   import { onDestroy, untrack } from 'svelte'
   import { t } from '../i18n/index.svelte'
+  import { Saver } from '../saver.svelte'
+  import SaveButton from '../SaveButton.svelte'
   import { saveQuestion, saveSheet, type Interview, type PrepQuestion, type Story } from '../ipc'
   import CheatSheet from '../CheatSheet.svelte'
   import Icon from '../Icon.svelte'
@@ -10,31 +12,16 @@
 
   let facts = $state(untrack(() => interview.sheet.facts))
   let chosen = $state<string[]>(untrack(() => [...interview.sheet.stories]))
-  let timer: ReturnType<typeof setTimeout> | undefined
 
   const pinned = $derived(interview.prep.filter((q) => q.pinned))
   /** The card as it will be once the edits here are saved. */
   const preview = $derived<Interview>({ ...interview, sheet: { facts, stories: chosen } })
 
-  async function flush() {
-    if (timer === undefined) return
-    clearTimeout(timer)
-    timer = undefined
-    try {
-      await saveSheet(interview.id, { facts, stories: $state.snapshot(chosen) })
-    } catch (e) {
-      onError(String(e))
-    }
-  }
-
-  function changed() {
-    clearTimeout(timer)
-    timer = setTimeout(flush, 500)
-  }
+  const saver = new Saver(() => saveSheet(interview.id, { facts, stories: $state.snapshot(chosen) }), (e) => onError(e))
 
   function toggle(id: string, on: boolean) {
     chosen = on ? [...chosen, id] : chosen.filter((x) => x !== id)
-    changed()
+    saver.changed()
   }
 
   async function unpin(q: PrepQuestion) {
@@ -45,14 +32,14 @@
     }
   }
 
-  onDestroy(flush)
+  onDestroy(saver.flush)
 </script>
 
 <div class="two">
   <div class="edit">
     <label class="field">
       {t('cheat.facts_label')}
-      <textarea rows="4" placeholder={t('cheat.facts_ph')} bind:value={facts} oninput={changed} onfocusout={flush}></textarea>
+      <textarea rows="4" placeholder={t('cheat.facts_ph')} bind:value={facts} oninput={saver.changed} onfocusout={saver.flush}></textarea>
     </label>
 
     <div>
@@ -83,6 +70,7 @@
       {/each}
     </div>
     <p class="hint">{t('cheat.ask_hint')}</p>
+    <div><SaveButton saved={saver.saved} onSave={saver.flush} /></div>
   </div>
 
   <div class="view">

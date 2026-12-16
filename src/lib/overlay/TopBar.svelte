@@ -4,12 +4,14 @@
   import {
     clearTranscript,
     hideOverlay,
-    quitApp,
     setCaptureProtection,
     startListening,
     stopListening,
     type OverlayState,
+    type SessionState,
   } from '../ipc'
+  import { requestQuit } from '../QuitDialog.svelte'
+  import { duration } from './pace'
   import Icon from '../Icon.svelte'
   import QuickMenu from './QuickMenu.svelte'
   import InterviewPicker from './InterviewPicker.svelte'
@@ -17,20 +19,21 @@
 
   let {
     overlay,
-    listening,
+    session,
     listenReady = true,
     onError,
-  }: { overlay: OverlayState; listening: boolean; listenReady?: boolean; onError: (msg: string) => void } = $props()
+  }: { overlay: OverlayState; session: SessionState; listenReady?: boolean; onError: (msg: string) => void } = $props()
   let menuOpen = $state(false)
   let sheetOpen = $state(false)
-  let clock = $state(time())
-
-  function time() {
-    return new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
-  }
+  let now = $state(Date.now())
+  const listening = $derived(session.listening)
+  /** How long this conversation has been listened to. */
+  const listened = $derived(duration(session.listened_ms + (session.since_ms ? Math.max(0, now - session.since_ms) : 0)))
 
   $effect(() => {
-    const id = setInterval(() => (clock = time()), 15_000)
+    if (!listening) return
+    now = Date.now()
+    const id = setInterval(() => (now = Date.now()), 1000)
     return () => clearInterval(id)
   })
 
@@ -45,17 +48,17 @@
 
 <header class="topbar" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region></span>
-  <!-- The capture warning needs the room more than the name does. -->
-  <InterviewPicker compact={!overlay.capture_protection} {onError} />
-  <span class="status" class:live={listening} data-tauri-drag-region>
-    <span class="dot"></span>{listening ? t('status.rec') : t('status.pause')}
-    {clock}
+  <InterviewPicker {onError} />
+  <span class="status" class:live={listening} title={t('status.time_tip', { state: listening ? t('status.rec') : t('status.pause') })} data-tauri-drag-region>
+    <span class="dot"></span><span class="word">{listening ? t('status.rec') : t('status.pause')}</span>
+    {listened}
   </span>
   {#if !overlay.capture_protection}
     <button
       class="exposed"
       title={t('capture.visible_tip')}
-      onclick={() => run(() => setCaptureProtection(true))}>{t('capture.visible')}</button>
+      aria-label={t('capture.visible')}
+      onclick={() => run(() => setCaptureProtection(true))}><span>{t('capture.visible')}</span><Icon name="eye" size={14} /></button>
   {/if}
   <span class="drag" data-tauri-drag-region></span>
   <div class="actions">
@@ -70,9 +73,6 @@
       onclick={() => run(listening ? stopListening : startListening)}>
       <Icon name={listening ? 'pause' : 'play'} />
     </button>
-    <button class="icon" title={withKey(t('topbar.clear'), 'clear_session')} aria-label={t('topbar.clear')} onclick={() => run(clearTranscript)}>
-      <Icon name="trash" />
-    </button>
     <button
       class="icon"
       class:on={menuOpen}
@@ -82,11 +82,15 @@
       onclick={() => (menuOpen = !menuOpen)}>
       <Icon name="sliders" />
     </button>
+    <!-- Away from the pause button; a slip can be undone. -->
+    <button class="icon" title={withKey(t('topbar.clear'), 'clear_session')} aria-label={t('topbar.clear')} onclick={() => run(clearTranscript)}>
+      <Icon name="trash" />
+    </button>
+    <span class="sep" aria-hidden="true"></span>
     <button class="icon" title={hk('toggle_visibility') ? t('topbar.hide_tip', { key: hk('toggle_visibility') }) : t('topbar.hide_tip_relaunch')} aria-label={t('topbar.hide')} onclick={() => run(hideOverlay)}>
       <Icon name="minus" />
     </button>
-    <span class="sep" aria-hidden="true"></span>
-    <button class="icon close" title={t('topbar.quit')} aria-label={t('topbar.quit')} onclick={() => run(quitApp)}>
+    <button class="icon close" title={t('topbar.quit')} aria-label={t('topbar.quit')} onclick={() => run(requestQuit)}>
       <Icon name="close" />
     </button>
   </div>
@@ -118,6 +122,7 @@
     user-select: none;
   }
   .brand {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -125,6 +130,7 @@
   }
   .status {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 6px;
     padding: 2px 8px;
@@ -132,7 +138,7 @@
     background: var(--hover);
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .status .dot {
@@ -154,13 +160,15 @@
     }
   }
   .exposed {
+    display: inline-flex;
+    flex: none;
     padding: 2px 7px;
     border: none;
     border-radius: 999px;
     background: var(--danger);
     color: #fff;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.03em;
     white-space: nowrap;
@@ -169,11 +177,13 @@
   }
   .drag {
     flex: 1;
+    min-width: 0;
     align-self: stretch;
   }
   /* Buttons touch each other: no dead gaps between click targets. */
   .actions {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 0;
   }
@@ -210,6 +220,34 @@
     height: 16px;
     margin: 0 3px;
     background: var(--border);
+  }
+  .exposed :global(svg) {
+    display: none;
+  }
+  /* The buttons stay reachable at any width; words go first. */
+  @media (max-width: 460px) {
+    .exposed {
+      padding: 4px 6px;
+    }
+    .exposed span {
+      display: none;
+    }
+    .exposed :global(svg) {
+      display: block;
+    }
+  }
+  @media (max-width: 400px) {
+    .topbar {
+      gap: 5px;
+      padding: 0 4px 0 10px;
+    }
+    .brand,
+    .word {
+      display: none;
+    }
+    .icon {
+      width: 27px;
+    }
   }
   .icon.close:hover {
     background: var(--danger);

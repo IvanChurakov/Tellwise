@@ -47,6 +47,15 @@ impl SessionCost {
         self.cache_write_tokens += u.cache_creation_input_tokens;
     }
 
+    fn join(&mut self, other: &Self) {
+        self.usd += other.usd;
+        self.requests += other.requests;
+        self.input_tokens += other.input_tokens;
+        self.output_tokens += other.output_tokens;
+        self.cache_read_tokens += other.cache_read_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
+    }
+
     /// Past a positive budget (0 = no budget).
     pub fn over(&self, budget_usd: f64) -> bool {
         budget_usd > 0.0 && self.usd >= budget_usd
@@ -84,9 +93,22 @@ pub fn add(app: &AppHandle, model: &str, usage: &Usage) {
     let _ = app.emit(EVT_COST, snapshot);
 }
 
-pub fn reset(app: &AppHandle) {
-    *app.state::<CostTracker>().inner.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+/// Starts from zero and returns what it was, with whether the budget warning was shown.
+pub fn take(app: &AppHandle) -> (SessionCost, bool) {
+    let old = std::mem::take(&mut *app.state::<CostTracker>().inner.lock().unwrap_or_else(|e| e.into_inner()));
     let _ = app.emit(EVT_COST, SessionCost::default());
+    old
+}
+
+pub fn put_back(app: &AppHandle, old: (SessionCost, bool)) {
+    let now = {
+        let tracker = app.state::<CostTracker>();
+        let mut g = tracker.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.0.join(&old.0);
+        g.1 |= old.1;
+        g.0.clone()
+    };
+    let _ = app.emit(EVT_COST, now);
 }
 
 #[tauri::command]

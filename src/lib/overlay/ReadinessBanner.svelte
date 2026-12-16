@@ -1,16 +1,16 @@
 <script lang="ts">
   // Says up front what is missing (instead of failing when ▶ or an answer is triggered).
   import { t } from '../i18n/index.svelte'
-  import { openOnboarding, type Readiness } from '../ipc'
+  import { openMain, type Readiness } from '../ipc'
 
   let { readiness, onError }: { readiness: Readiness | null; onError: (msg: string) => void } = $props()
 
+  const noModel = $derived(!!readiness && !readiness.listen_ready && readiness.provider === 'whisper')
   const problems = $derived.by(() => {
     if (!readiness) return []
     const out: string[] = []
-    if (!readiness.listen_ready) {
-      out.push(readiness.provider === 'whisper' ? t('ready.no_whisper_model') : t('ready.no_deepgram', { service: readiness.provider === 'gemini' ? 'Google' : 'Deepgram' }))
-    }
+    if (noModel) out.push(t('ready.no_whisper_model'))
+    else if (!readiness.listen_ready) out.push(t('ready.no_deepgram', { service: readiness.provider === 'gemini' ? 'Google' : 'Deepgram' }))
     if (!readiness.answer_model) out.push(t('ready.no_anthropic'))
     return out
   })
@@ -21,7 +21,7 @@
     <ul>
       {#each problems as p (p)}<li>{p}</li>{/each}
     </ul>
-    <button onclick={() => openOnboarding().catch((e) => onError(String(e)))}>{t('ready.setup')}</button>
+    <button onclick={() => openMain(noModel ? 'audio' : 'keys').catch((e) => onError(String(e)))}>{t(noModel ? 'ready.get_model' : 'ready.add_key')}</button>
   </div>
 {/if}
 

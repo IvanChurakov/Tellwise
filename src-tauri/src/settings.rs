@@ -46,6 +46,8 @@ pub struct HotkeyMap {
     pub snap_corner: String,
     pub open_main: String,
     pub toggle_sheet: String,
+    pub scroll_down: String,
+    pub scroll_up: String,
 }
 
 impl Default for HotkeyMap {
@@ -76,6 +78,8 @@ impl Default for HotkeyMap {
             snap_corner: String::new(),
             open_main: "Ctrl+Alt+M".into(),
             toggle_sheet: "Ctrl+Alt+G".into(),
+            scroll_down: "Ctrl+Alt+PageDown".into(),
+            scroll_up: "Ctrl+Alt+PageUp".into(),
         }
     }
 }
@@ -108,6 +112,8 @@ impl HotkeyMap {
             (SnapCorner, self.snap_corner.as_str()),
             (OpenMain, self.open_main.as_str()),
             (ToggleSheet, self.toggle_sheet.as_str()),
+            (ScrollDown, self.scroll_down.as_str()),
+            (ScrollUp, self.scroll_up.as_str()),
         ]
         .into_iter()
     }
@@ -180,11 +186,13 @@ pub struct AnswerSettings {
     pub manual_window_secs: u32,
     /// Auto answers stop once the session's estimated cost reaches this (USD, 0 = no limit).
     pub session_budget_usd: f64,
+    /// A new auto answer waits while the one on screen is probably still being read aloud.
+    pub hold_reading: bool,
 }
 
 impl Default for AnswerSettings {
     fn default() -> Self {
-        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0 }
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true }
     }
 }
 
@@ -282,6 +290,9 @@ pub fn load(path: &Path) -> Settings {
     s.text_scale = step_text_scale(s.text_scale, 0);
     s.answer_scale = step_answer_scale(s.answer_scale, 0);
     s.layout.transcript_share = clamp_share(s.layout.transcript_share);
+    if s.layout.transcript_share == OLD_SHARE {
+        s.layout.transcript_share = LayoutSettings::default().transcript_share;
+    }
     s.order.normalise(s.stt.provider);
     s.stt.provider = s.order.voice[0];
     s
@@ -346,10 +357,12 @@ pub struct LayoutSettings {
 
 impl Default for LayoutSettings {
     fn default() -> Self {
-        Self { transcript_share: 0.4, answer_only: false }
+        Self { transcript_share: 0.28, answer_only: false }
     }
 }
 
+/// The default until the answer got more room; nobody who has it chose it.
+const OLD_SHARE: f64 = 0.4;
 pub const MIN_SHARE: f64 = 0.15;
 pub const MAX_SHARE: f64 = 0.85;
 
@@ -551,10 +564,10 @@ mod tests {
 
     #[test]
     fn layout_share_is_clamped_and_old_files_get_defaults() {
-        assert_eq!(LayoutSettings::default(), LayoutSettings { transcript_share: 0.4, answer_only: false });
+        assert_eq!(LayoutSettings::default(), LayoutSettings { transcript_share: 0.28, answer_only: false });
         assert_eq!(clamp_share(0.01), MIN_SHARE);
         assert_eq!(clamp_share(0.99), MAX_SHARE);
-        assert_eq!(clamp_share(f64::NAN), 0.4);
+        assert_eq!(clamp_share(f64::NAN), 0.28);
         assert_eq!(clamp_share(0.5555), 0.556);
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -562,6 +575,10 @@ mod tests {
         let s = load(&path);
         assert_eq!(s.layout.transcript_share, MAX_SHARE);
         assert_eq!(s.answer_scale, MAX_ANSWER_SCALE);
+        write(&path, r#"{"layout":{"transcript_share":0.4}}"#);
+        assert_eq!(load(&path).layout.transcript_share, 0.28, "the old default");
+        write(&path, r#"{"layout":{"transcript_share":0.45}}"#);
+        assert_eq!(load(&path).layout.transcript_share, 0.45, "the user's own");
     }
 
     #[test]

@@ -16,6 +16,8 @@
     'stop_generation',
     'prev_answer',
     'next_answer',
+    'scroll_down',
+    'scroll_up',
     'toggle_sheet',
     'screenshot',
     'screenshot_region',
@@ -90,7 +92,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -108,7 +110,7 @@
   dd {
     margin: 0;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--accent);
     text-align: right;
   }

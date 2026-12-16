@@ -245,14 +245,33 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
     });
 }
 
-/// The transcript was cleared: forget context and stop answering.
-pub fn on_cleared(app: &AppHandle) {
+/// What a conversation was answered with, to bring it back.
+pub struct Kept {
+    window: ContextWindow,
+    asked: VecDeque<Asked>,
+}
+
+impl Kept {
+    pub fn is_empty(&self) -> bool {
+        self.asked.is_empty()
+    }
+}
+
+/// The transcript was cleared: stop answering and forget the context.
+pub fn take(app: &AppHandle) -> Kept {
     stop(app);
-    crate::cost::reset(app);
     let m = manager(app);
     let mut inner = lock(&m.inner);
-    inner.window.reset();
-    inner.asked.clear();
+    Kept { window: std::mem::take(&mut inner.window), asked: std::mem::take(&mut inner.asked) }
+}
+
+/// The transcript is back, with what was said since behind it: the old boundaries still hold.
+pub fn put_back(app: &AppHandle, mut old: Kept) {
+    let m = manager(app);
+    let mut inner = lock(&m.inner);
+    old.asked.append(&mut inner.asked);
+    inner.asked = old.asked;
+    inner.window = old.window;
 }
 
 // ---- generation -----------------------------------------------------------------------------
