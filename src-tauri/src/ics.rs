@@ -86,11 +86,12 @@ fn offset(v: &str) -> Option<i32> {
         b'-' => (-1, &v[1..]),
         _ => (1, v),
     };
-    if digits.len() < 4 {
+    // Byte ranges only on ASCII: a multibyte letter would split mid-character.
+    if !digits.is_ascii() {
         return None;
     }
-    let h: i32 = digits[..2].parse().ok()?;
-    let m: i32 = digits[2..4].parse().ok()?;
+    let h: i32 = digits.get(..2)?.parse().ok()?;
+    let m: i32 = digits.get(2..4)?.parse().ok()?;
     Some(sign * (h * 3600 + m * 60))
 }
 
@@ -146,15 +147,16 @@ fn duration(v: &str) -> Option<u32> {
             '0'..='9' => num.push(c),
             'T' => {}
             'W' | 'D' | 'H' | 'M' | 'S' => {
-                let n: u32 = num.parse().unwrap_or(0);
+                let n: u32 = num.parse().ok()?;
                 num.clear();
-                minutes += match c {
-                    'W' => n * 7 * 24 * 60,
-                    'D' => n * 24 * 60,
-                    'H' => n * 60,
-                    'M' => n,
+                let per = match c {
+                    'W' => 7 * 24 * 60,
+                    'D' => 24 * 60,
+                    'H' => 60,
+                    'M' => 1,
                     _ => 0,
                 };
+                minutes = minutes.checked_add(n.checked_mul(per)?)?;
             }
             _ => return None,
         }
@@ -357,5 +359,12 @@ mod tests {
         assert!(parse("not a calendar").is_none());
         assert_eq!(duration("PT1H30M"), Some(90));
         assert_eq!(offset("-0530"), Some(-(5 * 3600 + 30 * 60)));
+        // Hostile files: no panic, just nothing.
+        assert_eq!(offset("+0ї00"), None);
+        assert_eq!(offset("ї"), None);
+        assert_eq!(offset("+01"), None);
+        assert_eq!(duration("P99999999W"), None);
+        assert_eq!(duration("PT99999999999999999999H"), None);
+        assert!(parse("BEGIN:VEVENT\nDTSTART;TZID=Ї:2026ї\nDURATION:P99999999W\nEND:VEVENT").is_some());
     }
 }
