@@ -18,6 +18,7 @@ mod ics;
 mod interviews;
 mod hotkeys;
 mod tray;
+mod updater;
 mod jsonfile;
 mod llm;
 mod layouts;
@@ -74,6 +75,8 @@ pub fn run() {
         .manage(interviews)
         .manage(stories::StoryStore::load())
         .manage(bank::BankStore::load())
+        .manage(updater::Pending::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
@@ -161,6 +164,8 @@ pub fn run() {
             reminder::open_check,
             debrief::summarise_meeting,
             bank::get_bank,
+            updater::check_update,
+            updater::install_update,
             bank::mark_known,
             debrief::meeting_markdown_of,
             debrief::save_meeting_summary,

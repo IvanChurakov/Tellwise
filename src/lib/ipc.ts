@@ -405,6 +405,17 @@ export interface BackupContents {
 export const exportBackup = (parts: BackupParts) => invoke<string>('export_backup', { parts })
 export const readBackup = (text: string) => invoke<BackupContents>('read_backup', { text })
 export const importBackup = (text: string, mode: 'merge' | 'replace') => invoke<void>('import_backup', { text, mode })
+// ---- updates ----
+export interface UpdateInfo {
+  version: string
+  current: string
+  date_ms: number | null
+  notes: string
+}
+export const checkUpdate = () => invoke<UpdateInfo | null>('check_update')
+export const installUpdate = () => invoke<void>('install_update')
+export const onUpdateProgress = (cb: (p: { downloaded: number; total: number | null }) => void) =>
+  listen<{ downloaded: number; total: number | null }>('update://progress', (e) => cb(e.payload))
 export const toggleCameraLine = () => invoke<void>('toggle_camera_line')
 export const countFillers = (text: string) => invoke<{ word: string; count: number }[]>('count_fillers', { text })
 export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | 'models' | null = null) => invoke<void>('open_main', { section })

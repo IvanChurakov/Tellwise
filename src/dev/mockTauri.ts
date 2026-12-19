@@ -422,6 +422,22 @@ const answer =
         .filter(([, accel]) => accel === 'Ctrl+Alt+=')
         .map(([action]) => ({ action, layout: 'Italiano (Italia)', typed: ']', instead: 'Ctrl+Alt+Shift+B' }))
     }
+    // ?update=found|latest|error: what "Check for updates" finds.
+    if (cmd === 'check_update') {
+      await later(700)
+      if (params.get('update') === 'error') throw 'Не вдалося перевірити: немає з’єднання з github.com.'
+      return params.get('update') === 'found' ? { version: '0.2.0', current: '0.1.0', date_ms: Date.now() - 86_400_000, notes: '- Читання під час розмови: суфлер, тези, лінія камери, темп\n- Банк питань і нагадування\n- Виправлено: падіння на деяких файлах календаря' } : null
+    }
+    if (cmd === 'install_update') {
+      let got = 0
+      const total = 9_850_000
+      const tick = setInterval(() => {
+        got = Math.min(total, got + 900_000)
+        emit('update://progress', { downloaded: got, total })
+        if (got >= total) clearInterval(tick)
+      }, 300)
+      return null
+    }
     if (cmd === 'read_invite')
       return { summary: 'Interview: Acme — Senior Backend Engineer', company: 'Acme', role: 'Senior Backend Engineer', stage: 'technical', at: '2026-12-22T15:00', minutes: 60, link: 'https://meet.google.com/abc-defg-hij', notes: 'Технічна співбесіда з Олею (Team Lead) і Марком. Будьте готові до live coding.' }
     if (cmd === 'get_bank') return bank

@@ -31,6 +31,7 @@
   import ModelBoard from './ModelBoard.svelte'
   import PageHead from './PageHead.svelte'
   import Transfer from './Transfer.svelte'
+  import Updates from './Updates.svelte'
   import QuestionBank from './QuestionBank.svelte'
   import Practice from './Practice.svelte'
   import type { PracticePlan } from './PracticeSetup.svelte'
@@ -310,6 +311,7 @@
       <Transfer onError={toast} />
     {:else if tab === 'about'}
       <PageHead title={t('settings.about')} lede={version ? `Interview Helper · ${t('about.version', { version })}` : 'Interview Helper'} />
+      <Updates version={version || '…'} onError={toast} />
       <section class="about">
         <h3>{t('about.privacy_title')}</h3>
         <p>{t('about.privacy')}</p>
