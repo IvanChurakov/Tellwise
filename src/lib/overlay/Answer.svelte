@@ -437,7 +437,7 @@
         onclick={toggleMode}>{settings.auto ? t('answer.mode_auto') : t('answer.mode_manual')}</button>
     {/if}
     {#if presets}
-      <label class="preset" title={hk('next_preset') ? `${t('answer.preset')} (${hk('next_preset')} / ${hk('prev_preset')})` : t('answer.preset')}>
+      <label class="preset" title={[hk('next_preset'), hk('prev_preset')].some(Boolean) ? `${t('answer.preset')} (${[hk('next_preset'), hk('prev_preset')].filter(Boolean).join(' / ')})` : t('answer.preset')}>
         <select
           value={presets.active_id}
           onchange={(e) => run(() => setActivePreset(e.currentTarget.value))}
@@ -504,7 +504,7 @@
       {/if}
     {/if}
   </div>
-  {#if below}
+  {#if below && height > 40}
     <button class="below" title={withKey(t('action.scroll_down'), 'scroll_down')} aria-label={t('action.scroll_down')} onclick={() => page(1)}><Icon name="chevron" size={14} /></button>
   {/if}
   </div>
@@ -887,7 +887,8 @@
     border-color: var(--accent);
     color: var(--accent);
   }
-  .tools .icon {
+  .tools .icon,
+  .head > .icon {
     flex: none;
   }
   .bottom {
@@ -959,6 +960,12 @@
   .btn.primary {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  /* A low window keeps the text; these are also in a taller one. */
+  @media (max-height: 400px) {
+    .tools {
+      display: none;
+    }
   }
   @media (max-width: 400px) {
     .head {

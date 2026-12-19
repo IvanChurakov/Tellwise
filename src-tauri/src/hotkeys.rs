@@ -131,6 +131,28 @@ pub fn plan_registration(map: &HotkeyMap) -> RegistrationPlan {
     plan
 }
 
+/// A binding that types a character on one of the installed keyboard layouts.
+#[derive(Debug, Clone, Serialize)]
+pub struct HotkeyClash {
+    action: HotkeyAction,
+    #[serde(flatten)]
+    clash: crate::layouts::Clash,
+    /// A combination that is free and types nothing here.
+    instead: Option<&'static str>,
+}
+
+#[tauri::command]
+pub fn hotkey_clashes(hotkeys: HotkeyMap) -> Vec<HotkeyClash> {
+    let used: Vec<&str> = hotkeys.iter().map(|(_, a)| a).filter(|a| !a.trim().is_empty()).collect();
+    hotkeys
+        .iter()
+        .filter_map(|(action, accel)| {
+            let clash = crate::layouts::clash(accel)?;
+            Some(HotkeyClash { action, clash, instead: crate::layouts::instead(&used) })
+        })
+        .collect()
+}
+
 /// Maps registered shortcut ids to actions; managed as Tauri state.
 #[derive(Default)]
 pub struct HotkeyBindings(pub Mutex<HashMap<u32, HotkeyAction>>);
@@ -176,13 +198,35 @@ pub fn action_for_event<R: Runtime>(
     map.get(&shortcut.id()).copied()
 }
 
+/// Keys that switch a state of their own (upper case, the keypad): pressing them as part of a
+/// hotkey would also switch it.
+const LOCK_KEYS: [&str; 3] = ["capslock", "numlock", "scrolllock"];
+
 fn parse(accel: &str) -> Option<Shortcut> {
-    Shortcut::from_str(accel.trim()).ok()
+    let locks = accel.split('+').any(|p| LOCK_KEYS.contains(&p.trim().to_ascii_lowercase().as_str()));
+    if locks { None } else { Shortcut::from_str(accel.trim()).ok() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_default_uses_a_lock_key_and_none_can_be_set() {
+        for (_, accel) in HotkeyMap::default().iter() {
+            assert!(!accel.to_ascii_lowercase().contains("lock"), "{accel}");
+        }
+        assert!(parse("Ctrl+Alt+CapsLock").is_none());
+        assert!(parse("Ctrl+Alt+NumLock").is_none());
+        assert!(parse("Ctrl+Alt+H").is_some());
+        let plan = plan_registration(&HotkeyMap { toggle_visibility: "Ctrl+Alt+CapsLock".into(), ..Default::default() });
+        assert!(HotkeyMap::default().iter().all(|(_, a)| a.is_empty() || crate::layouts::SAFE.contains(&a) || !a.contains("Ctrl+Alt+") || {
+            // Ctrl+Alt alone only with keys that type nothing on any common layout.
+            let key = a.rsplit('+').next().unwrap_or("");
+            a.contains("Shift") || ["H", "J", "Enter", "Backspace", "Space", "PageUp", "PageDown", "F9"].contains(&key)
+        }));
+        assert_eq!(plan.warnings.len(), 1, "told, not bound");
+    }
 
     #[test]
     fn no_conflicts_in_defaults() {
@@ -198,13 +242,13 @@ mod tests {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
         assert_eq!(plan.bindings.len(), bound_by_default());
-        assert_eq!(bound_by_default(), 22, "text size and snap are unbound by default");
+        assert_eq!(bound_by_default(), 21, "text size, snap and the previous style are unbound by default");
     }
 
     #[test]
     fn conflicts_detected_case_and_order_insensitive() {
-        // Same combination as toggle_click_through ("Ctrl+Alt+T").
-        let map = HotkeyMap { clear_session: "alt+ctrl+t".into(), ..Default::default() };
+        // Same combination as toggle_click_through ("Ctrl+Alt+Shift+K").
+        let map = HotkeyMap { clear_session: "shift+alt+ctrl+k".into(), ..Default::default() };
         assert_eq!(
             find_conflicts(&map),
             vec![(HotkeyAction::ToggleClickThrough, HotkeyAction::ClearSession)]

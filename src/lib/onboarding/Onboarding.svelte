@@ -238,6 +238,7 @@
             {@render keyField('deepgram', t('wiz.deepgram_key'), 'console.deepgram.com')}
           {:else if config.provider === 'gemini'}
             {@render keyField('google', t('wiz.google_key'), 'aistudio.google.com/apikey')}
+            <p class="hint">{t('keys.google_region')}</p>
           {:else}
             <label class="field">
               <span class="label">{t('menu.whisper_model')}</span>
@@ -299,7 +300,7 @@
         <p class="lead">{t('wiz.claude_text')}</p>
         {@render keyField('anthropic', t('wiz.anthropic_key'), 'console.anthropic.com')}
         {@render keyField('google', t('wiz.google_key'), 'aistudio.google.com/apikey')}
-        <p class="hint">{t('keys.google_free')}</p>
+        <p class="hint">{t('keys.google_free')} {t('keys.google_region')}</p>
       {:else}
         <h1>{t('wiz.done_title')}</h1>
         <ul class="checks">

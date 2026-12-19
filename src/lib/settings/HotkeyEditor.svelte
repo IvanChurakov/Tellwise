@@ -3,9 +3,9 @@
   import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
   import { comboFromEvent, formatCombo } from '../hotkeys'
-  import { defaultHotkeys, getHotkeys, setHotkeys, suspendHotkeys, type HotkeyMap } from '../ipc'
+  import { defaultHotkeys, getHotkeys, hotkeyClashes, setHotkeys, suspendHotkeys, type HotkeyClash, type HotkeyMap } from '../ipc'
 
-  let { onError }: { onError: (msg: string) => void } = $props()
+  let { onError, page = false }: { onError: (msg: string) => void; /** The page has its own title. */ page?: boolean } = $props()
 
   const actions: (keyof HotkeyMap)[] = [
     'toggle_visibility',
@@ -39,6 +39,17 @@
   let recording = $state<keyof HotkeyMap | null>(null)
   let warnings = $state<string[]>([])
   let saved = $state(false)
+  let clashes = $state<HotkeyClash[]>([])
+
+  // What each binding types on the user's keyboard layouts (Ctrl+Alt is AltGr there).
+  $effect(() => {
+    const now = map
+    if (!now) return
+    hotkeyClashes($state.snapshot(now))
+      .then((c) => (clashes = c))
+      .catch(() => (clashes = []))
+  })
+  const clashOf = (a: keyof HotkeyMap) => clashes.find((c) => c.action === a)
 
   async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -96,7 +107,7 @@
 
 <section>
   <div class="head">
-    <h3>{t('hotkeys.title')}</h3>
+    {#if !page}<h3>{t('hotkeys.title')}</h3>{/if}
     <span class="spacer"></span>
     {#if saved}<span class="ok">{t('common.saved')}</span>{/if}
     <button class="link" onclick={() => run(defaultHotkeys).then((d) => d && apply(d))}>{t('common.defaults')}</button>
@@ -105,7 +116,7 @@
     <div class="list">
       {#each actions as a (a)}
         <span class="label">{t(`action.${a}` as MsgKey)}</span>
-        <button class="combo" class:recording={recording === a} onclick={() => startRecording(a)}>
+        <button class="combo" class:recording={recording === a} class:warned={!!clashOf(a)} onclick={() => startRecording(a)}>
           {recording === a ? t('hotkeys.recording') : formatCombo(map[a])}
         </button>
         <button
@@ -113,9 +124,16 @@
           title={t('hotkeys.disable')}
           disabled={!map[a]}
           onclick={() => map && apply({ ...map, [a]: '' })}><Icon name="close" size={13} /></button>
+        {@const clash = clashOf(a)}
+        {#if clash}
+          <p class="clash">
+            <Icon name="warn" size={12} />{t('hotkeys.clash', { layout: clash.layout, typed: clash.typed })}
+            {#if clash.instead}<button class="link" onclick={() => map && apply({ ...map, [a]: clash.instead! })}>{t('hotkeys.instead', { key: formatCombo(clash.instead) })}</button>{/if}
+          </p>
+        {/if}
       {/each}
     </div>
-    <p class="hint">{t('hotkeys.hint')}</p>
+    <p class="hint">{#if !page}{t('hotkeys.hint')} {/if}{t('hotkeys.layouts_hint')}</p>
     {#each warnings as w (w)}<p class="warn">{w}</p>{/each}
   {/if}
 </section>
@@ -190,5 +208,24 @@
   }
   .ok {
     color: var(--them);
+  }
+  .clash {
+    grid-column: 1 / -1;
+    margin: -2px 0 4px;
+    color: var(--warn);
+    line-height: 1.5;
+  }
+  .clash :global(svg) {
+    display: inline-block;
+    margin-right: 5px;
+    vertical-align: -2px;
+  }
+  .clash .link {
+    margin-left: 6px;
+    padding: 0;
+    color: var(--accent);
+  }
+  .combo.warned {
+    border-color: var(--warn);
   }
 </style>

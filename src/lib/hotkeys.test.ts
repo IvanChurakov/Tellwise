@@ -24,6 +24,10 @@ describe('comboFromEvent', () => {
     expect(comboFromEvent(ev('ArrowUp', { ctrlKey: true }))).toBe('Ctrl+ArrowUp')
   })
 
+  it('never records a lock key', () => {
+    for (const code of ['CapsLock', 'NumLock', 'ScrollLock']) expect(comboFromEvent(ev(code, { ctrlKey: true, altKey: true }))).toBeNull()
+  })
+
   it('ignores lone modifier presses', () => {
     expect(comboFromEvent(ev('ControlLeft', { ctrlKey: true }))).toBeNull()
     expect(comboFromEvent(ev('AltRight', { altKey: true }))).toBeNull()

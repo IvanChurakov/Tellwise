@@ -13,6 +13,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("uk", include_str!("../../src/locales/uk.json")),
     ("en", include_str!("../../src/locales/en.json")),
     ("no", include_str!("../../src/locales/no.json")),
+    ("it", include_str!("../../src/locales/it.json")),
 ];
 
 /// Used when the Windows language has no catalog.
@@ -167,7 +168,7 @@ mod tests {
     #[test]
     fn every_catalog_names_itself() {
         let langs = languages();
-        assert_eq!(langs.iter().map(|(c, _)| *c).collect::<Vec<_>>(), ["uk", "en", "no"]);
+        assert_eq!(langs.iter().map(|(c, _)| *c).collect::<Vec<_>>(), ["uk", "en", "no", "it"]);
         assert_eq!((langs[1].1.as_str(), langs[2].1.as_str()), ("English", "Norsk (bokmål)"));
     }
 
@@ -196,6 +197,8 @@ mod tests {
         assert_eq!(resolve(None, "nb-NO"), "no");
         assert_eq!(resolve(None, "nn-NO"), "no");
         assert_eq!(resolve(Some("no"), "uk-UA"), "no");
+        assert_eq!(resolve(None, "it-IT"), "it");
+        assert_eq!(languages()[3].1, "Italiano");
         assert_eq!(resolve(Some("zz"), "uk-UA"), "uk");
         assert_eq!(supported("EN"), Some("en"));
     }

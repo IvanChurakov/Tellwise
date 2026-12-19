@@ -158,6 +158,9 @@ pub fn api_key_status() -> Result<KeyStatus, String> {
 pub fn set_api_key(app: tauri::AppHandle, name: SecretName, value: String) -> Result<(), String> {
     set(name, &value).map_err(|e| e.to_string())?;
     crate::order::key_changed(&app, name);
+    if matches!(name, SecretName::Anthropic | SecretName::Google) {
+        crate::answer::key_added(&app);
+    }
     Ok(())
 }
 

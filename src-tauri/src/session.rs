@@ -912,6 +912,8 @@ pub struct AudioConfig {
     pub whisper_model: String,
     pub language_me: SttLanguage,
     pub language_them: SttLanguage,
+    #[serde(default)]
+    pub auto_languages: Vec<SttLanguage>,
 }
 
 #[tauri::command]
@@ -925,6 +927,7 @@ pub fn get_audio_config(state: tauri::State<'_, AppState>) -> AudioConfig {
         whisper_model: s.stt.whisper_model.clone(),
         language_me: s.stt.language_me,
         language_them: s.stt.language_them,
+        auto_languages: s.stt.auto_languages.clone(),
     }
 }
 
@@ -944,6 +947,8 @@ pub fn set_audio_config(app: AppHandle, config: AudioConfig) -> Result<(), Strin
         s.stt.whisper_model = config.whisper_model;
         s.stt.language_me = config.language_me;
         s.stt.language_them = config.language_them;
+        s.stt.auto_languages = crate::stt::normalise_auto(&config.auto_languages);
+        crate::stt::set_auto(&s.stt.auto_languages);
     }
     persist(&app);
     order::changed(&app);

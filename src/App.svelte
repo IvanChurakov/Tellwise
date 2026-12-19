@@ -52,6 +52,9 @@
   /** Transcript share while the divider is being dragged (saved on release). */
   let dragShare = $state<number | null>(null)
   let zones: HTMLElement | undefined = $state()
+  /** A low window has no room for two zones: the transcript is one line there. */
+  let winHeight = $state(window.innerHeight)
+  const tight = $derived(winHeight < 430)
   const share = $derived(dragShare ?? overlay.layout.transcript_share)
   const lastLine = $derived.by(() => {
     for (let i = segments.length - 1; i >= 0; i--) {
@@ -158,6 +161,8 @@
   })
 </script>
 
+<svelte:window bind:innerHeight={winHeight} />
+
 <main class="panel" style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
   <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
@@ -165,18 +170,20 @@
   <Toasts />
 
   <div class="zones" bind:this={zones}>
-  {#if overlay.layout.answer_only}
+  {#if overlay.layout.answer_only || tight}
     <section class="zone folded" aria-label={t('transcript.title')}>
       <span class="label-caps">{t('transcript.title')}</span>
       <span class="last" title={lastLine?.text ?? ''}>
         {#if lastLine}<b class:them={lastLine.speaker === 'them'}>{lastLine.speaker === 'me' ? t('speaker.me') : t('transcript.them')}</b>
           {lastLine.text}{:else}{t('layout.empty')}{/if}
       </span>
-      <button
-        class="fold"
-        title={t('layout.show_transcript')}
-        aria-label={t('layout.show_transcript')}
-        onclick={() => saveLayout({ ...overlay.layout, answer_only: false })}><Icon name="chevron" size={14} /></button>
+      {#if !tight}
+        <button
+          class="fold"
+          title={t('layout.show_transcript')}
+          aria-label={t('layout.show_transcript')}
+          onclick={() => saveLayout({ ...overlay.layout, answer_only: false })}><Icon name="chevron" size={14} /></button>
+      {/if}
     </section>
   {:else}
     <section class="zone transcript" aria-label={t('transcript.title')} style:flex="{share} 1 0">
@@ -211,7 +218,7 @@
   <section
     class="zone answer"
     aria-label={t('answer.title')}
-    style:flex={overlay.layout.answer_only ? '1 1 0' : `${1 - share} 1 0`}
+    style:flex={overlay.layout.answer_only || tight ? '1 1 0' : `${1 - share} 1 0`}
     style:font-size="{overlay.answer_scale}em">
     {#if !session.listening && hasTranscript && !afterDismissed}
       <AfterCall

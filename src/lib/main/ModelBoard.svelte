@@ -6,9 +6,10 @@
   import { currentLang, t } from '../i18n/index.svelte'
   import { getOrder, onOrder, setEffort, setOrder, type Effort, type OrderCard, type OrderGroup } from '../ipc'
   import Icon from '../Icon.svelte'
+  import KeysBlock from '../settings/KeysBlock.svelte'
   import { dropIndex, moved, stepped, working, type Place, type Zone } from './board'
 
-  let { onError, onKeys }: { onError: (msg: string) => void; onKeys: () => void } = $props()
+  let { onError }: { onError: (msg: string) => void } = $props()
 
   let groups = $state.raw<OrderGroup[]>([])
   /** The card being dragged, how far it is, and where it would land. */
@@ -17,7 +18,6 @@
   let board: HTMLElement | undefined = $state()
   let press: { group: string; id: string; y: number; scroll: number; pointer: number } | null = null
 
-  const needsKey = $derived(groups.some((g) => g.on.some((c) => c.state === 'no_key' || c.state === 'bad_key')))
   const clock = (ms: number | null) => (ms === null ? '' : new Date(ms).toLocaleTimeString(currentLang(), { hour: '2-digit', minute: '2-digit' }))
 
   function detail(c: OrderCard, on: boolean): string {
@@ -149,8 +149,9 @@
 <header>
   <h1>{t('settings.models')}</h1>
   <p>{t('order.hint')} {t('order.depth_hint')} {t('order.keys_tip')}</p>
-  {#if needsKey}<button class="link" onclick={onKeys}>{t('order.keys')}</button>{/if}
 </header>
+
+<KeysBlock {onError} />
 
 {#snippet zone(g: OrderGroup, z: Zone)}
   <ul data-zone={z} class={z} class:target={drag?.group === g.id && drag.to?.zone === z}>
@@ -221,16 +222,6 @@
   p {
     margin: 0;
     color: var(--muted);
-  }
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
-    cursor: pointer;
-  }
-  .link:hover {
-    text-decoration: underline;
   }
   .board {
     display: grid;

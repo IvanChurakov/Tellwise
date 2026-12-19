@@ -137,7 +137,12 @@ pub(crate) fn persist(app: &AppHandle) {
 /// Called once from `Builder::setup` on the main thread.
 pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let path = settings::default_path();
-    let loaded = settings::load(&path);
+    let mut loaded = settings::load(&path);
+    let hotkeys_moved = loaded.hotkeys.upgrade();
+    crate::stt::set_auto(&loaded.stt.auto_languages);
+    if hotkeys_moved && let Err(e) = settings::save(&path, &loaded) {
+        log::warn!("settings: {e}");
+    }
     app.manage(AppState::new(loaded.clone(), path));
     app.manage(HotkeyBindings::default());
 
@@ -178,6 +183,9 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         log::warn!("{w}");
     }
     lock(&app.state::<AppState>().pending_warnings).extend(warnings);
+    if hotkeys_moved && loaded.onboarded {
+        lock(&app.state::<AppState>().pending_warnings).push(crate::i18n::t("hotkeys.moved"));
+    }
 
     window.show()?;
     Ok(())
@@ -678,6 +686,15 @@ mod tests {
     use crate::settings::{MAX_OPACITY, MIN_OPACITY};
 
     #[test]
+    fn every_section_the_windows_ask_for_can_be_opened() {
+        // The same names as `openMain` in ipc.ts and the main window's tabs.
+        for id in ["general", "hotkeys", "keys", "audio", "models"] {
+            let section: MainSection = serde_json::from_value(serde_json::json!(id)).unwrap();
+            assert_eq!(section.id(), if id == "keys" { "models" } else { id });
+        }
+    }
+
+    #[test]
     fn step_opacity_up_from_09_is_1() {
         assert_eq!(step_opacity(0.9, 1), 1.0);
     }
@@ -768,18 +785,31 @@ pub fn set_save_history(app: AppHandle, enabled: bool) {
 /// Sections other windows may ask for.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+/// The sections other windows send the user to (see `openMain` in ipc.ts).
 pub enum MainSection {
     General,
     Hotkeys,
+    Keys,
+    Audio,
+    Models,
+}
+
+impl MainSection {
+    fn id(self) -> &'static str {
+        match self {
+            MainSection::General => "general",
+            MainSection::Hotkeys => "hotkeys",
+            // Keys sit on the models board, next to the models that need them.
+            MainSection::Keys => "models",
+            MainSection::Audio => "audio",
+            MainSection::Models => "models",
+        }
+    }
 }
 
 #[tauri::command]
 pub fn open_main(app: AppHandle, section: Option<MainSection>) {
-    let section = section.map(|s| match s {
-        MainSection::General => "general",
-        MainSection::Hotkeys => "hotkeys",
-    });
-    open_main_window(&app, section, None);
+    open_main_window(&app, section.map(MainSection::id), None);
 }
 
 /// What closing the app now would interrupt or lose.

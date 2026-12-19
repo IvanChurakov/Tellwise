@@ -226,15 +226,13 @@ fn transcribe(
 ) -> Result<String, whisper_rs::WhisperError> {
     let samples = to_f32_padded(pcm);
     let lang = match decoder.language {
-        SttLanguage::Uk => "uk",
-        SttLanguage::En => "en",
-        SttLanguage::No => "no",
-        // Auto means one of the app's languages: Whisper's free detection drifts to Russian or
-        // Chinese on short or noisy clips, so only these are compared.
+        // Auto means one of the languages chosen for it: Whisper's free detection drifts to
+        // Russian or Chinese on short or noisy clips, so only these are compared.
         SttLanguage::Auto => match known_lang {
             Some(l) => l,
             None => detect_language(state, &samples)?,
         },
+        known => known.code().unwrap_or("en"),
     };
     decode(state, &samples, lang, decoder.vad_model.as_deref(), pass)
 }
@@ -251,7 +249,12 @@ fn detect_language(
             .unwrap_or(0.0)
     };
     // Whisper counts the two written forms of Norwegian apart; speech is the same.
-    Ok(pick_language(p("uk"), p("en"), p("no") + p("nn")))
+    let chances: Vec<(&'static str, f32)> = super::auto()
+        .into_iter()
+        .filter_map(|l| l.code())
+        .map(|c| (c, if c == "no" { p("no") + p("nn") } else { p(c) }))
+        .collect();
+    Ok(pick_language(&chances))
 }
 
 fn decode(
@@ -294,10 +297,15 @@ fn decode(
     Ok(clean_transcript(&text))
 }
 
-/// Ties go to the earlier one.
-fn pick_language(uk: f32, en: f32, no: f32) -> &'static str {
-    let (best, p) = if en > uk { ("en", en) } else { ("uk", uk) };
-    if no > p { "no" } else { best }
+/// The likeliest; ties go to the earlier one.
+fn pick_language(chances: &[(&'static str, f32)]) -> &'static str {
+    let mut best = chances.first().copied().unwrap_or(("en", 0.0));
+    for &c in chances.iter().skip(1) {
+        if c.1 > best.1 {
+            best = c;
+        }
+    }
+    best.0
 }
 
 /// PCM16 → f32, padded with silence to the minimum clip length whisper.cpp accepts.
@@ -337,16 +345,19 @@ mod tests {
 
     #[test]
     fn auto_picks_the_likeliest_of_the_apps_languages() {
-        assert_eq!(pick_language(0.6, 0.1, 0.2), "uk");
-        assert_eq!(pick_language(0.05, 0.3, 0.1), "en");
-        assert_eq!(pick_language(0.05, 0.3, 0.5), "no");
-        assert_eq!(pick_language(0.0, 0.0, 0.0), "uk");
-        assert_eq!(pick_language(0.0, 0.4, 0.4), "en");
+        let three = |uk, en, no| pick_language(&[("uk", uk), ("en", en), ("no", no)]);
+        assert_eq!(three(0.6, 0.1, 0.2), "uk");
+        assert_eq!(three(0.05, 0.3, 0.1), "en");
+        assert_eq!(three(0.05, 0.3, 0.5), "no");
+        assert_eq!(three(0.0, 0.0, 0.0), "uk");
+        assert_eq!(three(0.0, 0.4, 0.4), "en");
+        assert_eq!(pick_language(&[("en", 0.2), ("it", 0.7)]), "it");
+        assert_eq!(pick_language(&[]), "en");
     }
 
     #[test]
     fn whisper_knows_every_language_code_used_here() {
-        for code in ["uk", "en", "no", "nn"] {
+        for code in ["uk", "en", "no", "nn", "it"] {
             assert!(whisper_rs::get_lang_id(code).is_some(), "{code}");
         }
     }
@@ -380,6 +391,7 @@ mod live_tests {
             Ok("uk") => SttLanguage::Uk,
             Ok("en") => SttLanguage::En,
             Ok("no") => SttLanguage::No,
+            Ok("it") => SttLanguage::It,
             _ => SttLanguage::Auto,
         }
     }

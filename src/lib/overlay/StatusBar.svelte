@@ -146,6 +146,11 @@
       display: none;
     }
   }
+  @media (max-width: 340px) {
+    .segs i:nth-child(n + 7) {
+      display: none;
+    }
+  }
   .badge {
     padding: 1px 6px;
     border-radius: var(--radius);

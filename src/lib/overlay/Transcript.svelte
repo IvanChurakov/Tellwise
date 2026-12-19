@@ -148,7 +148,7 @@
     overflow-wrap: anywhere;
   }
   .interim {
-    opacity: 0.55;
+    color: var(--faint);
   }
   .placeholder {
     margin: 0;

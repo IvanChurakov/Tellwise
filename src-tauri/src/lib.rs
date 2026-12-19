@@ -16,6 +16,7 @@ mod hotkeys;
 mod tray;
 mod jsonfile;
 mod llm;
+mod layouts;
 mod order;
 mod overlay;
 mod practice;
@@ -93,6 +94,7 @@ pub fn run() {
             overlay::set_show_tray,
             overlay::set_save_history,
             overlay::open_main,
+            hotkeys::hotkey_clashes,
             overlay::show_overlay,
             overlay::set_open_main_on_start,
             overlay::quit_app,

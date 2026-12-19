@@ -15,8 +15,8 @@ describe('format', () => {
 })
 
 describe('catalogs', () => {
-  it('bundles Ukrainian, English and Norwegian', () => {
-    expect(Object.keys(byCode).sort()).toEqual(['en', 'no', 'uk'])
+  it('bundles Ukrainian, English, Norwegian and Italian', () => {
+    expect(Object.keys(byCode).sort()).toEqual(['en', 'it', 'no', 'uk'])
   })
 
   it('every language has every Ukrainian key with the same parameters', () => {

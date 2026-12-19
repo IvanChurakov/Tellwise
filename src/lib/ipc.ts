@@ -83,9 +83,9 @@ export const deleteApiKey = (name: SecretName) => invoke<void>('delete_api_key',
 
 export type Speaker = 'me' | 'them'
 export type ChannelStatus = 'off' | 'connecting' | 'live' | 'reconnecting' | 'error'
-export type SttLanguage = 'uk' | 'en' | 'no' | 'auto'
+export type SttLanguage = 'uk' | 'en' | 'no' | 'it' | 'auto'
 /** In the order the lists show them. */
-export const STT_LANGUAGES: SttLanguage[] = ['auto', 'uk', 'en', 'no']
+export const STT_LANGUAGES: SttLanguage[] = ['auto', 'uk', 'en', 'no', 'it']
 
 export interface SessionState {
   listening: boolean
@@ -126,6 +126,8 @@ export interface AudioConfig {
   whisper_model: string
   language_me: SttLanguage
   language_them: SttLanguage
+  /** What "Auto" picks among. */
+  auto_languages: SttLanguage[]
 }
 
 export interface WhisperModelInfo {
@@ -178,7 +180,7 @@ export const onLevel = (cb: (speaker: Speaker, level: number) => void): Promise<
 export type Trigger = 'auto' | 'manual' | 'selection' | 'screenshot' | 'ask'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh'
 export type Length = 'concise' | 'detailed'
-export type AnswerLanguage = 'auto' | 'uk' | 'en' | 'no'
+export type AnswerLanguage = 'auto' | 'uk' | 'en' | 'no' | 'it'
 
 export interface Usage {
   input_tokens: number
@@ -233,6 +235,8 @@ export interface AnswerSettings {
   session_budget_usd: number
   /** A new auto answer waits while the one on screen is probably still being read. */
   hold_reading: boolean
+  /** The overlay's "no key for answers" banner; × turns it off. */
+  key_banner: boolean
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
@@ -350,7 +354,7 @@ export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_histo
 export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
 export const deleteAllData = () => invoke<void>('delete_all_data')
 /** Opens (or focuses) the main window, optionally on one of its settings sections. */
-export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | null = null) => invoke<void>('open_main', { section })
+export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | 'models' | null = null) => invoke<void>('open_main', { section })
 export const onMainSection = (cb: (section: string, session: string | null) => void) =>
   listen<{ section: string; session: string | null }>('main://section', (e) => cb(e.payload.section, e.payload.session))
 export const showOverlay = () => invoke<void>('show_overlay')
@@ -365,6 +369,14 @@ export const onAskQuit = (cb: (u: Unfinished) => void) => listen<Unfinished>('qu
 export const getHotkeys = () => invoke<HotkeyMap>('get_hotkeys')
 export const defaultHotkeys = () => invoke<HotkeyMap>('default_hotkeys')
 export const setHotkeys = (hotkeys: HotkeyMap) => invoke<string[]>('set_hotkeys', { hotkeys })
+/** Bindings that type a character on one of the installed keyboard layouts. */
+export interface HotkeyClash {
+  action: keyof HotkeyMap
+  layout: string
+  typed: string
+  instead: string | null
+}
+export const hotkeyClashes = (hotkeys: HotkeyMap) => invoke<HotkeyClash[]>('hotkey_clashes', { hotkeys })
 export const suspendHotkeys = (suspended: boolean) => invoke<string[]>('suspend_hotkeys', { suspended })
 
 // ---- theme ---------------------------------------------------------------------------------

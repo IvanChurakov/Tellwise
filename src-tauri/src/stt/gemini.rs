@@ -55,12 +55,17 @@ const TIMING: Timing = Timing {
 };
 
 /// Codes as Google's table spells them. They are hints: speech in other languages still works.
-fn codes(language: SttLanguage) -> &'static [&'static str] {
-    match language {
-        SttLanguage::Uk => &["uk-UA"],
-        SttLanguage::En => &["en-US"],
-        SttLanguage::No => &["nb-NO"],
-        SttLanguage::Auto => &["uk-UA", "en-US", "nb-NO"],
+fn codes(language: SttLanguage, auto: &[SttLanguage]) -> Vec<&'static str> {
+    let one = |l: SttLanguage| match l {
+        SttLanguage::Uk => Some("uk-UA"),
+        SttLanguage::En => Some("en-US"),
+        SttLanguage::No => Some("nb-NO"),
+        SttLanguage::It => Some("it-IT"),
+        SttLanguage::Auto => None,
+    };
+    match one(language) {
+        Some(code) => vec![code],
+        None => auto.iter().copied().filter_map(one).collect(),
     }
 }
 
@@ -157,7 +162,7 @@ impl SttProvider for GeminiProvider {
         let session = Session {
             url: self.url.clone(),
             api_key: self.api_key.clone(),
-            codes: codes(language),
+            codes: codes(language, &super::auto()),
             timing: self.timing,
             audio,
             events,
@@ -172,7 +177,7 @@ type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 struct Session {
     url: String,
     api_key: String,
-    codes: &'static [&'static str],
+    codes: Vec<&'static str>,
     timing: Timing,
     audio: mpsc::Receiver<Vec<i16>>,
     events: mpsc::UnboundedSender<SttEvent>,
@@ -201,7 +206,7 @@ impl Session {
                 End::Renew => log::info!("Gemini transcription: new connection"),
                 End::NoHints => {
                     log::warn!("Gemini transcription refused the language hints");
-                    self.codes = &[];
+                    self.codes.clear();
                 }
                 End::Fatal(msg) => return self.emit(SttEvent::Fatal(msg)),
                 End::Limit(msg) => return self.emit(SttEvent::Limit(msg)),
@@ -263,7 +268,7 @@ impl Session {
         request.headers_mut().insert("x-goog-api-key", key);
         let opening = async {
             let (mut ws, _) = connect_async(request).await.map_err(|e| retry(&e))?;
-            ws.send(Message::text(setup(self.codes).to_string())).await.map_err(|e| retry(&e))?;
+            ws.send(Message::text(setup(&self.codes).to_string())).await.map_err(|e| retry(&e))?;
             loop {
                 match ws.next().await {
                     Some(Ok(Message::Close(f))) => return Err(self.end_of(f.map(|f| (f.code.into(), f.reason.to_string())))),

@@ -30,7 +30,7 @@
   }
 
   function act(item: ToastItem) {
-    const fix = item.action === 'undo' ? restoreConversation() : openMain('keys')
+    const fix = item.action === 'undo' ? restoreConversation() : openMain('models')
     fix.catch((e) => pushToast(String(e)))
     dismiss(item.id)
   }

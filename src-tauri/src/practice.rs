@@ -60,11 +60,11 @@ fn key(question: &str) -> String {
 
 /// Never anything but fillers.
 const FILLERS: &[&str] = &[
-    "um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "eh", "ehm", "øh", "øhm", "ем", "емм", "е-е", "е-е-е", "ее", "еее", "гм", "ну", "коротше",
+    "um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "eh", "ehm", "ehh", "mmh", "øh", "øhm", "ем", "емм", "е-е", "е-е-е", "ее", "еее", "гм", "ну", "коротше",
 ];
 /// Ordinary words too: they count only between punctuation marks ("and, like, look").
 const SET_OFF_FILLERS: &[&str] = &[
-    "like", "you know", "i mean", "basically", "actually", "literally", "kind of", "sort of", "er", "liksom", "altså", "på en måte", "ikke sant", "типу", "значить",
+    "like", "you know", "i mean", "basically", "actually", "literally", "kind of", "sort of", "er", "liksom", "altså", "på en måte", "ikke sant", "cioè", "tipo", "diciamo", "praticamente", "insomma", "allora", "типу", "значить",
     "в принципі", "власне", "як би", "скажімо так", "так би мовити", "знаєте", "розумієте",
 ];
 
@@ -215,6 +215,7 @@ fn plan_request(profile: &Profile, stories: &[Story], card: &Interview, count: u
         SttLanguage::Uk => "prompt.practice_lang_uk",
         SttLanguage::En => "prompt.practice_lang_en",
         SttLanguage::No => "prompt.practice_lang_no",
+        SttLanguage::It => "prompt.practice_lang_it",
         SttLanguage::Auto => "prompt.practice_lang_auto",
     });
     let task = i18n::tf(
@@ -803,6 +804,9 @@ mod tests {
         assert_eq!(count("Er, yes, it was slow."), [("er".to_owned(), 1)]);
         assert!(count("Jeg er utvikler, og det er en fin jobb.").is_empty());
         assert_eq!(count("Eh, jeg har, liksom, prøvd det."), [("eh".to_owned(), 1), ("liksom".to_owned(), 1)]);
+        // Italian: "tipo" and "allora" are also ordinary words.
+        assert_eq!(count("Ehm, allora, ho, tipo, aggiunto un indice."), [("ehm".to_owned(), 1), ("allora".to_owned(), 1), ("tipo".to_owned(), 1)]);
+        assert!(count("Che tipo di indice? Allora lo aggiungo.").is_empty());
     }
 
     #[test]

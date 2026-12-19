@@ -217,8 +217,8 @@
   .tag button {
     display: grid;
     place-items: center;
-    width: 16px;
-    height: 16px;
+    width: 22px;
+    height: 22px;
     padding: 0;
     border: none;
     border-radius: 50%;

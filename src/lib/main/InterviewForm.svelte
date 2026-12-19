@@ -13,6 +13,7 @@
     type Interview,
     type PresetsSnapshot,
     STT_LANGUAGES,
+    getAudioConfig,
   } from '../ipc'
 
   let {
@@ -26,6 +27,12 @@
     onError: (msg: string) => void
     onDuplicated: (id: string) => void
   } = $props()
+
+  /** The languages "Auto" picks among, for its label. */
+  let autoNames = $state('uk/en/no')
+  getAudioConfig()
+    .then((c) => (autoNames = c.auto_languages.join('/')))
+    .catch(() => {})
 
   let draft = $state<Interview>(untrack(() => ({ ...interview })))
   let confirming = $state(false)
@@ -89,7 +96,7 @@
   <label>
     {t('interview.language')}
     <select bind:value={draft.language_them}>
-      {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`interview.lang_${l}`)}</option>{/each}
+      {#each STT_LANGUAGES as l (l)}<option value={l}>{l === 'auto' ? t('interview.lang_auto', { langs: autoNames }) : t(`interview.lang_${l}`)}</option>{/each}
     </select>
   </label>
   <label class="wide">

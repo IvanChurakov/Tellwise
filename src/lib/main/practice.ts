@@ -20,15 +20,20 @@ export function cardQuestion(card: Interview, item: PracticeItem): PrepQuestion 
   return card.prep.find((q) => q.id === item.question_id) ?? card.prep.find((q) => key(q.question) === key(item.question)) ?? null
 }
 
-export const VOICE_LANGUAGES = ['uk', 'en', 'no'] as const
+export const VOICE_LANGUAGES = ['uk', 'en', 'no', 'it'] as const
 export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number]
 
 /** Common Norwegian words that English does not have. */
 const NORWEGIAN =
   /[æøå]|(?<!\p{L})(?:og|er|ikke|det|hva|hvordan|hvorfor|hvor|hvem|hvilke[nt]?|jeg|deg|din|ditt|dine|av|til|har|hvis|fortell|beskriv|forklar|noe|noen|skal)(?!\p{L})/iu
 
+/** Common Italian words that neither English nor Norwegian has. */
+const ITALIAN =
+  /[àèìòù]|(?<!\p{L})(?:che|come|perch[eé]|quando|dove|chi|qual[ei]?|il|lo|gli|della|dello|delle|degli|del|una|non|sei|hai|puoi|raccontami|parlami|descrivi|spiega|spiegami|tuo|tua|tuoi|questo|questa)(?!\p{L})/iu
+
 export function languageOf(text: string): VoiceLanguage {
   if (/\p{Script=Cyrillic}/u.test(text)) return 'uk'
+  if (ITALIAN.test(text)) return 'it'
   return NORWEGIAN.test(text) ? 'no' : 'en'
 }
 

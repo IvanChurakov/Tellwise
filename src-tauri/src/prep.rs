@@ -156,6 +156,7 @@ pub fn build_request(profile: &Profile, stories: &[Story], card: &Interview, ask
         SttLanguage::Uk => "prompt.prep_lang_uk",
         SttLanguage::En => "prompt.prep_lang_en",
         SttLanguage::No => "prompt.prep_lang_no",
+        SttLanguage::It => "prompt.prep_lang_it",
         SttLanguage::Auto => "prompt.prep_lang_auto",
     });
     let mut system = format!("{}\n{language}", i18n::tf("prompt.prep_system", &[("me", &me)]));

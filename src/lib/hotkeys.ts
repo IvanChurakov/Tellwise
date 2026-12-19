@@ -11,10 +11,12 @@ export interface KeyLike {
 }
 
 const MODIFIER_CODES = /^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/
+/** Lock keys switch their state as they are pressed, so they are never part of a hotkey. */
+const LOCK_CODES = /^(CapsLock|NumLock|ScrollLock)$/
 
 /** "Ctrl+Alt+H"-style accelerator for the global-hotkey parser, or null if not a usable combo. */
 export function comboFromEvent(e: KeyLike): string | null {
-  if (MODIFIER_CODES.test(e.code)) return null
+  if (MODIFIER_CODES.test(e.code) || LOCK_CODES.test(e.code)) return null
   // A global hotkey without Ctrl/Alt/Super would swallow ordinary typing in every app.
   if (!e.ctrlKey && !e.altKey && !e.metaKey) return null
   const key = mainKey(e)

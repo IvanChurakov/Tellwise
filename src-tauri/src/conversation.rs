@@ -11,7 +11,7 @@ pub const HARD_CAP: usize = 16_000;
 /// The cached prefix moves only after this many tokens of new closed lines.
 pub const STABLE_STEP: usize = 1_500;
 
-/// Rough token estimate for Ukrainian, English or Norwegian text (no network call).
+/// Rough token estimate for Ukrainian, English, Norwegian or Italian text (no network call).
 pub fn estimate_tokens(text: &str) -> usize {
     text.chars().count() / 3 + 1
 }
@@ -42,7 +42,7 @@ pub fn is_question(text: &str) -> bool {
         || QUESTION_PHRASES.iter().any(|(a, b)| *a == first && *b == second)
 }
 
-const LEAD_INS: &[&str] = &["а", "і", "й", "та", "так", "and", "so", "ok", "okay", "og", "så", "men"];
+const LEAD_INS: &[&str] = &["а", "і", "й", "та", "так", "and", "so", "ok", "okay", "og", "så", "men", "e", "quindi", "allora", "ma"];
 
 const QUESTION_WORDS: &[&str] = &[
     // Ukrainian
@@ -57,12 +57,17 @@ const QUESTION_WORDS: &[&str] = &[
     // Norwegian
     "hva", "hvordan", "hvorfor", "når", "hvor", "hvem", "hvilken", "hvilket", "hvilke", "kan", "kunne", "vil", "ville",
     "skal", "har", "hadde", "synes", "tror", "fortell", "forklar", "beskriv", "sammenlign", "nevn", "tenk",
+    // Italian
+    "che", "cosa", "come", "perché", "perchè", "perche", "quando", "dove", "chi", "quale", "quali", "quanto", "quanti",
+    "quanta", "quante", "puoi", "può", "potresti", "potrebbe", "sai", "hai", "ha", "sei", "è", "raccontami", "raccontaci",
+    "parlami", "parlaci", "descrivi", "descrivimi", "spiega", "spiegami", "spieghi", "confronta", "immagina", "elenca",
 ];
 
 // "er" alone is also an English hesitation ("Er, I think…").
 const QUESTION_PHRASES: &[(&str, &str)] = &[
     ("tell", "me"), ("walk", "me"), ("talk", "me"), ("er", "du"), ("er", "det"), ("er", "dere"), ("var", "det"), ("var", "du"),
     ("gjør", "du"), ("gjør", "dere"),
+    ("mi", "racconti"), ("mi", "parli"), ("mi", "spieghi"), ("mi", "descrivi"), ("ci", "racconti"), ("ci", "parli"), ("ci", "spieghi"),
 ];
 
 /// Work for the summariser: compress `lines` (absolute indices `from..upto`) into a new
@@ -182,6 +187,16 @@ mod tests {
             "Walk me through your last project",
         ] {
             assert!(is_question(q), "{q}");
+        }
+    }
+
+    #[test]
+    fn italian_questions_by_opening_word() {
+        for q in ["Che cos’è un indice", "E come trovi una query lenta", "Perché vuoi lavorare qui", "Raccontami di te", "Mi parli del tuo ultimo progetto", "Hai mai usato Rust"] {
+            assert!(is_question(q), "{q}");
+        }
+        for s in ["Mi chiamo Marco", "Lavoro con Rust da tre anni", "Va bene, grazie", "Ci sentiamo domani"] {
+            assert!(!is_question(s), "{s}");
         }
     }
 

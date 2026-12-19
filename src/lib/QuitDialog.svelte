@@ -19,10 +19,23 @@
 
   let { onError }: { onError: (msg: string) => void } = $props()
   let stay: HTMLButtonElement | undefined = $state()
+  let box: HTMLElement | undefined = $state()
 
   $effect(() => {
     if (asked) stay?.focus()
   })
+
+  /** While it is open the keyboard belongs to the dialog: Tab goes round, Escape closes it. */
+  function keys(e: KeyboardEvent) {
+    if (!asked || !box) return
+    e.stopPropagation()
+    if (e.key === 'Escape') asked = null
+    if (e.key !== 'Tab') return
+    e.preventDefault()
+    const all = [...box.querySelectorAll('button')]
+    const at = all.indexOf(document.activeElement as HTMLButtonElement)
+    all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus()
+  }
 
   async function leave(how: 'discard' | 'save') {
     try {
@@ -34,15 +47,11 @@
   }
 </script>
 
+<svelte:window onkeydowncapture={keys} />
+
 {#if asked}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="back"
-    onkeydown={(e) => {
-      e.stopPropagation()
-      if (e.key === 'Escape') asked = null
-    }}>
-    <div class="box" role="alertdialog" aria-modal="true" aria-labelledby="quit-title" aria-describedby="quit-text">
+  <div class="back">
+    <div class="box" bind:this={box} role="alertdialog" aria-modal="true" aria-labelledby="quit-title" aria-describedby="quit-text">
       <h2 id="quit-title">{t('quit.title')}</h2>
       <p id="quit-text">{asked.listening ? t('quit.listening') : ''} {asked.unsaved ? t('quit.unsaved') : ''}</p>
       <div>

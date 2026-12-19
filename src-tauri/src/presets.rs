@@ -37,6 +37,7 @@ pub enum AnswerLanguage {
     Uk,
     En,
     No,
+    It,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

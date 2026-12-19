@@ -3,7 +3,7 @@
   export type SectionId =
     | 'budget'
     | 'window'
-    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'text' | 'shots' | 'keys'
+    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'text' | 'shots'
 </script>
 
 <script lang="ts">
@@ -11,8 +11,6 @@
   import { t, type MsgKey } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
-    apiKeyStatus,
-    deleteApiKey,
     downloadWhisperModel,
     getAnswerSettings,
     getScreenshotMode,
@@ -24,15 +22,11 @@
     setAnswerSettings,
     onAnswerSettings,
     setScreenshotMode,
-    setApiKey,
     setAudioConfig,
     setCaptureProtection,
     setOpacity,
     stepTextScale,
     stepAnswerScale,
-    checkApiKey,
-    openKeyConsole,
-    type KeyCheck,
     getTheme,
     onTheme,
     setTheme,
@@ -46,9 +40,7 @@
     type AudioConfig,
     type AudioDevices,
     type DownloadProgress,
-    type KeyStatus,
     type OverlayState,
-    type SecretName,
     STT_LANGUAGES,
     type SttLanguage,
     type SttProviderKind,
@@ -87,8 +79,6 @@
   })
   let devices = $state<AudioDevices>({ inputs: [], outputs: [] })
   let config = $state<AudioConfig | null>(null)
-  let keys = $state<KeyStatus>({ anthropic: false, deepgram: false, google: false })
-  let keyDraft = $state<Record<SecretName, string>>({ anthropic: '', deepgram: '', google: '' })
   let answer = $state<AnswerSettings | null>(null)
   let shotMode = $state<CaptureMode | null>(null)
   let models = $state<WhisperModelInfo[]>([])
@@ -114,10 +104,9 @@
 
   onMount(() => {
     run(async () => {
-      ;[devices, config, keys, answer, models] = await Promise.all([
+      ;[devices, config, answer, models] = await Promise.all([
         listAudioDevices(),
         getAudioConfig(),
-        apiKeyStatus(),
         getAnswerSettings(),
         listWhisperModels(),
       ])
@@ -136,6 +125,13 @@
     progress = null
   }
 
+  const SPOKEN = STT_LANGUAGES.filter((l) => l !== 'auto')
+  /** "Auto (uk/en/it)": the codes it picks among. */
+  function langName(l: SttLanguage): string {
+    if (l !== 'auto' || !config) return t(`stt_lang.${l}`)
+    return t('stt_lang.auto', { langs: SPOKEN.filter((x) => config!.auto_languages.includes(x)).join('/') })
+  }
+
   function updateConfig(patch: Partial<AudioConfig>) {
     if (!config) return
     config = { ...config, ...patch }
@@ -143,36 +139,6 @@
     run(() => setAudioConfig(next))
   }
 
-  let checks = $state<Partial<Record<SecretName, KeyCheck | 'checking'>>>({})
-
-  async function check(name: SecretName) {
-    checks[name] = 'checking'
-    try {
-      checks[name] = await checkApiKey(name)
-    } catch (e) {
-      checks[name] = { status: 'error', message: String(e) }
-    }
-  }
-
-  async function saveKey(name: SecretName) {
-    const value = keyDraft[name].trim()
-    if (!value) return
-    await run(async () => {
-      await setApiKey(name, value)
-      keyDraft[name] = ''
-      keys = await apiKeyStatus()
-    })
-    // A fresh key is checked straight away.
-    if (keys[name]) check(name)
-  }
-
-  async function removeKey(name: SecretName) {
-    await run(async () => {
-      await deleteApiKey(name)
-      keys = await apiKeyStatus()
-      checks[name] = undefined
-    })
-  }
 </script>
 
 <div class="sections">
@@ -309,7 +275,7 @@
           <select
             value={config.language_me}
             onchange={(e) => updateConfig({ language_me: e.currentTarget.value as SttLanguage })}>
-            {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
+            {#each STT_LANGUAGES as l (l)}<option value={l}>{langName(l)}</option>{/each}
           </select>
         </label>
         <label class="field">
@@ -318,10 +284,23 @@
             value={config.language_them}
             onchange={(e) =>
               updateConfig({ language_them: e.currentTarget.value as SttLanguage })}>
-            {#each STT_LANGUAGES as l (l)}<option value={l}>{t(`stt_lang.${l}`)}</option>{/each}
+            {#each STT_LANGUAGES as l (l)}<option value={l}>{langName(l)}</option>{/each}
           </select>
         </label>
       </div>
+      <div class="lab">{t('menu.auto_from')}</div>
+      <div class="chips" role="group" aria-label={t('menu.auto_from')}>
+        {#each SPOKEN as l (l)}
+          {@const on = config.auto_languages.includes(l)}
+          <button
+            class="chip"
+            class:on
+            aria-pressed={on}
+            disabled={on && config.auto_languages.length === 1}
+            onclick={() => updateConfig({ auto_languages: on ? config!.auto_languages.filter((x) => x !== l) : [...config!.auto_languages, l] })}>{t(`stt_lang.${l}`)}</button>
+        {/each}
+      </div>
+      <p class="hint">{t('menu.auto_hint')}</p>
     </section>
   {/if}
 
@@ -335,6 +314,10 @@
       <label class="row" title={t('menu.hold_tip')}>
         <input type="checkbox" checked={answer.hold_reading} disabled={!answer.auto} onchange={(e) => updateAnswer({ hold_reading: e.currentTarget.checked })} />
         <span>{t('menu.hold_reading')}</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" checked={answer.key_banner} onchange={(e) => updateAnswer({ key_banner: e.currentTarget.checked })} />
+        <span>{t('menu.key_banner')}</span>
       </label>
       <div class="pair">
         <label class="field">
@@ -428,6 +411,7 @@
           min="0"
           max="1000"
           step="0.5"
+          aria-label={t('cost.budget')}
           value={answer.session_budget_usd}
           onchange={(e) => updateAnswer({ session_budget_usd: Math.max(0, Number(e.currentTarget.value) || 0) })} />
       </label>
@@ -435,46 +419,6 @@
     </section>
   {/if}
 
-  {#if has('keys')}
-  <section>
-    <h3>{t('menu.keys')}</h3>
-    {#each [['anthropic', 'Anthropic'], ['google', 'Google'], ['deepgram', 'Deepgram']] as [name, label] (name)}
-      {@const key = name as SecretName}
-      <div class="key">
-        <span class="label">{label}</span>
-        {#if keys[key]}
-          <span class="ok">{t('common.saved')}</span>
-          <span class="key-actions">
-            <button onclick={() => check(key)} disabled={checks[key] === 'checking'}>{checks[key] === 'checking' ? t('keys.checking') : t('keys.check')}</button>
-            <button class="link" onclick={() => removeKey(key)}>{t('menu.key_delete')}</button>
-          </span>
-        {:else}
-          <input
-            type="password"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder={t('menu.key_placeholder')}
-            aria-label={label}
-            bind:value={keyDraft[key]}
-            onkeydown={(e) => e.key === 'Enter' && saveKey(key)} />
-          <button onclick={() => saveKey(key)} disabled={!keyDraft[key].trim()}>{t('common.save')}</button>
-        {/if}
-      </div>
-      {@const result = checks[key]}
-      <div class="key-foot">
-        {#if result && result !== 'checking'}
-          <span class:ok={result.status === 'ok'} class:bad={result.status !== 'ok'}>
-            {result.status === 'ok' ? t('keys.ok') : result.status === 'invalid' ? t('keys.invalid') : result.status === 'missing' ? t('keys.missing') : result.message}
-          </span>
-        {/if}
-        <span class="spacer"></span>
-        <button class="link" onclick={() => run(() => openKeyConsole(key))}>{t('keys.where')}</button>
-      </div>
-      {#if key === 'google'}<p class="hint key-note">{t('keys.google_free')}</p>{/if}
-    {/each}
-    <p class="hint">{t('menu.keys_hint')}</p>
-  </section>
-  {/if}
 </div>
 
 <style>
@@ -539,7 +483,6 @@
     font-variant-numeric: tabular-nums;
   }
   select,
-  input[type='password'],
   input[type='number'] {
     width: 100%;
     min-width: 0;
@@ -549,31 +492,6 @@
     background: var(--hover);
     color: var(--text);
     font: inherit;
-  }
-  .key-actions {
-    display: flex;
-    gap: 6px;
-  }
-  .key-foot {
-    display: flex;
-    gap: 8px;
-    margin: -6px 0 4px 76px;
-    font-size: 12px;
-  }
-  .hint.key-note {
-    margin: -4px 0 6px 76px;
-  }
-  .key-foot .bad {
-    color: var(--danger-text);
-  }
-  .spacer {
-    flex: 1;
-  }
-  .key {
-    display: grid;
-    grid-template-columns: 70px 1fr auto;
-    align-items: center;
-    gap: 6px;
   }
   button {
     padding: 4px 8px;
@@ -625,5 +543,33 @@
     display: block;
     height: 100%;
     background: var(--accent);
+  }
+  .lab {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip {
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .chip.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .chip:disabled {
+    cursor: default;
   }
 </style>

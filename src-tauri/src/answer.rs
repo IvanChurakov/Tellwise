@@ -632,6 +632,21 @@ pub fn get_answer_settings(state: tauri::State<'_, AppState>) -> AnswerSettings 
     lock(&state.settings).answer.clone()
 }
 
+/// A key for answers came: the "no key" banner may show again if it ever goes missing.
+pub fn key_added(app: &AppHandle) {
+    let saved = {
+        let state = app.state::<AppState>();
+        let mut s = lock(&state.settings);
+        if s.answer.key_banner {
+            return;
+        }
+        s.answer.key_banner = true;
+        s.answer.clone()
+    };
+    crate::overlay::persist(app);
+    emit(app, EVT_ANSWER_SETTINGS, saved);
+}
+
 #[tauri::command]
 pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
     let budget = if settings.session_budget_usd.is_finite() { settings.session_budget_usd.clamp(0.0, 1000.0) } else { 0.0 };

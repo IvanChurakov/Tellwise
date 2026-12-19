@@ -43,7 +43,7 @@
     /** Card to open, and on which tab. */
     openCard?: { id: string; tab: 'questions' | 'practice' } | null
     onError: (msg: string) => void
-    onSection: (section: 'keys' | 'audio' | 'profile') => void
+    onSection: (section: 'models' | 'audio' | 'profile') => void
     /** Opens this story in "My stories". */
     onStory: (id: string) => void
     /** Opens this conversation in "History". */
@@ -192,7 +192,7 @@
             onEdit={() => (tab = 'form')} />
         {:else if tab === 'questions'}
           {#key selected.id}
-            <Questions interview={selected} {stories} {onError} onKeys={() => onSection('keys')} onAddStory={addStory} />
+            <Questions interview={selected} {stories} {onError} onKeys={() => onSection('models')} onAddStory={addStory} />
           {/key}
         {:else if tab === 'sheet'}
           {#key selected.id}

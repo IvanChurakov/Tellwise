@@ -23,12 +23,13 @@ use super::{SessionFuture, SttEvent, SttLanguage, SttProvider};
 pub const DEFAULT_BASE_URL: &str = "wss://api.deepgram.com/v1/listen";
 
 /// Query string for 16 kHz mono linear16 with interim results and end-of-speech signals.
-pub fn build_url(base: &str, language: SttLanguage) -> String {
-    let lang = match language {
-        SttLanguage::Uk => "language=uk",
-        SttLanguage::En => "language=en",
-        SttLanguage::No => "language=no",
-        SttLanguage::Auto => "language=multi&language_hint=uk&language_hint=en&language_hint=no",
+pub fn build_url(base: &str, language: SttLanguage, auto: &[SttLanguage]) -> String {
+    let lang = match language.code() {
+        Some(code) => format!("language={code}"),
+        None => {
+            let hints: Vec<String> = auto.iter().filter_map(|l| l.code()).map(|c| format!("&language_hint={c}")).collect();
+            format!("language=multi{}", hints.concat())
+        }
     };
     format!(
         "{base}?model=nova-3&encoding=linear16&sample_rate={rate}&channels=1\
@@ -162,7 +163,7 @@ impl SttProvider for DeepgramProvider {
         events: mpsc::UnboundedSender<SttEvent>,
     ) -> SessionFuture {
         let session = Session {
-            url: build_url(&self.base_url, language),
+            url: build_url(&self.base_url, language, &super::auto()),
             api_key: self.api_key.clone(),
             keepalive_after: self.keepalive_after,
             backoff_unit: self.backoff_unit,
@@ -379,7 +380,7 @@ mod tests {
 
     #[test]
     fn url_monolingual_uk() {
-        let url = build_url(DEFAULT_BASE_URL, SttLanguage::Uk);
+        let url = build_url(DEFAULT_BASE_URL, SttLanguage::Uk, &[]);
         assert!(url.starts_with("wss://api.deepgram.com/v1/listen?"));
         for p in [
             "model=nova-3",
@@ -401,17 +402,16 @@ mod tests {
 
     #[test]
     fn url_english() {
-        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::En).contains("language=en"));
-        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::No).ends_with("&language=no"));
+        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::En, &[]).contains("language=en"));
+        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::No, &[]).ends_with("&language=no"));
+        assert!(build_url(DEFAULT_BASE_URL, SttLanguage::It, &[]).ends_with("&language=it"));
     }
 
     #[test]
     fn url_auto_uses_multi_with_hints() {
-        let url = build_url(DEFAULT_BASE_URL, SttLanguage::Auto);
-        assert!(url.contains("language=multi"));
-        assert!(url.contains("language_hint=uk"));
-        assert!(url.contains("language_hint=en"));
-        assert!(url.contains("language_hint=no"));
+        let url = build_url(DEFAULT_BASE_URL, SttLanguage::Auto, &[SttLanguage::Uk, SttLanguage::It]);
+        assert!(url.ends_with("&language=multi&language_hint=uk&language_hint=it"), "{url}");
+        assert!(!url.contains("language_hint=no"), "only the chosen ones");
     }
 
     const FINAL: &str = r#"{"type":"Results","channel_index":[0,1],"duration":2.91,"start":2.84,

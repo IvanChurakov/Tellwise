@@ -307,6 +307,7 @@ const responses: Record<string, unknown> = {
       { code: 'uk', name: 'Українська' },
       { code: 'en', name: 'English' },
       { code: 'no', name: 'Norsk (bokmål)' },
+      { code: 'it', name: 'Italiano' },
     ],
   },
   api_key_status: { deepgram: true, anthropic: params.has('key'), google: false },
@@ -318,7 +319,7 @@ const responses: Record<string, unknown> = {
     notes: '',
     files: [{ name: 'cv.pdf', kind: 'pdf', content: '' }],
   },
-  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true },
+  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true, key_banner: params.get('keybanner') !== 'off' },
   get_screenshot_mode: 'monitor',
   get_readiness: {
     provider: 'deepgram',
@@ -339,6 +340,7 @@ const responses: Record<string, unknown> = {
     whisper_model: 'large-v3-turbo-q5_0',
     language_me: 'uk',
     language_them: 'auto',
+    auto_languages: ['uk', 'en', 'it'],
   },
   list_audio_devices: {
     inputs: [{ id: 'mic1', name: 'Microphone (USB Audio)', is_default: true }],
@@ -348,10 +350,10 @@ const responses: Record<string, unknown> = {
     { id: 'large-v3-turbo-q5_0', label: 'Large v3 Turbo', size_bytes: 574041195, downloaded: false },
   ],
   get_hotkeys: {
-    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+M', toggle_sheet: 'Ctrl+Alt+G', text_bigger: '', text_smaller: '', move_left: '', move_right: '', move_up: '', move_down: '', snap_corner: '', scroll_down: 'Ctrl+Alt+PageDown', scroll_up: 'Ctrl+Alt+PageUp', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+S',
-    screenshot_region: 'Ctrl+Alt+A', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+T',
-    opacity_up: 'Ctrl+Alt+=', opacity_down: 'Ctrl+Alt+-', next_preset: 'Ctrl+Alt+]', prev_preset: 'Ctrl+Alt+[',
-    toggle_pause: 'Ctrl+Alt+P', clear_session: 'Ctrl+Alt+K', prev_answer: 'Ctrl+Alt+,', next_answer: 'Ctrl+Alt+.',
+    toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+J', toggle_sheet: 'Ctrl+Alt+Shift+G', text_bigger: '', text_smaller: '', move_left: '', move_right: '', move_up: '', move_down: '', snap_corner: '', scroll_down: 'Ctrl+Alt+PageDown', scroll_up: 'Ctrl+Alt+PageUp', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+Shift+F',
+    screenshot_region: 'Ctrl+Alt+Shift+R', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+Shift+K',
+    opacity_up: params.has('altgr') ? 'Ctrl+Alt+=' : 'Ctrl+Alt+Shift+0', opacity_down: 'Ctrl+Alt+Shift+9', next_preset: 'Ctrl+Alt+Shift+M', prev_preset: '',
+    toggle_pause: 'Ctrl+Alt+Shift+V', clear_session: 'Ctrl+Alt+Shift+Backspace', prev_answer: 'Ctrl+Alt+Shift+PageUp', next_answer: 'Ctrl+Alt+Shift+PageDown',
   },
   get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
@@ -398,6 +400,13 @@ const answer =
       const out = await interviewCommands[cmd](args)
       emit('interviews://changed', { ...interviews })
       return out
+    }
+    if (cmd === 'hotkey_clashes') {
+      // ?altgr: one binding types a character on an installed layout.
+      const map = args.hotkeys as Record<string, string>
+      return Object.entries(map)
+        .filter(([, accel]) => accel === 'Ctrl+Alt+=')
+        .map(([action]) => ({ action, layout: 'Italiano (Italia)', typed: ']', instead: 'Ctrl+Alt+Shift+B' }))
     }
     if (cmd === 'get_pending_screenshots') return shots
     if (cmd === 'take_screenshot') shots = [...shots, shot(nextShot++)]

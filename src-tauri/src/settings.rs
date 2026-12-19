@@ -55,18 +55,18 @@ impl Default for HotkeyMap {
         Self {
             toggle_visibility: "Ctrl+Alt+H".into(),
             answer_now: "Ctrl+Alt+Enter".into(),
-            screenshot: "Ctrl+Alt+S".into(),
-            screenshot_region: "Ctrl+Alt+A".into(),
+            screenshot: "Ctrl+Alt+Shift+F".into(),
+            screenshot_region: "Ctrl+Alt+Shift+R".into(),
             stop_generation: "Ctrl+Alt+Backspace".into(),
-            toggle_click_through: "Ctrl+Alt+T".into(),
-            opacity_up: "Ctrl+Alt+=".into(),
-            opacity_down: "Ctrl+Alt+-".into(),
-            next_preset: "Ctrl+Alt+]".into(),
-            prev_preset: "Ctrl+Alt+[".into(),
-            toggle_pause: "Ctrl+Alt+P".into(),
-            clear_session: "Ctrl+Alt+K".into(),
-            prev_answer: "Ctrl+Alt+,".into(),
-            next_answer: "Ctrl+Alt+.".into(),
+            toggle_click_through: "Ctrl+Alt+Shift+K".into(),
+            opacity_up: "Ctrl+Alt+Shift+0".into(),
+            opacity_down: "Ctrl+Alt+Shift+9".into(),
+            next_preset: "Ctrl+Alt+Shift+M".into(),
+            prev_preset: String::new(),
+            toggle_pause: "Ctrl+Alt+Shift+V".into(),
+            clear_session: "Ctrl+Alt+Shift+Backspace".into(),
+            prev_answer: "Ctrl+Alt+Shift+PageUp".into(),
+            next_answer: "Ctrl+Alt+Shift+PageDown".into(),
             // Unbound by default: Ctrl+Alt+arrows rotate the screen on some graphics drivers.
             text_bigger: String::new(),
             text_smaller: String::new(),
@@ -76,15 +76,52 @@ impl Default for HotkeyMap {
             move_up: "Ctrl+Alt+Shift+Up".into(),
             move_down: "Ctrl+Alt+Shift+Down".into(),
             snap_corner: String::new(),
-            open_main: "Ctrl+Alt+M".into(),
-            toggle_sheet: "Ctrl+Alt+G".into(),
+            open_main: "Ctrl+Alt+J".into(),
+            toggle_sheet: "Ctrl+Alt+Shift+G".into(),
             scroll_down: "Ctrl+Alt+PageDown".into(),
             scroll_up: "Ctrl+Alt+PageUp".into(),
         }
     }
 }
 
+/// Defaults until December 2026, (field, old, new). The old ones type characters on many keyboard
+/// layouts (Ctrl+Alt is AltGr there): ß, á, ö, µ, ], «, ç.
+const OLD_DEFAULTS: &[(&str, &str)] = &[
+    ("screenshot", "Ctrl+Alt+S"),
+    ("screenshot_region", "Ctrl+Alt+A"),
+    ("toggle_click_through", "Ctrl+Alt+T"),
+    ("opacity_up", "Ctrl+Alt+="),
+    ("opacity_down", "Ctrl+Alt+-"),
+    ("next_preset", "Ctrl+Alt+]"),
+    ("prev_preset", "Ctrl+Alt+["),
+    ("toggle_pause", "Ctrl+Alt+P"),
+    ("clear_session", "Ctrl+Alt+K"),
+    ("prev_answer", "Ctrl+Alt+,"),
+    ("next_answer", "Ctrl+Alt+."),
+    ("open_main", "Ctrl+Alt+M"),
+    ("toggle_sheet", "Ctrl+Alt+G"),
+];
+
 impl HotkeyMap {
+    /// Bindings still at an old default move to the new one; the user's own stay. Returns
+    /// whether anything changed.
+    pub fn upgrade(&mut self) -> bool {
+        let (Ok(fresh), Ok(mut mine)) = (serde_json::to_value(HotkeyMap::default()), serde_json::to_value(&*self)) else {
+            return false;
+        };
+        let mut changed = false;
+        for (field, old) in OLD_DEFAULTS {
+            if mine[field] == *old {
+                mine[field] = fresh[field].clone();
+                changed = true;
+            }
+        }
+        if let (true, Ok(map)) = (changed, serde_json::from_value(mine)) {
+            *self = map;
+        }
+        changed
+    }
+
     /// All bindings in a stable order.
     pub fn iter(&self) -> impl Iterator<Item = (HotkeyAction, &str)> {
         use HotkeyAction::*;
@@ -154,6 +191,13 @@ pub struct SttSettings {
     pub whisper_model: String,
     pub language_me: SttLanguage,
     pub language_them: SttLanguage,
+    /// What "Auto" picks among.
+    #[serde(default = "default_auto")]
+    pub auto_languages: Vec<SttLanguage>,
+}
+
+fn default_auto() -> Vec<SttLanguage> {
+    crate::stt::DEFAULT_AUTO.to_vec()
 }
 
 impl Default for SttSettings {
@@ -163,6 +207,7 @@ impl Default for SttSettings {
             whisper_model: crate::stt::whisper_model::DEFAULT_MODEL.into(),
             language_me: SttLanguage::default(),
             language_them: SttLanguage::default(),
+            auto_languages: default_auto(),
         }
     }
 }
@@ -188,11 +233,14 @@ pub struct AnswerSettings {
     pub session_budget_usd: f64,
     /// A new auto answer waits while the one on screen is probably still being read aloud.
     pub hold_reading: bool,
+    /// The overlay says when no answer model has a key; × turns this off ("transcript only")
+    /// until a key is added or it is turned on again.
+    pub key_banner: bool,
 }
 
 impl Default for AnswerSettings {
     fn default() -> Self {
-        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true }
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true, key_banner: true }
     }
 }
 
@@ -295,6 +343,7 @@ pub fn load(path: &Path) -> Settings {
     }
     s.order.normalise(s.stt.provider);
     s.stt.provider = s.order.voice[0];
+    s.stt.auto_languages = crate::stt::normalise_auto(&s.stt.auto_languages);
     s
 }
 
@@ -462,7 +511,7 @@ mod tests {
         assert_eq!(s.opacity, 0.5);
         assert!(s.capture_protection);
         assert_eq!(s.hotkeys.answer_now, "Ctrl+Alt+Q");
-        assert_eq!(s.hotkeys.screenshot, "Ctrl+Alt+S");
+        assert_eq!(s.hotkeys.screenshot, "Ctrl+Alt+Shift+F");
     }
 
     #[test]
@@ -560,6 +609,26 @@ mod tests {
         assert_eq!(step_answer_scale(2.0, 1), 2.0);
         assert_eq!(step_answer_scale(0.8, -1), 0.8);
         assert_eq!(step_answer_scale(f64::INFINITY, 0), 1.0);
+    }
+
+    #[test]
+    fn auto_picks_among_spoken_languages_and_never_none() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(load(&path).stt.auto_languages, crate::stt::DEFAULT_AUTO);
+        write(&path, r#"{"stt":{"auto_languages":["it","auto","uk","it"]}}"#);
+        assert_eq!(load(&path).stt.auto_languages, [SttLanguage::Uk, SttLanguage::It]);
+        write(&path, r#"{"stt":{"auto_languages":[]}}"#);
+        assert_eq!(load(&path).stt.auto_languages, crate::stt::DEFAULT_AUTO);
+    }
+
+    #[test]
+    fn old_default_hotkeys_move_and_own_ones_stay() {
+        let mut m = HotkeyMap { screenshot: "Ctrl+Alt+S".into(), open_main: "Ctrl+Alt+M".into(), toggle_pause: "Ctrl+Alt+F5".into(), ..Default::default() };
+        assert!(m.upgrade());
+        assert_eq!((m.screenshot.as_str(), m.open_main.as_str(), m.toggle_pause.as_str()), ("Ctrl+Alt+Shift+F", "Ctrl+Alt+J", "Ctrl+Alt+F5"));
+        assert!(!m.upgrade(), "once");
+        assert!(!HotkeyMap::default().clone().upgrade());
     }
 
     #[test]

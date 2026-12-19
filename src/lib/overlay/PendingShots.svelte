@@ -116,8 +116,8 @@
     right: 0;
     display: grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
     padding: 0;
     border: none;
     cursor: pointer;
@@ -126,6 +126,7 @@
     background: var(--danger);
   }
   .more {
+    width: 92px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -143,7 +144,7 @@
   }
   .more small {
     font-family: var(--font-mono);
-    font-size: 9.5px;
+    font-size: 12px;
   }
   ::placeholder {
     color: var(--faint);
@@ -204,5 +205,33 @@
   }
   .btn:disabled {
     opacity: 0.5;
+  }
+  /* One row in a small window: the answer and the send button have to fit too. */
+  @media (max-height: 430px), (max-width: 400px) {
+    .thumbs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .thumb,
+    .more {
+      flex: none;
+      height: 40px;
+    }
+    .line {
+      flex-wrap: nowrap;
+      gap: 4px;
+    }
+    .line button {
+      padding-right: 7px;
+      padding-left: 7px;
+      white-space: nowrap;
+    }
+  }
+  /* Every screenshot has its own button for this. */
+  @media (max-width: 340px) {
+    .line .quiet {
+      display: none;
+    }
   }
 </style>

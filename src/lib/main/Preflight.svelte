@@ -38,6 +38,7 @@
     type Profile,
     type Readiness,
     type SessionState,
+    type SttLanguage,
   } from '../ipc'
   import Icon from '../Icon.svelte'
   import { answerState, audioState, canStart, engineKey, recognitionState } from './preflight'
@@ -61,7 +62,7 @@
     activeId: string | null
     storyCount: number
     onError: (msg: string) => void
-    onSection: (section: 'keys' | 'audio' | 'profile') => void
+    onSection: (section: 'models' | 'audio' | 'profile') => void
     onEdit?: () => void
   } = $props()
 
@@ -100,6 +101,11 @@
           .join(', ')
       : '',
   )
+
+  function langLabel(l: SttLanguage): string {
+    if (l !== 'auto') return t(`interview.lang_${l}`)
+    return t('interview.lang_auto', { langs: (config?.auto_languages ?? ['uk', 'en', 'no']).join('/') })
+  }
 
   function deviceName(list: AudioDeviceInfo[], id: string | null) {
     const found = list.find((d) => d.id === id) ?? list.find((d) => d.is_default)
@@ -226,7 +232,7 @@
       recognition === 'ok' && readiness?.provider === 'whisper' ? t('preflight.whisper_ok') : t(`preflight.deepgram_${recognition}` as MsgKey, { service: engineName }),
       undefined,
       recognition === 'no_key' || recognition === 'bad_key'
-        ? { label: t('preflight.fix_key'), run: () => onSection('keys') }
+        ? { label: t('preflight.fix_key'), run: () => onSection('models') }
         : recognition === 'no_model'
           ? { label: t('preflight.fix_model'), run: () => onSection('audio') }
           : undefined,
@@ -250,7 +256,7 @@
       t('preflight.claude'),
       t(`preflight.claude_${claude}`, { service: readiness?.answer_model ?? '' }),
       undefined,
-      claude === 'no_key' || claude === 'bad_key' ? { label: t('preflight.fix_key'), run: () => onSection('keys') } : undefined,
+      claude === 'no_key' || claude === 'bad_key' ? { label: t('preflight.fix_key'), run: () => onSection('models') } : undefined,
     )}
     {#if overlay}
       {@render row(
@@ -306,7 +312,7 @@
       {@render fact(t('preflight.prepared'), prepared ? String(prepared) : '')}
     {/if}
     {@render fact(t('interview.preset'), preset?.name ?? '')}
-    {@render fact(t('interview.language'), t(`interview.lang_${interview?.language_them ?? config?.language_them ?? 'auto'}`))}
+    {@render fact(t('interview.language'), langLabel(interview?.language_them ?? config?.language_them ?? 'auto'))}
   </dl>
 </section>
 

@@ -131,9 +131,9 @@
   .drop {
     position: absolute;
     top: 34px;
-    left: -14px;
+    left: -10px;
     z-index: 12;
-    width: min(290px, calc(100vw - 20px));
+    width: min(290px, calc(100vw - 12px));
     padding: 6px 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);

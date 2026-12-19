@@ -132,4 +132,9 @@
     border: none;
     color: var(--muted);
   }
+  @media (max-width: 400px) {
+    .title {
+      display: none;
+    }
+  }
 </style>

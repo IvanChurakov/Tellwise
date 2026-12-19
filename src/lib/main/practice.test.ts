@@ -29,6 +29,11 @@ describe('practice', () => {
     expect(languageOf('Hva er en indeks?')).toBe('no')
     expect(languageOf('Fortell om deg selv')).toBe('no')
     expect(languageOf('Hvordan finner du en treg spørring i PostgreSQL?')).toBe('no')
+    expect(languageOf('Come trovi una query lenta?')).toBe('it')
+    expect(languageOf('Raccontami del tuo ultimo progetto')).toBe('it')
+    expect(languageOf('Perché vuoi lavorare qui?')).toBe('it')
+    expect(languageOf('Tell me about your last project')).toBe('en')
+    expect(localVoice([voice('Elsa', 'it-IT', true)], 'it')?.name).toBe('Elsa')
   })
 
   it('finds the question on the card by id, then by words', () => {

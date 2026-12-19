@@ -28,6 +28,7 @@
   import Stories from './Stories.svelte'
   import History from './History.svelte'
   import ModelBoard from './ModelBoard.svelte'
+  import PageHead from './PageHead.svelte'
   import Practice from './Practice.svelte'
   import type { PracticePlan } from './PracticeSetup.svelte'
   import { getVersion } from '@tauri-apps/api/app'
@@ -40,11 +41,13 @@
   import { hk } from '../hotkeyStore.svelte'
 
   const work = ['interviews', 'history', 'profile', 'stories', 'presets'] as const
-  const settings = ['general', 'models', 'audio', 'answers', 'screenshots', 'hotkeys', 'keys', 'about'] as const
+  const settings = ['general', 'models', 'audio', 'answers', 'screenshots', 'hotkeys', 'privacy', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
   const params = new URLSearchParams(window.location.search)
-  const asked = params.get('section')
+  /** Keys moved to the models board; old links to them land there. */
+  const tabFor = (s: string | null) => (s === 'keys' ? 'models' : s)
+  const asked = tabFor(params.get('section'))
   let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
   /** False while "minimise" keeps the window hidden. */
   let visible = $state(true)
@@ -79,7 +82,8 @@
       onPresets((p) => (presets = p)),
       onWarning(toast),
       onNotice(pushInfo),
-      onMainSection((s, session) => {
+      onMainSection((asked, session) => {
+        const s = tabFor(asked)
         if (!isTab(s)) return
         practice = null
         openSession = session
@@ -164,15 +168,16 @@
               flags!.save_history = true
             })}
           onError={toast}
-          onKeys={() => (tab = 'keys')}
+          onKeys={() => (tab = 'models')}
           onCard={(id) => {
             openCard = { id, tab: 'questions' }
             tab = 'interviews'
           }} />
       {/if}
     {:else if tab === 'stories'}
-      <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'keys')} />
+      <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'models')} />
     {:else if tab === 'general'}
+      <PageHead title={t('settings.general')} lede={t('page.general')} />
       {#if overlay}
         <SettingsSections {overlay} onError={toast} sections={['appearance', 'text', 'window']} />
       {/if}
@@ -223,10 +228,12 @@
         </section>
       {/if}
     {:else if tab === 'models'}
-      <ModelBoard onError={toast} onKeys={() => (tab = 'keys')} />
+      <ModelBoard onError={toast} />
     {:else if tab === 'audio' && overlay}
+      <PageHead title={t('settings.audio')} lede={t('page.audio')} />
       <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} onModels={() => (tab = 'models')} />
     {:else if tab === 'answers' && overlay}
+      <PageHead title={t('settings.answers')} lede={t('page.answers')} />
       <SettingsSections {overlay} onError={toast} sections={['answers', 'budget']} />
     {:else if tab === 'profile'}
       <ProfileEditor onError={toast} />
@@ -235,14 +242,15 @@
         <PresetEditor snapshot={presets} onClose={() => (tab = 'interviews')} onError={toast} page />
       {/if}
     {:else if tab === 'screenshots' && overlay}
+      <PageHead title={t('settings.screenshots')} lede={t('page.screenshots')} />
       <SettingsSections {overlay} onError={toast} sections={['shots']} />
     {:else if tab === 'hotkeys'}
-      <HotkeyEditor onError={toast} />
-    {:else if tab === 'keys' && overlay}
-      <SettingsSections {overlay} onError={toast} sections={['keys']} />
+      <PageHead title={t('settings.hotkeys')} lede={t('hotkeys.hint')} />
+      <HotkeyEditor onError={toast} page />
+    {:else if tab === 'privacy'}
+      <PageHead title={t('settings.privacy')} lede={t('page.privacy')} />
       {#if flags}
         <section>
-          <h3>{t('privacy.title')}</h3>
           <label class="row">
             <input
               type="checkbox"
@@ -277,9 +285,8 @@
         </section>
       {/if}
     {:else if tab === 'about'}
+      <PageHead title={t('settings.about')} lede={version ? `Interview Helper · ${t('about.version', { version })}` : 'Interview Helper'} />
       <section class="about">
-        <h2>Interview Helper</h2>
-        {#if version}<p class="hint">{t('about.version', { version })}</p>{/if}
         <h3>{t('about.privacy_title')}</h3>
         <p>{t('about.privacy')}</p>
         <p>{t('about.invisible')}</p>
@@ -396,11 +403,6 @@
     color: var(--muted);
     font-size: 12px;
     word-break: break-all;
-  }
-  .about h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
   }
   .about p {
     margin: 0;

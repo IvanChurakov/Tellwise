@@ -29,7 +29,7 @@
   }: {
     interview: Interview
     onError: (msg: string) => void
-    onSection: (section: 'keys' | 'audio') => void
+    onSection: (section: 'models' | 'audio') => void
     onPractice: (plan: PracticePlan) => void
   } = $props()
 
@@ -153,7 +153,7 @@
       <button class="primary" disabled={!total || busy} onclick={start}><Icon name="mic" size={16} />{busy ? t('practice.preparing') : t('practice.start')}</button>
       <span class="note">
         {#if !hasKey}
-          {t('practice.hint_no_key')} <button class="link" onclick={() => onSection('keys')}>{t('preflight.fix_key')}</button>
+          {t('practice.hint_no_key')} <button class="link" onclick={() => onSection('models')}>{t('preflight.fix_key')}</button>
         {:else if total}
           {t('practice.hint', { n: total, usd: (total * USD_PER_ANSWER).toFixed(2) })}
         {/if}
