@@ -47,6 +47,8 @@ pub struct SavedAnswer {
 #[serde(default)]
 pub struct SessionCard {
     pub id: String,
+    #[serde(default)]
+    pub kind: crate::interviews::Kind,
     pub company: String,
     pub role: String,
     pub stage: Stage,
@@ -54,7 +56,7 @@ pub struct SessionCard {
 
 impl From<&Interview> for SessionCard {
     fn from(i: &Interview) -> Self {
-        Self { id: i.id.clone(), company: i.company.clone(), role: i.role.clone(), stage: i.stage }
+        Self { id: i.id.clone(), kind: i.kind, company: i.company.clone(), role: i.role.clone(), stage: i.stage }
     }
 }
 
@@ -70,6 +72,8 @@ pub struct Session {
     pub letter: String,
     /// Questions came from the app, not from an interviewer (see `crate::practice`).
     pub practice: bool,
+    /// What a work meeting decided (see `crate::debrief`).
+    pub meeting: Option<crate::debrief::MeetingSummary>,
 }
 
 impl Session {

@@ -73,7 +73,7 @@ let stories = params.get('stories') === 'none' ? [] : [
   story('s3', 'Онбординг двох джунів', ['команда'], ''),
 ]
 const card = (id: string, company: string, role: string, stage: string, at: string | null, extra = {}) => ({
-  id, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '',
+  id, kind: 'interview' as 'interview' | 'meeting', no_reminder: false, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '',
   prep: [] as Question[], sheet: { facts: '', stories: [] as string[] }, ...extra,
 })
 // ?interviews=none shows the first-launch screen.
@@ -94,6 +94,7 @@ const interviews = {
           card('c', 'Initech', 'Platform Engineer', 'system_design', localAt(3, '16:00')),
           card('d', 'Umbrella', 'Go Developer', 'technical', null),
           card('e', 'Hooli', 'Rust Developer', 'final', localAt(-5, '12:00')),
+          card('m', 'Sync: міграція білінгу', 'Оля, Марко, я', 'other', localAt(0, '23:50'), { kind: 'meeting' as const, notes: '1. Статус перемикання\n2. Дублікати' }),
         ],
 }
 type Card = (typeof interviews.interviews)[number]
@@ -122,8 +123,8 @@ const interviewCommands: Record<string, (args: Record<string, unknown>) => unkno
     editCard(interviewId, (c) => ({ prep: c.prep.map((x) => (x.id === (question as Question).id ? (question as Question) : x)) })),
   delete_question: ({ interviewId, questionId }) => editCard(interviewId, (c) => ({ prep: c.prep.filter((x) => x.id !== questionId) })),
   save_sheet: ({ interviewId, sheet }) => editCard(interviewId, () => ({ sheet: sheet as Card['sheet'] })),
-  new_interview: () => {
-    const fresh = card(`n${Date.now()}`, '', '', 'technical', null) as Card
+  new_interview: ({ kind }) => {
+    const fresh = { ...card(`n${Date.now()}`, '', '', 'technical', null), kind: (kind ?? 'interview') as 'interview' | 'meeting' } as Card
     interviews.interviews = [...interviews.interviews, fresh]
     return fresh
   },
@@ -146,7 +147,7 @@ const interviewCommands: Record<string, (args: Record<string, unknown>) => unkno
   },
 }
 
-const sessionCard = (id: string, company: string, stage: string) => ({ id, company, role: 'Senior Rust Engineer', stage })
+const sessionCard = (id: string, company: string, stage: string, kind = 'interview') => ({ id, kind, company, role: 'Senior Rust Engineer', stage })
 const talk = (startedMs: number) =>
   (
     [
@@ -171,6 +172,7 @@ const debrief = () => ({
 })
 const saved = (id: string, startedMs: number, cardInfo: ReturnType<typeof sessionCard> | null, done: boolean) => ({
   id, card: cardInfo, lines: talk(startedMs), answers: [] as unknown[], debrief: done ? debrief() : null as ReturnType<typeof debrief> | null, letter: '',
+  meeting: cardInfo?.kind === 'meeting' && done ? { decisions: ['Перемикаємо по 10 % на день з понеділка.', 'Стару чергу тримаємо ще два тижні.'], tasks: [{ who: 'Марко', what: 'дедуплікація за ID повідомлення', due: 'до 23 груд.' }, { who: 'я', what: 'дашборд затримок', due: '' }], open: ['Що робити з подіями під час відкату?'], lines: 6 } : null,
   started_ms: startedMs, ended_ms: startedMs + 2509_000, stats: { my_share: 58, questions: 3, longest_answer_ms: 190_000 }, practice: id === '0',
 })
 // ?sessions=none shows the empty screen, &history=off the one that explains it.
@@ -178,6 +180,7 @@ let sessions = params.get('sessions') === 'none' ? [] : [
   saved('0', now - 3600_000, sessionCard('a', 'Acme', 'technical'), true),
   saved('3', now - 3 * 3600_000, sessionCard('a', 'Acme', 'technical'), !params.has('fresh')),
   saved('2', now - 26 * 3600_000, null, false),
+  saved('m1', now - 5 * 3600_000, sessionCard('m', 'Sync: міграція білінгу', 'other', 'meeting'), true),
   saved('1', now - 12 * 86_400_000, sessionCard('gone', 'Globex', 'hr'), true),
 ]
 const summaries = () => sessions.map((s) => ({ id: s.id, started_ms: s.started_ms, ended_ms: s.ended_ms, card: s.card, conclusion: s.debrief?.summary ?? null, practice: s.practice }))
@@ -360,7 +363,7 @@ const responses: Record<string, unknown> = {
     opacity_up: params.has('altgr') ? 'Ctrl+Alt+=' : 'Ctrl+Alt+Shift+0', opacity_down: 'Ctrl+Alt+Shift+9', next_preset: 'Ctrl+Alt+Shift+M', prev_preset: '',
     camera_line: 'Ctrl+Alt+Shift+H', toggle_pause: 'Ctrl+Alt+Shift+V', clear_session: 'Ctrl+Alt+Shift+Backspace', prev_answer: 'Ctrl+Alt+Shift+PageUp', next_answer: 'Ctrl+Alt+Shift+PageDown',
   },
-  get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
+  get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true, remind_mins: 10 },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
   check_api_key: { status: params.get('key') === 'bad' ? 'invalid' : 'ok' },
 }
@@ -419,6 +422,18 @@ const answer =
         .filter(([, accel]) => accel === 'Ctrl+Alt+=')
         .map(([action]) => ({ action, layout: 'Italiano (Italia)', typed: ']', instead: 'Ctrl+Alt+Shift+B' }))
     }
+    if (cmd === 'read_invite')
+      return { summary: 'Interview: Acme — Senior Backend Engineer', company: 'Acme', role: 'Senior Backend Engineer', stage: 'technical', at: '2026-12-22T15:00', minutes: 60, link: 'https://meet.google.com/abc-defg-hij', notes: 'Технічна співбесіда з Олею (Team Lead) і Марком. Будьте готові до live coding.' }
+    if (cmd === 'get_bank') return bank
+    if (cmd === 'mark_known') {
+      bank = bank.map((b) => (b.key === args.key ? { ...b, state: 'known', due: false, level: 4, due_ms: Date.now() + 30 * 86_400_000 } : b))
+      emit('bank://changed', null)
+      return null
+    }
+    if (cmd === 'read_backup') return { cards: 5, cards_here: 2, questions: 86, stories: 7, profile: true, styles: 4, settings: true, sessions: 0, parts: { cards: true, me: true, styles: true, history: false } }
+    if (cmd === 'export_backup') return 'C:\\Users\\you\\Documents\\Interview Helper\\interview-helper-2026-12-19.ihbackup'
+    if (cmd === 'summarise_meeting' || cmd === 'meeting_markdown_of') return cmd === 'summarise_meeting' ? 0.01 : '# Sync'
+    if (cmd === 'save_meeting_summary') return 'C:\\Users\\you\\Documents\\meeting.md'
     if (cmd === 'answer_prepared') {
       const items = [['А що, якщо Redis упаде?', 'Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.']]
       const [q, a] = items[0]
@@ -517,6 +532,14 @@ const answer =
   },
 }
 
+const DAY = 86_400_000
+let bank = [
+  { key: 'k1', question: 'Розкажіть про конфлікт у команді', topic: 'experience', card_id: 'a', card: 'Acme', best: 'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу…', best_is_mine: true, attempts: [{ at_ms: now - 4 * DAY, strong: false, gist: 'бракує результату в цифрах', source: 'call' }, { at_ms: now - DAY, strong: true, gist: 'STAR повний', source: 'practice' }], level: 0, due_ms: now - 1000, state: 'learning', due: true },
+  { key: 'k2', question: 'Чим Kafka відрізняється від RabbitMQ?', topic: 'technical', card_id: 'a', card: 'Acme', best: 'Kafka — журнал подій, RabbitMQ — черга повідомлень…', best_is_mine: false, attempts: [{ at_ms: now - 2 * DAY, strong: false, gist: 'плутав гарантії доставки', source: 'practice' }], level: 0, due_ms: now - 1000, state: 'weak', due: true },
+  { key: 'k3', question: 'Ваша найбільша помилка', topic: 'experience', card_id: 'b', card: 'Globex', best: 'Колись я викотив міграцію без плану відкату…', best_is_mine: true, attempts: [{ at_ms: now - 10 * DAY, strong: true, gist: 'чесно й з висновком', source: 'practice' }], level: 4, due_ms: now + 9 * DAY, state: 'known', due: false },
+  { key: 'k4', question: 'Чому ви йдете з поточної роботи?', topic: 'company', card_id: 'b', card: 'Globex', best: 'Чернетка: шукаю більше відповідальності за архітектуру.', best_is_mine: false, attempts: [], level: 0, due_ms: null, state: 'new', due: false },
+]
+
 // For trying events by hand from the console: __emit('answer://start', {...}).
 ;(window as unknown as Record<string, unknown>).__emit = emit
 
@@ -566,6 +589,8 @@ setTimeout(() => {
     emit('answer://delta', { id: 4, text: '**Один лічильник на всіх.** Тримаю його в Redis.' })
     emit('answer://done', { id: 4, stop_reason: 'end_turn', stopped: false, usage: {} })
   }
+  // ?reminder: a card's time is near.
+  if (params.has('reminder')) emit('reminder://due', { id: 'a', title: 'Acme, Технічна', time: '15:00', link: 'https://meet.google.com/abc-defg-hij', minutes: 10 })
   if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })
   if (params.has('warn')) {
     emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })

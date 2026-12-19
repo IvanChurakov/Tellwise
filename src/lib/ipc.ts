@@ -345,6 +345,8 @@ export interface AppFlags {
   history_dir: string
   autostart: boolean
   open_main_on_start: boolean
+  /** Minutes before a card's time to remind; 0: never. */
+  remind_mins: number
 }
 export type HotkeyMap = Record<
   | 'toggle_visibility'
@@ -382,6 +384,27 @@ export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_histo
 export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
 export const deleteAllData = () => invoke<void>('delete_all_data')
 /** Opens (or focuses) the main window, optionally on one of its settings sections. */
+// ---- moving to another computer ----
+export interface BackupParts {
+  cards: boolean
+  me: boolean
+  styles: boolean
+  history: boolean
+}
+export interface BackupContents {
+  cards: number
+  cards_here: number
+  questions: number
+  stories: number
+  profile: boolean
+  styles: number
+  settings: boolean
+  sessions: number
+  parts: BackupParts
+}
+export const exportBackup = (parts: BackupParts) => invoke<string>('export_backup', { parts })
+export const readBackup = (text: string) => invoke<BackupContents>('read_backup', { text })
+export const importBackup = (text: string, mode: 'merge' | 'replace') => invoke<void>('import_backup', { text, mode })
 export const toggleCameraLine = () => invoke<void>('toggle_camera_line')
 export const countFillers = (text: string) => invoke<{ word: string; count: number }[]>('count_fillers', { text })
 export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | 'models' | null = null) => invoke<void>('open_main', { section })
@@ -548,6 +571,10 @@ export type Stage = 'hr' | 'technical' | 'behavioral' | 'system_design' | 'final
 export const STAGES: Stage[] = ['hr', 'technical', 'behavioral', 'system_design', 'final', 'other']
 export interface Interview {
   id: string
+  /** A work meeting: company is its title, role the participants, notes the agenda. */
+  kind: 'interview' | 'meeting'
+  /** No reminder before its time. */
+  no_reminder: boolean
   company: string
   role: string
   stage: Stage
@@ -586,7 +613,28 @@ export interface Sheet {
   stories: string[]
 }
 export const getInterviews = () => invoke<Interviews>('get_interviews')
-export const newInterview = () => invoke<Interview>('new_interview')
+export const newInterview = (kind: 'interview' | 'meeting' = 'interview') => invoke<Interview>('new_interview', { kind })
+export interface Invite {
+  summary: string
+  company: string
+  role: string
+  stage: Stage
+  at: string | null
+  minutes: number | null
+  link: string | null
+  notes: string
+}
+export const readInvite = (text: string) => invoke<Invite>('read_invite', { text })
+export const setRemindMins = (minutes: number) => invoke<void>('set_remind_mins', { minutes })
+export interface ReminderDue {
+  id: string
+  title: string
+  time: string
+  link: string | null
+  minutes: number
+}
+export const onReminder = (cb: (d: ReminderDue) => void) => listen<ReminderDue>('reminder://due', (e) => cb(e.payload))
+export const openCheck = (id: string) => invoke<void>('open_check', { id })
 /** Saves the form; questions and the cheat sheet have their own commands below. */
 export const saveInterview = (interview: Interview) => invoke<void>('save_interview', { interview })
 export const deleteInterview = (id: string) => invoke<void>('delete_interview', { id })
@@ -640,6 +688,7 @@ export const onAnswerSource = (cb: (s: { id: number; title: string }) => void) =
 
 export interface SessionCard {
   id: string
+  kind?: 'interview' | 'meeting'
   company: string
   role: string
   stage: Stage
@@ -674,12 +723,39 @@ export interface Debrief {
   /** How many lines it covered. */
   lines: number
 }
+export interface MeetingSummary {
+  decisions: string[]
+  tasks: { who: string; what: string; due: string }[]
+  open: string[]
+  lines: number
+}
+export interface BankItem {
+  key: string
+  question: string
+  topic: Topic
+  card_id: string | null
+  card: string
+  best: string
+  best_is_mine: boolean
+  attempts: { at_ms: number; strong: boolean; gist: string; source: 'practice' | 'call' }[]
+  level: number
+  due_ms: number | null
+  state: 'new' | 'weak' | 'learning' | 'known'
+  due: boolean
+}
+export const getBank = () => invoke<BankItem[]>('get_bank')
+export const markKnown = (key: string, question: string, topic: Topic) => invoke<void>('mark_known', { key, question, topic })
+export const onBank = (cb: () => void) => listen('bank://changed', () => cb())
+export const summariseMeeting = (id: string) => invoke<number>('summarise_meeting', { id })
+export const meetingMarkdown = (id: string) => invoke<string>('meeting_markdown_of', { id })
+export const saveMeetingSummary = (id: string) => invoke<string>('save_meeting_summary', { id })
 export interface SavedSession {
   id: string
   card: SessionCard | null
   lines: { speaker: Speaker; text: string; at_ms: number }[]
   answers: { at_ms: number; preset: string; question: string | null; text: string }[]
   debrief: Debrief | null
+  meeting: MeetingSummary | null
   letter: string
   started_ms: number
   ended_ms: number

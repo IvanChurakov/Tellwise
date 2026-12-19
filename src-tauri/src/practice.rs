@@ -718,6 +718,21 @@ pub async fn practice_review(app: AppHandle, question: String) -> Result<Reviewe
         }
     });
     save(&app);
+    let company = card(&app, &card_id).map(|c| c.company.trim().to_owned()).unwrap_or_default();
+    crate::bank::record(
+        &app,
+        vec![crate::bank::Result {
+            question: attempt.item.question.clone(),
+            topic: attempt.item.topic,
+            card_id: Some(card_id),
+            card: company,
+            strong: review.strong,
+            gist: review.gist.clone(),
+            said: attempt.heard.text.clone(),
+            better: review.better.clone(),
+            source: crate::bank::Source::Practice,
+        }],
+    );
     Ok(Reviewed { review, usd })
 }
 

@@ -69,6 +69,69 @@ struct RawDebrief {
     agreed: Vec<String>,
 }
 
+/// What a work meeting came to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingSummary {
+    pub decisions: Vec<String>,
+    pub tasks: Vec<MeetingTask>,
+    pub open: Vec<String>,
+    /// How many lines it covered.
+    pub lines: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingTask {
+    /// Empty: nobody was named.
+    pub who: String,
+    pub what: String,
+    /// As it was said ("by Friday"), or empty.
+    pub due: String,
+}
+
+fn meeting_schema() -> Value {
+    let text = json!({ "type": "string" });
+    let list = json!({ "type": "array", "items": { "type": "string" } });
+    let task = object(json!({ "who": text, "what": text, "due": text }));
+    object(json!({ "decisions": list, "tasks": { "type": "array", "items": task }, "open": list }))
+}
+
+fn build_meeting_request(card: Option<&Interview>, lines: &[Line]) -> Value {
+    let me = i18n::t("speaker.me");
+    let system = context(i18n::tf("prompt.meeting_system", &[("me", &me)]), &Profile::default(), &[], card);
+    let task = i18n::tf("prompt.meeting_task", &[("me", &me), ("transcript", &numbered(lines))]);
+    request(system, Vec::new(), task, meeting_schema(), 4_000)
+}
+
+/// The summary as Markdown, to paste into notes or a chat.
+pub fn meeting_markdown(title: &str, when: &str, s: &MeetingSummary) -> String {
+    let mut out = format!("# {title}\n{when}\n");
+    let mut section = |name: &str, items: Vec<String>| {
+        if !items.is_empty() {
+            out.push_str(&format!("\n## {name}\n"));
+            for item in items {
+                out.push_str(&item);
+                out.push('\n');
+            }
+        }
+    };
+    section(&i18n::t("meeting.decisions"), s.decisions.iter().map(|d| format!("- {d}")).collect());
+    section(
+        &i18n::t("meeting.tasks"),
+        s.tasks
+            .iter()
+            .map(|t| {
+                let who = if t.who.trim().is_empty() { String::new() } else { format!("**{}** — ", t.who.trim()) };
+                let due = if t.due.trim().is_empty() { String::new() } else { format!(" ({})", t.due.trim()) };
+                format!("- [ ] {who}{}{due}", t.what.trim())
+            })
+            .collect(),
+    );
+    section(&i18n::t("meeting.open"), s.open.iter().map(|q| format!("- {q}")).collect());
+    out
+}
+
 #[derive(Debug, Deserialize)]
 struct RawLetter {
     letter: String,
@@ -209,6 +272,25 @@ pub async fn debrief_session(app: AppHandle, id: String) -> Result<f64, String> 
     );
     let (raw, usd) = ask_json::<RawDebrief>(&app, &body).await?;
     let debrief = resolve(raw, &session.lines);
+    if !session.practice {
+        let card = session.card.as_ref();
+        let results = debrief
+            .weak
+            .iter()
+            .map(|w| crate::bank::Result {
+                question: w.question.clone(),
+                topic: w.topic,
+                card_id: card.map(|c| c.id.clone()),
+                card: card.map(|c| c.company.trim().to_owned()).unwrap_or_default(),
+                strong: false,
+                gist: w.issue.clone(),
+                said: w.quote.clone(),
+                better: w.answer.clone(),
+                source: crate::bank::Source::Call,
+            })
+            .collect();
+        crate::bank::record(&app, results);
+    }
     app.state::<Recorder>().edit(&id, |s| s.debrief = Some(debrief))?;
     history::emit(&app);
     Ok(usd)
@@ -223,6 +305,44 @@ pub async fn write_letter(app: AppHandle, id: String, language: SttLanguage) -> 
     let letter = raw.letter.trim().to_owned();
     app.state::<Recorder>().edit(&id, |s| s.letter = letter.clone())?;
     Ok(letter)
+}
+
+/// Writes what a work meeting decided into the conversation; returns what it cost, in USD.
+#[tauri::command]
+pub async fn summarise_meeting(app: AppHandle, id: String) -> Result<f64, String> {
+    ensure_model(&app)?;
+    let session = app.state::<Recorder>().load(&id)?;
+    if session.lines.is_empty() {
+        return Err(i18n::t("export.err_empty"));
+    }
+    let body = build_meeting_request(card_of(&app, &session).as_ref(), &session.lines);
+    let (mut summary, usd) = ask_json::<MeetingSummary>(&app, &body).await?;
+    summary.lines = session.lines.len();
+    app.state::<Recorder>().edit(&id, |s| s.meeting = Some(summary))?;
+    history::emit(&app);
+    Ok(usd)
+}
+
+fn meeting_text(session: &Session) -> Result<String, String> {
+    let summary = session.meeting.as_ref().ok_or_else(|| i18n::t("meeting.err_none"))?;
+    let title = session.card.as_ref().map(|c| c.company.trim()).filter(|t| !t.is_empty()).unwrap_or_default().to_owned();
+    let when = local(session.started_ms()).format("%Y-%m-%d %H:%M").to_string();
+    Ok(meeting_markdown(if title.is_empty() { &when } else { &title }, &when, summary))
+}
+
+/// The meeting summary as Markdown, for copying.
+#[tauri::command]
+pub fn meeting_markdown_of(app: AppHandle, id: String) -> Result<String, String> {
+    meeting_text(&app.state::<Recorder>().load(&id)?)
+}
+
+/// Saves the meeting summary as a Markdown file and shows it in Explorer.
+#[tauri::command]
+pub fn save_meeting_summary(app: AppHandle, id: String) -> Result<String, String> {
+    let session = app.state::<Recorder>().load(&id)?;
+    let text = meeting_text(&session)?;
+    let name = format!("meeting-{}.md", local(session.started_ms()).format("%Y-%m-%d_%H-%M"));
+    crate::export::write_file(&app, &name, &text)
 }
 
 /// Puts the better answer into the card's questions.
@@ -329,5 +449,22 @@ mod tests {
         let w = Weak { question: "Q".into(), ..Default::default() };
         assert!(as_question(&w).needs_story);
         assert!(!as_question(&Weak { answer: "A".into(), ..w }).needs_story);
+    }
+
+    #[test]
+    fn meeting_summary_reads_as_markdown_with_owners_and_dates() {
+        let s = MeetingSummary {
+            decisions: vec!["Перемикаємо по 10 %".into()],
+            tasks: vec![MeetingTask { who: "Марко".into(), what: "дедуплікація".into(), due: "до 23 груд.".into() }, MeetingTask { what: "графік".into(), ..Default::default() }],
+            open: Vec::new(),
+            lines: 3,
+        };
+        let md = meeting_markdown("Sync", "2026-12-19 16:30", &s);
+        assert!(md.starts_with("# Sync\n2026-12-19 16:30\n"));
+        assert!(md.contains("- Перемикаємо по 10 %"));
+        assert!(md.contains("- [ ] **Марко** — дедуплікація (до 23 груд.)\n- [ ] графік\n"));
+        assert!(!md.contains(&i18n::t("meeting.open")), "empty parts are left out");
+        let body = build_meeting_request(None, &[]);
+        assert!(body["output_config"]["format"]["schema"]["properties"]["tasks"].is_object());
     }
 }

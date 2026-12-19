@@ -10,7 +10,7 @@ const story = (id: string, short: string): Story => ({
   id, title: `Story ${id}`, tags: [], situation: '', task: '', action: '', result: '', short,
 })
 const card = (patch: Partial<Interview>): Interview => ({
-  id: 'a', company: 'Acme', role: '', stage: 'technical', at: null, preset_id: null, language_them: 'auto', job: '', notes: '',
+  id: 'a', kind: 'interview', no_reminder: false, company: 'Acme', role: '', stage: 'technical', at: null, preset_id: null, language_them: 'auto', job: '', notes: '',
   questions: '', prep: [], sheet: { facts: '', stories: [] }, ...patch,
 })
 

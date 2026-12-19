@@ -1,5 +1,7 @@
 mod ahead;
 mod answer;
+mod backup;
+mod bank;
 mod autostart;
 mod audio;
 mod audio_test;
@@ -12,6 +14,7 @@ mod export;
 mod geometry;
 mod history;
 mod i18n;
+mod ics;
 mod interviews;
 mod hotkeys;
 mod tray;
@@ -23,6 +26,7 @@ mod overlay;
 mod practice;
 mod prep;
 mod presets;
+mod reminder;
 mod privacy;
 mod profile;
 mod readiness;
@@ -69,6 +73,7 @@ pub fn run() {
         .manage(profile)
         .manage(interviews)
         .manage(stories::StoryStore::load())
+        .manage(bank::BankStore::load())
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
         .manage(audio_test::AudioTest::default())
@@ -149,6 +154,17 @@ pub fn run() {
             answer::ask,
             answer::regenerate_answer,
             answer::answer_prepared,
+            backup::export_backup,
+            backup::read_backup,
+            backup::import_backup,
+            ics::read_invite,
+            reminder::open_check,
+            debrief::summarise_meeting,
+            bank::get_bank,
+            bank::mark_known,
+            debrief::meeting_markdown_of,
+            debrief::save_meeting_summary,
+            overlay::set_remind_mins,
             export::export_session,
             export::export_saved_session,
             history::list_sessions,

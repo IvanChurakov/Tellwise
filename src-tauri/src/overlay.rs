@@ -184,6 +184,7 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         log::warn!("tray icon: {e}");
     }
 
+    crate::reminder::start(app);
     let warnings = hotkeys::register_all(app, &loaded.hotkeys);
     for w in &warnings {
         log::warn!("{w}");
@@ -787,6 +788,7 @@ pub struct AppFlags {
     pub history_dir: String,
     pub autostart: bool,
     pub open_main_on_start: bool,
+    pub remind_mins: u32,
 }
 
 #[tauri::command]
@@ -798,6 +800,24 @@ pub fn get_app_flags(state: State<'_, AppState>) -> AppFlags {
         history_dir: crate::history::sessions_dir().to_string_lossy().into_owned(),
         autostart: crate::autostart::is_enabled(),
         open_main_on_start: s.open_main_on_start,
+        remind_mins: s.remind_mins,
+    }
+}
+
+#[tauri::command]
+pub fn set_remind_mins(app: AppHandle, minutes: u32) {
+    lock(&app.state::<AppState>().settings).remind_mins = minutes.min(120);
+    persist(&app);
+}
+
+/// A reminder is due: the overlay comes up (without taking the keyboard) to show it.
+pub fn show_for_reminder(app: &AppHandle) {
+    let Some(window) = overlay_window(app) else { return };
+    if !window.is_visible().unwrap_or(true) {
+        ensure_on_screen(&window);
+        if let Err(e) = show_without_stealing_focus(app, &window) {
+            log::warn!("reminder: {e}");
+        }
     }
 }
 

@@ -23,6 +23,7 @@
   } from '../ipc'
   import { pushInfo } from '../Toasts.svelte'
   import Icon from '../Icon.svelte'
+  import MeetingSummary from './MeetingSummary.svelte'
   import LetterEditor from './LetterEditor.svelte'
   import { highlight } from './history'
   import { span } from './sessionText'
@@ -45,8 +46,11 @@
   } = $props()
 
   // Nobody to thank after a practice.
-  const TABS = $derived(summary.practice ? (['debrief', 'transcript'] as const) : (['debrief', 'transcript', 'letter'] as const))
-  let tab = $state<'debrief' | 'transcript' | 'letter'>(untrack(() => (query ? 'transcript' : 'debrief')))
+  const meeting = $derived(summary.card?.kind === 'meeting')
+  const TABS = $derived(
+    meeting ? (['summary', 'transcript'] as const) : summary.practice ? (['debrief', 'transcript'] as const) : (['debrief', 'transcript', 'letter'] as const),
+  )
+  let tab = $state<'debrief' | 'summary' | 'transcript' | 'letter'>(untrack(() => (query ? 'transcript' : summary.card?.kind === 'meeting' ? 'summary' : 'debrief')))
   let session = $state<SavedSession | null>(null)
   let find = $state(untrack(() => query))
   /** Line the debrief pointed at. */
@@ -125,7 +129,7 @@
   <div>
     <h1>{summary.card ? summary.card.company.trim() || t('interview.untitled') : t('interview.no_card')}</h1>
     <p class="meta">
-      {summary.card ? [summary.practice ? t('hist.practice') : t(`stage.${summary.card.stage}`), summary.card.role.trim()].filter(Boolean).join(', ') : t('hist.no_card')}
+      {summary.card ? [summary.practice ? t('hist.practice') : meeting ? t('interview.meeting') : t(`stage.${summary.card.stage}`), summary.card.role.trim()].filter(Boolean).join(', ') : t('hist.no_card')}
       <span class="when">{when}, {span(summary.ended_ms - summary.started_ms)}</span>
     </p>
   </div>
@@ -145,7 +149,9 @@
   {/each}
 </div>
 
-{#if session && tab === 'debrief'}
+{#if session && tab === 'summary'}
+  <MeetingSummary id={summary.id} summary={session.meeting} lines={session.lines.length} {hasKey} {onKeys} {onError} onChanged={load} />
+{:else if session && tab === 'debrief'}
   {#if !debrief}
     <div class="todo">
       <h2 class="big">{t('hist.debrief_title')}</h2>

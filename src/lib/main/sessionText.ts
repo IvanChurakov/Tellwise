@@ -6,7 +6,8 @@ import { spanParts } from './history'
 /** "Acme, Технічна", "Acme, Тренування", or "Без картки". */
 export function title({ card, practice }: SessionSummary): string {
   if (!card) return t('interview.no_card')
-  return `${card.company.trim() || t('interview.untitled')}, ${practice ? t('hist.practice') : t(`stage.${card.stage}`)}`
+  const kind = practice ? t('hist.practice') : card.kind === 'meeting' ? t('interview.meeting') : t(`stage.${card.stage}`)
+  return `${card.company.trim() || t('interview.untitled')}, ${kind}`
 }
 
 /** "47 хв", "1 год 5 хв"; with seconds for short spans when `exact`. */

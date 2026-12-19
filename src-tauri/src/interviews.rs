@@ -57,10 +57,23 @@ impl Stage {
     }
 }
 
+/// What a card is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Interview,
+    /// A work meeting: title, participants and agenda; no preparation or practice.
+    Meeting,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Interview {
     pub id: String,
+    pub kind: Kind,
+    /// No reminder before its time.
+    pub no_reminder: bool,
     pub company: String,
     pub role: String,
     pub stage: Stage,
@@ -97,6 +110,9 @@ impl Interview {
             return None;
         }
         let me = i18n::t("speaker.me");
+        if self.kind == Kind::Meeting {
+            return self.meeting_text(&me);
+        }
         let mut lines = Vec::new();
         for (key, value) in [("interview.company", &self.company), ("interview.role", &self.role)] {
             if !value.trim().is_empty() {
@@ -115,6 +131,18 @@ impl Interview {
             }
         }
         Some(format!("{}\n<interview>\n{body}\n</interview>", i18n::tf("prompt.interview_intro", &[("me", &me)])))
+    }
+
+    /// A meeting for a system prompt: company holds the title, role the participants and notes
+    /// the agenda.
+    fn meeting_text(&self, me: &str) -> Option<String> {
+        let mut body = Vec::new();
+        for (key, value) in [("meeting.title", &self.company), ("meeting.people", &self.role), ("meeting.agenda", &self.notes)] {
+            if !value.trim().is_empty() {
+                body.push(format!("## {}\n{}", i18n::t(key), value.trim()));
+            }
+        }
+        (!body.is_empty()).then(|| format!("{}\n<meeting>\n{}\n</meeting>", i18n::tf("prompt.meeting_intro", &[("me", &me)]), body.join("\n\n")))
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -300,9 +328,10 @@ pub fn get_interviews(store: tauri::State<'_, InterviewStore>) -> Interviews {
 
 /// Adds an empty card with the preset and language in use now.
 #[tauri::command]
-pub fn new_interview(app: AppHandle) -> Result<Interview, String> {
+pub fn new_interview(app: AppHandle, kind: Option<Kind>) -> Result<Interview, String> {
     let card = Interview {
         id: crate::presets::new_id(),
+        kind: kind.unwrap_or_default(),
         preset_id: Some(crate::answer::active_preset_id(&app)),
         language_them: crate::session::language_them(&app),
         ..Default::default()
@@ -464,5 +493,14 @@ mod tests {
         });
         assert!(failed.is_err());
         assert_eq!(store.snapshot(), before);
+    }
+
+    #[test]
+    fn a_meeting_tells_the_model_its_title_people_and_agenda() {
+        let m = Interview { kind: Kind::Meeting, company: "Sync".into(), role: "Оля, Марко".into(), notes: "1. Статус".into(), ..Default::default() };
+        let text = m.card_text().unwrap();
+        assert!(text.contains("<meeting>") && text.contains("Sync") && text.contains("Оля, Марко") && text.contains("1. Статус"));
+        assert!(!text.contains("<interview>"));
+        assert!(Interview { kind: Kind::Meeting, ..Default::default() }.card_text().is_none());
     }
 }

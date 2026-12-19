@@ -42,6 +42,7 @@
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
   import AfterCall from './lib/overlay/AfterCall.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
+  import ReminderBanner from './lib/overlay/ReminderBanner.svelte'
   import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
   import Icon from './lib/Icon.svelte'
   import QuitDialog, { showQuit } from './lib/QuitDialog.svelte'
@@ -209,6 +210,7 @@
   {#if !overlay.camera_line}
   <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
+  <ReminderBanner onError={toast} />
   {/if}
 
   {#if !overlay.camera_line}<Toasts />{/if}

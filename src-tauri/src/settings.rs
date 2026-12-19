@@ -300,6 +300,8 @@ pub struct Settings {
     pub show_tray: bool,
     /// Save transcripts and answers to `sessions\*.md` (off by default).
     pub save_history: bool,
+    /// Minutes before a card's time to remind; 0: never.
+    pub remind_mins: u32,
     pub hotkeys: HotkeyMap,
     pub audio: AudioSettings,
     pub stt: SttSettings,
@@ -324,6 +326,7 @@ impl Default for Settings {
             layout: LayoutSettings::default(),
             show_tray: false,
             save_history: false,
+            remind_mins: 10,
             hotkeys: HotkeyMap::default(),
             audio: AudioSettings::default(),
             stt: SttSettings::default(),

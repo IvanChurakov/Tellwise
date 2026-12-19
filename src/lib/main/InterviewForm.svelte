@@ -14,6 +14,7 @@
     type PresetsSnapshot,
     STT_LANGUAGES,
     getAudioConfig,
+    getAppFlags,
   } from '../ipc'
 
   let {
@@ -30,11 +31,16 @@
 
   /** The languages "Auto" picks among, for its label. */
   let autoNames = $state('uk/en/no')
+  let remindMins = $state(10)
+  getAppFlags()
+    .then((f) => (remindMins = f.remind_mins))
+    .catch(() => {})
   getAudioConfig()
     .then((c) => (autoNames = c.auto_languages.join('/')))
     .catch(() => {})
 
   let draft = $state<Interview>(untrack(() => ({ ...interview })))
+  const meeting = $derived(draft.kind === 'meeting')
   let confirming = $state(false)
   let company: HTMLInputElement | undefined = $state()
 
@@ -67,23 +73,31 @@
 <!-- Leaving a field saves at once, so closing the window loses nothing. -->
 <form oninput={saver.changed} onfocusout={saver.flush} onsubmit={(e) => e.preventDefault()}>
   <label>
-    {t('interview.company')}
+    {meeting ? t('meeting.title') : t('interview.company')}
     <input bind:this={company} bind:value={draft.company} />
   </label>
   <label>
-    {t('interview.role')}
-    <input bind:value={draft.role} />
+    {meeting ? t('meeting.people') : t('interview.role')}
+    <input bind:value={draft.role} placeholder={meeting ? t('meeting.people_ph') : ''} />
   </label>
-  <label>
-    {t('interview.stage')}
-    <select bind:value={draft.stage}>
-      {#each STAGES as s (s)}<option value={s}>{t(`stage.${s}`)}</option>{/each}
-    </select>
-  </label>
+  {#if !meeting}
+    <label>
+      {t('interview.stage')}
+      <select bind:value={draft.stage}>
+        {#each STAGES as s (s)}<option value={s}>{t(`stage.${s}`)}</option>{/each}
+      </select>
+    </label>
+  {/if}
   <label>
     {t('interview.at')}
     <input type="datetime-local" bind:value={() => draft.at ?? '', (v) => (draft.at = v || null)} />
   </label>
+  {#if draft.at}
+    <label class="check">
+      <input type="checkbox" bind:checked={() => !draft.no_reminder, (v) => (draft.no_reminder = !v)} />
+      <span>{remindMins ? t('interview.remind', { n: remindMins }) : t('interview.remind_off')}</span>
+    </label>
+  {/if}
   <label>
     {t('interview.preset')}
     <select bind:value={draft.preset_id}>
@@ -99,18 +113,26 @@
       {#each STT_LANGUAGES as l (l)}<option value={l}>{l === 'auto' ? t('interview.lang_auto', { langs: autoNames }) : t(`interview.lang_${l}`)}</option>{/each}
     </select>
   </label>
-  <label class="wide">
-    {t('interview.job')}
-    <textarea rows="5" placeholder={t('interview.job_ph')} bind:value={draft.job}></textarea>
-  </label>
-  <label>
-    {t('interview.notes')}
-    <textarea rows="4" placeholder={t('interview.notes_ph')} bind:value={draft.notes}></textarea>
-  </label>
-  <label>
-    {t('interview.questions')}
-    <textarea rows="4" placeholder={t('interview.questions_ph')} bind:value={draft.questions}></textarea>
-  </label>
+  {#if meeting}
+    <label class="wide">
+      {t('meeting.agenda')}
+      <textarea rows="5" placeholder={t('meeting.agenda_ph')} bind:value={draft.notes}></textarea>
+    </label>
+    <p class="wide hint">{t('meeting.hint')}</p>
+  {:else}
+    <label class="wide">
+      {t('interview.job')}
+      <textarea rows="5" placeholder={t('interview.job_ph')} bind:value={draft.job}></textarea>
+    </label>
+    <label>
+      {t('interview.notes')}
+      <textarea rows="4" placeholder={t('interview.notes_ph')} bind:value={draft.notes}></textarea>
+    </label>
+    <label>
+      {t('interview.questions')}
+      <textarea rows="4" placeholder={t('interview.questions_ph')} bind:value={draft.questions}></textarea>
+    </label>
+  {/if}
 </form>
 
 <div class="foot">
@@ -121,7 +143,7 @@
   {:else}
     <span class="state"></span>
     <SaveButton saved={saver.saved} onSave={saver.flush} />
-    <button type="button" onclick={duplicate}>{t('interview.duplicate')}</button>
+    {#if !meeting}<button type="button" onclick={duplicate}>{t('interview.duplicate')}</button>{/if}
     <button type="button" class="quiet" onclick={() => (confirming = true)}>{t('interview.delete')}</button>
   {/if}
 </div>
@@ -214,5 +236,22 @@
     border-color: var(--danger);
     background: var(--danger);
     color: #fff;
+  }
+  label.check input {
+    flex: none;
+    width: auto;
+  }
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    align-self: end;
+    min-height: 30px;
+    color: var(--text);
+  }
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
   }
 </style>

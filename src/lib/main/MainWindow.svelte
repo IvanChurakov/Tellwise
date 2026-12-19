@@ -17,6 +17,7 @@
     openOnboarding,
     onMainSection,
     setOpenMainOnStart,
+    setRemindMins,
     type AppFlags,
     type OverlayState,
     type PresetsSnapshot,
@@ -29,6 +30,8 @@
   import History from './History.svelte'
   import ModelBoard from './ModelBoard.svelte'
   import PageHead from './PageHead.svelte'
+  import Transfer from './Transfer.svelte'
+  import QuestionBank from './QuestionBank.svelte'
   import Practice from './Practice.svelte'
   import type { PracticePlan } from './PracticeSetup.svelte'
   import { getVersion } from '@tauri-apps/api/app'
@@ -40,7 +43,7 @@
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
-  const work = ['interviews', 'history', 'profile', 'stories', 'presets'] as const
+  const work = ['interviews', 'history', 'bank', 'profile', 'stories', 'presets'] as const
   const settings = ['general', 'models', 'audio', 'answers', 'screenshots', 'hotkeys', 'privacy', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
@@ -53,7 +56,10 @@
   let visible = $state(true)
   let openStory = $state<string | null>(null)
   let openSession = $state<string | null>(params.get('session'))
-  let openCard = $state<{ id: string; tab: 'questions' | 'practice' } | null>(null)
+  /** For interviews, `session` names a card to open on its pre-call check (a reminder). */
+  let openCard = $state<{ id: string; tab: 'start' | 'questions' | 'practice' } | null>(
+    asked === 'interviews' && params.get('session') ? { id: params.get('session')!, tab: 'start' } : null,
+  )
   /** Practice takes the whole window while it runs. */
   let practice = $state<PracticePlan | null>(null)
   let version = $state('')
@@ -86,7 +92,8 @@
         const s = tabFor(asked)
         if (!isTab(s)) return
         practice = null
-        openSession = session
+        if (s === 'interviews' && session) openCard = { id: session, tab: 'start' }
+        else openSession = session
         tab = s
       }),
       getCurrentWindow().onFocusChanged(({ payload: focused }) => {
@@ -143,7 +150,7 @@
     <button class="quit" onclick={() => run(requestQuit)}>{t('menu.quit')}</button>
   </nav>
 
-  <main class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history'}>
+  <main class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history' || tab === 'bank'}>
     <Toasts />
 
     {#if tab === 'interviews'}
@@ -174,6 +181,8 @@
             tab = 'interviews'
           }} />
       {/if}
+    {:else if tab === 'bank'}
+      <QuestionBank onError={toast} onPractice={(plan) => (practice = plan)} />
     {:else if tab === 'stories'}
       <Stories openId={openStory} onError={toast} onKeys={() => (tab = 'models')} />
     {:else if tab === 'general'}
@@ -224,6 +233,20 @@
             <span>{t('settings.autostart')}</span>
           </label>
           {#if flags.autostart}<p class="hint">{t('settings.autostart_hint', { key: hk('toggle_visibility') || '—' })}</p>{/if}
+          <label class="row">
+            <span>{t('settings.remind')}</span>
+            <select
+              value={flags.remind_mins}
+              onchange={(e) => {
+                const n = Number(e.currentTarget.value)
+                run(async () => {
+                  await setRemindMins(n)
+                  flags!.remind_mins = n
+                })
+              }}>
+              {#each [0, 5, 10, 15, 30] as n (n)}<option value={n}>{n ? t('settings.remind_mins', { n }) : t('settings.remind_never')}</option>{/each}
+            </select>
+          </label>
           <button class="rerun" onclick={() => run(openOnboarding)}>{t('wiz.rerun')}</button>
         </section>
       {/if}
@@ -284,6 +307,7 @@
           {/if}
         </section>
       {/if}
+      <Transfer onError={toast} />
     {:else if tab === 'about'}
       <PageHead title={t('settings.about')} lede={version ? `Interview Helper · ${t('about.version', { version })}` : 'Interview Helper'} />
       <section class="about">
