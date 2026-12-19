@@ -3,7 +3,7 @@
   export type SectionId =
     | 'budget'
     | 'window'
-    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'reading' | 'text' | 'shots'
+    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'reading' | 'speed' | 'text' | 'shots'
 </script>
 
 <script lang="ts">
@@ -377,6 +377,20 @@
         <kbd>{hk('camera_line') || t('reading.camera_none')}</kbd>
         <span class="label">— {t('reading.camera_hint')}</span>
       </p>
+    </section>
+  {/if}
+
+  {#if answer && has('speed')}
+    <section>
+      <h3>{t('speed.title')}</h3>
+      <label class="row top">
+        <input type="checkbox" checked={answer.opener} onchange={(e) => updateAnswer({ opener: e.currentTarget.checked })} />
+        <span>{t('speed.opener')}<small class="sub">{t('speed.opener_hint')}</small></span>
+      </label>
+      <label class="row top">
+        <input type="checkbox" checked={answer.ahead} onchange={(e) => updateAnswer({ ahead: e.currentTarget.checked })} />
+        <span>{t('speed.ahead')}<small class="sub">{t('speed.ahead_hint')}</small></span>
+      </label>
     </section>
   {/if}
 

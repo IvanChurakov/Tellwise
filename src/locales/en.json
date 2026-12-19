@@ -894,5 +894,21 @@
   "reading.back": "Put the window back",
   "reading.camera_empty": "The answer will appear here in large type.",
   "reading.talking": "You have been talking for {time}",
-  "reading.filler_tip": "“{word}” in what you are saying now: {n}"
+  "reading.filler_tip": "“{word}” in what you are saying now: {n}",
+  "prompt.opener": "Now write only the first sentence of the answer — one the user can start saying at once: the gist in plain words, with no lead-in like “Good question”. Only this sentence, nothing else.",
+  "prompt.ahead": "Here is the answer “{me}” has just given:\n{answer}\n\nPredict the 3 most likely follow-up questions “{them}” may ask next, and give a short answer for “{me}” to each (1–3 sentences to say aloud). Write in the language of the conversation, exactly in this form and nothing else:\nQ: question\nA: answer",
+  "answer.prepared_by": "prepared · {model}",
+  "answer.prepared_gone": "That prepared answer is gone: a new question came.",
+  "answer.opener": "Start with",
+  "answer.opener_tip": "The first sentence from a fast model ({model}) while the full answer is written.",
+  "answer.prepared": "Prepared ahead · shown at once",
+  "answer.fresh": "Fresh answer",
+  "answer.fresh_tip": "Ask the main model to write the answer anew",
+  "answer.ahead": "Follow-ups ready: {n}",
+  "answer.ahead_tip": "May be asked next. If they are, the answer shows at once; click to show it now.",
+  "speed.title": "Answer speed",
+  "speed.opener": "First line in a second",
+  "speed.opener_hint": "A small model (Haiku 5.5 or Gemini Flash-Lite, from a company already on the board) writes the first sentence at once while the main model prepares the full answer. About +$0.0003 per answer.",
+  "speed.ahead": "Answers ahead for likely follow-ups",
+  "speed.ahead_hint": "After each answer a small model quietly prepares 2–3 likely follow-ups with short answers. If the interviewer asks one of them, the answer appears instantly. About +$0.0006 per answer."
 }

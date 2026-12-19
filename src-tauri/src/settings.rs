@@ -248,11 +248,15 @@ pub struct AnswerSettings {
     pub pace_hint: bool,
     /// After how many seconds of the user's own speech it shows.
     pub pace_after_secs: u32,
+    /// A small model writes the first sentence while the answer is still coming.
+    pub opener: bool,
+    /// After each answer a small model prepares answers to likely follow-up questions.
+    pub ahead: bool,
 }
 
 impl Default for AnswerSettings {
     fn default() -> Self {
-        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true, key_banner: true, follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120 }
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true, key_banner: true, follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120, opener: true, ahead: false }
     }
 }
 

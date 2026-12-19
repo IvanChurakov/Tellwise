@@ -2,13 +2,20 @@
 //! interviewer finished a question), manually (hotkey/button) or for selected text.
 //! Events to the UI: `answer://start|delta|done|error`, `presets://changed`.
 
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use serde::Serialize;
 use crate::i18n;
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
 
 use crate::{
+    ahead::Prepared,
     conversation::{ContextWindow, is_question},
     llm::{
         claude::Usage,
@@ -42,6 +49,23 @@ struct PendingEvent {
     question: String,
 }
 pub const EVT_ERROR: &str = "answer://error";
+/// A small model's first sentence for an answer that is still coming.
+pub const EVT_OPENER: &str = "answer://opener";
+/// Answers prepared for likely follow-up questions.
+pub const EVT_AHEAD: &str = "answer://ahead";
+
+#[derive(Debug, Clone, Serialize)]
+struct OpenerEvent {
+    id: u64,
+    model: String,
+    text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AheadEvent {
+    id: u64,
+    items: Vec<Prepared>,
+}
 pub const EVT_PRESETS: &str = "presets://changed";
 
 /// Wait this long after the interviewer stops before answering (they may continue).
@@ -65,6 +89,8 @@ struct StartEvent {
     preset: String,
     model: String,
     question: Option<String>,
+    /// Prepared ahead, shown at once.
+    prepared: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -157,6 +183,11 @@ struct Inner {
     debounce_token: u64,
     window: ContextWindow,
     summarising: bool,
+    /// The quick first sentence and the answers ahead of the current answer.
+    side: Vec<JoinHandle<()>>,
+    /// Answers to likely follow-up questions, and the model that wrote them.
+    prepared: Vec<Prepared>,
+    prepared_by: &'static str,
 }
 
 pub struct AnswerManager {
@@ -174,6 +205,9 @@ impl AnswerManager {
                 debounce_token: 0,
                 window: ContextWindow::default(),
                 summarising: false,
+                side: Vec::new(),
+                prepared: Vec::new(),
+                prepared_by: "",
             }),
             presets: Mutex::new(load_presets()),
         }
@@ -239,8 +273,16 @@ pub fn on_them_utterance(app: &AppHandle, text: String) {
         let still_latest = lock(&manager(&app).inner).debounce_token == token;
         if still_latest {
             emit(&app, EVT_PENDING, None::<PendingEvent>);
+            let prepared = {
+                let m = manager(&app);
+                let mut inner = lock(&m.inner);
+                crate::ahead::pick(&inner.prepared, &text).map(|i| inner.prepared.remove(i))
+            };
             // A new question replaces whatever is being answered.
-            start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), Vec::new());
+            match prepared {
+                Some(p) => show_prepared(&app, text, p, Trigger::Auto),
+                None => start(&app, Trigger::Auto, Task::Question { question: text.clone() }, Some(text), Vec::new()),
+            }
         }
     });
 }
@@ -262,6 +304,7 @@ pub fn take(app: &AppHandle) -> Kept {
     stop(app);
     let m = manager(app);
     let mut inner = lock(&m.inner);
+    inner.prepared.clear();
     Kept { window: std::mem::take(&mut inner.window), asked: std::mem::take(&mut inner.asked) }
 }
 
@@ -299,39 +342,28 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
     let Some(first) = candidates.first().map(|c| c.model) else {
         return no_model(app, trigger);
     };
-    let (closed, open) = {
-        let session = app.state::<SessionManager>();
-        let store = session.transcript();
-        let t = lock(&store);
-        (t.closed_lines(), t.open_lines())
-    };
+    let lines = conversation_lines(app);
+    let settings = answer_settings(app);
+    // Answers to be said aloud get a quick first line and answers ahead.
+    let spoken = matches!(task, Task::Question { .. } | Task::Recent { .. } | Task::Selection { .. });
 
     let m = manager(app);
     let mut inner = lock(&m.inner);
-    let mut ctx = inner.window.build(&closed, &open);
-    ctx.theses = lock(&app.state::<AppState>().settings).answer.theses;
-    let profile = app.state::<crate::profile::ProfileStore>().get();
-    let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
-    let stories = app.state::<crate::stories::StoryStore>().all();
-    let context: Vec<String> = [interview, crate::stories::prompt_text(&stories)].into_iter().flatten().collect();
-    let context = (!context.is_empty()).then(|| context.join("\n\n"));
-    let titles = if preset.use_profile {
-        stories.into_iter().filter(|s| s.usable()).map(|s| s.title).collect()
-    } else {
-        Vec::new()
-    };
-    let body = build_request(&preset, Some(&profile), context.as_deref(), &ctx, &task, &images);
-    if let Some((old_id, handle)) = inner.current.take() {
-        handle.abort();
-        emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
-    }
+    let (body, titles) = base_body(app, &preset, &mut inner, &lines, &task, &images, settings.theses);
+    let ahead_base = (settings.ahead && spoken).then(|| base_body(app, &preset, &mut inner, &lines, &task, &[], false).0);
+    stop_current(app, &mut inner);
     inner.next_id += 1;
     let id = inner.next_id;
     emit(
         app,
         EVT_START,
-        StartEvent { id, trigger, preset: preset.name.clone(), model: first.label.into(), question: question.clone() },
+        StartEvent { id, trigger, preset: preset.name.clone(), model: first.label.into(), question: question.clone(), prepared: false },
     );
+    let started = Arc::new(AtomicBool::new(false));
+    if settings.opener && spoken && !order::is_small(first) {
+        let handle = spawn_opener(app, id, prompt::opener_request(body.clone()), started.clone());
+        inner.side.push(handle);
+    }
 
     let task_app = app.clone();
     let preset_name = preset.name.clone();
@@ -349,6 +381,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
                         emit(&delta_app, EVT_SOURCE, SourceEvent { id, title });
                     }
                     if !chunk.text.is_empty() {
+                        started.store(true, Ordering::Relaxed);
                         full_text.push_str(&chunk.text);
                         emit(&delta_app, EVT_DELTA, DeltaEvent { id, text: chunk.text });
                     }
@@ -367,7 +400,7 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
             full_text.push_str(&held);
             emit(&task_app, EVT_DELTA, DeltaEvent { id, text: held });
         }
-        crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &full_text);
+        crate::history::record_answer(&task_app, &preset_name, history_question.as_deref(), &prompt::strip_theses(&full_text));
         match result {
             Ok(done) => {
                 let outcome = done.outcome;
@@ -386,6 +419,9 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
                     EVT_DONE,
                     DoneEvent { id, stop_reason: outcome.stop_reason, stopped: false, usage: outcome.usage },
                 );
+                if let Some(base) = ahead_base.filter(|_| !full_text.trim().is_empty()) {
+                    spawn_ahead(&task_app, id, base, crate::llm::prompt::strip_theses(&full_text));
+                }
             }
             Err(e) => {
                 let message = e.map(|e| e.to_string()).unwrap_or_default();
@@ -396,6 +432,153 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
         maybe_summarise(&task_app);
     });
     inner.current = Some((id, handle));
+}
+
+/// What was said so far: the part that will not change and the part that still may.
+fn conversation_lines(app: &AppHandle) -> (Vec<prompt::TranscriptLine>, Vec<prompt::TranscriptLine>) {
+    let session = app.state::<SessionManager>();
+    let store = session.transcript();
+    let t = lock(&store);
+    (t.closed_lines(), t.open_lines())
+}
+
+/// The request for an answer to `task`, and the titles of the stories it may rely on.
+fn base_body(
+    app: &AppHandle,
+    preset: &Preset,
+    inner: &mut Inner,
+    lines: &(Vec<prompt::TranscriptLine>, Vec<prompt::TranscriptLine>),
+    task: &Task,
+    images: &[String],
+    theses: bool,
+) -> (serde_json::Value, Vec<String>) {
+    let mut ctx = inner.window.build(&lines.0, &lines.1);
+    ctx.theses = theses;
+    let profile = app.state::<crate::profile::ProfileStore>().get();
+    let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
+    let stories = app.state::<crate::stories::StoryStore>().all();
+    let context: Vec<String> = [interview, crate::stories::prompt_text(&stories)].into_iter().flatten().collect();
+    let context = (!context.is_empty()).then(|| context.join("\n\n"));
+    let titles = if preset.use_profile {
+        stories.into_iter().filter(|s| s.usable()).map(|s| s.title).collect()
+    } else {
+        Vec::new()
+    };
+    (build_request(preset, Some(&profile), context.as_deref(), &ctx, task, images), titles)
+}
+
+/// Stops the answer being written and what runs beside it.
+fn stop_current(app: &AppHandle, inner: &mut Inner) {
+    if let Some((old_id, handle)) = inner.current.take() {
+        handle.abort();
+        emit(app, EVT_DONE, DoneEvent { id: old_id, stop_reason: None, stopped: true, usage: Usage::default() });
+    }
+    for handle in inner.side.drain(..) {
+        handle.abort();
+    }
+}
+
+/// A small model's first sentence, shown until the answer itself starts arriving.
+fn spawn_opener(app: &AppHandle, id: u64, body: serde_json::Value, started: Arc<AtomicBool>) -> JoinHandle<()> {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let candidates = order::plan_summary(&app);
+        let mut text = String::new();
+        let mut model = candidates.first().map(|c| c.model.label).unwrap_or_default();
+        let result = relay(&candidates, &body, false, |m, e| order::model_failed(&app, m, e), |e| match e {
+            RelayEvent::Text(t) => {
+                text.push_str(&t);
+                // Too late: the answer itself is on screen.
+                if !started.load(Ordering::Relaxed) {
+                    emit(&app, EVT_OPENER, OpenerEvent { id, model: model.into(), text: text.clone() });
+                }
+            }
+            RelayEvent::Switched { to, .. } => {
+                text.clear();
+                model = to.label;
+            }
+        })
+        .await;
+        if let Ok(done) = result {
+            crate::cost::add(&app, done.model.id, &done.outcome.usage);
+        }
+    })
+}
+
+/// After an answer: likely follow-up questions with short answers, kept for the next question.
+fn spawn_ahead(app: &AppHandle, id: u64, base: serde_json::Value, answer: String) {
+    let app2 = app.clone();
+    let handle = tauri::async_runtime::spawn(async move {
+        let app = app2;
+        let body = prompt::ahead_request(base, &answer);
+        let candidates = order::plan_summary(&app);
+        let mut text = String::new();
+        let result = relay(&candidates, &body, false, |m, e| order::model_failed(&app, m, e), |e| match e {
+            RelayEvent::Text(t) => text.push_str(&t),
+            RelayEvent::Switched { .. } => text.clear(),
+        })
+        .await;
+        let Ok(done) = result else { return };
+        crate::cost::add(&app, done.model.id, &done.outcome.usage);
+        let items = crate::ahead::parse(&text);
+        if items.is_empty() {
+            log::warn!("answers ahead: nothing usable came back");
+            return;
+        }
+        {
+            let m = manager(&app);
+            let mut inner = lock(&m.inner);
+            inner.prepared = items.clone();
+            inner.prepared_by = done.model.label;
+        }
+        emit(&app, EVT_AHEAD, AheadEvent { id, items });
+    });
+    lock(&manager(app).inner).side.push(handle);
+}
+
+/// Shows an answer prepared ahead at once, as if it had just been written. `trigger`: Auto when
+/// the interviewer asked it (it may wait while the last answer is read), Ask when picked.
+fn show_prepared(app: &AppHandle, question: String, p: Prepared, trigger: Trigger) {
+    let preset = active_preset(app);
+    let ahead = answer_settings(app).ahead;
+    let lines = conversation_lines(app);
+    let task = Task::Question { question: question.clone() };
+    let id = {
+        let m = manager(app);
+        let mut inner = lock(&m.inner);
+        stop_current(app, &mut inner);
+        inner.prepared.clear();
+        inner.next_id += 1;
+        let id = inner.next_id;
+        let model = i18n::tf("answer.prepared_by", &[("model", &inner.prepared_by)]);
+        emit(app, EVT_START, StartEvent { id, trigger, preset: preset.name.clone(), model, question: Some(question.clone()), prepared: true });
+        emit(app, EVT_DELTA, DeltaEvent { id, text: p.answer.clone() });
+        emit(app, EVT_DONE, DoneEvent { id, stop_reason: None, stopped: false, usage: Usage::default() });
+        remember(&mut inner.asked, Asked { id, trigger, task: task.clone(), question: Some(question.clone()), images: Vec::new() });
+        let base = ahead.then(|| base_body(app, &preset, &mut inner, &lines, &task, &[], false).0);
+        drop(inner);
+        crate::history::record_answer(app, &preset.name, Some(&question), &p.answer);
+        if let Some(base) = base {
+            spawn_ahead(app, id, base, p.answer.clone());
+        }
+        id
+    };
+    log::info!("answer {id}: prepared ahead");
+}
+
+/// Shows one of the answers prepared ahead (the overlay's list).
+#[tauri::command]
+pub fn answer_prepared(app: AppHandle, index: usize) -> Result<(), String> {
+    let p = {
+        let m = manager(&app);
+        let mut inner = lock(&m.inner);
+        if index >= inner.prepared.len() {
+            return Err(i18n::t("answer.prepared_gone"));
+        }
+        inner.prepared.remove(index)
+    };
+    show_prepared(&app, p.question.clone(), p, Trigger::Ask);
+    Ok(())
 }
 
 /// What the history file names as the question for an answer.
@@ -471,6 +654,9 @@ pub fn stop(app: &AppHandle) {
         let m = manager(app);
         let mut inner = lock(&m.inner);
         inner.debounce_token += 1;
+        for handle in inner.side.drain(..) {
+            handle.abort();
+        }
         inner.current.take()
     };
     if let Some((id, handle)) = current {
@@ -661,6 +847,9 @@ pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
     crate::overlay::persist(&app);
     if !saved.auto {
         cancel_pending(&app);
+    }
+    if !saved.ahead {
+        lock(&manager(&app).inner).prepared.clear();
     }
     emit(&app, EVT_ANSWER_SETTINGS, saved);
 }

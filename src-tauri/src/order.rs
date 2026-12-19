@@ -341,6 +341,11 @@ pub fn plan(app: &AppHandle, group: Group, pinned: &str) -> Vec<Candidate> {
 /// Anthropic's and Google's smallest models.
 const SMALL: [&str; 2] = ["claude-haiku-5-5", "gemini-3.5-flash-lite"];
 
+/// One of the smallest models: asking it for a quick start gains nothing.
+pub fn is_small(model: &Model) -> bool {
+    SMALL.contains(&model.id)
+}
+
 /// Small models for the running summary, only of the companies that answer anyway.
 pub fn plan_summary(app: &AppHandle) -> Vec<Candidate> {
     let mut small: Vec<&'static Model> = Vec::new();

@@ -40,6 +40,10 @@
     type AnswerSettings,
     type Segment,
     toggleCameraLine,
+    onAnswerOpener,
+    onAnswerAhead,
+    answerPrepared,
+    type PreparedAnswer,
     type Interview,
     type Interviews,
     type Story,
@@ -93,6 +97,12 @@
     pinned: boolean
     /** Unix ms when it started: what the user says after it is read from it. */
     at_ms: number
+    /** A fast model's first sentence while the answer was coming. */
+    opener: { model: string; text: string } | null
+    /** Prepared ahead and shown at once. */
+    prepared: boolean
+    /** Answers prepared for its likely follow-ups. */
+    ahead: PreparedAnswer[]
   }
 
   /** The cheat sheet of the active interview takes the answer's place on demand. */
@@ -228,9 +238,11 @@
 
   const parsed = $derived(answer ? parseTheses(answer.text) : null)
   const blocks = $derived(parsed ? splitBlocks(parsed.body) : [])
+  /** The opener's words come first: the user starts with them. */
+  const openerWords = $derived(answer?.opener ? words(firstSentence(answer.opener.text)) : [])
   /** Each block's HTML with its words numbered (code stays as it is). */
   const rendered = $derived.by(() => {
-    let n = 0
+    let n = openerWords.length
     return blocks.map((block) => {
       const code = codeOf(block)
       const html = renderBlock(block)
@@ -240,7 +252,7 @@
       return { html: r.html, code, words: r.words }
     })
   })
-  const answerWords = $derived(rendered.flatMap((r) => r.words))
+  const answerWords = $derived([...openerWords, ...rendered.flatMap((r) => r.words)])
   const answerStems = $derived(answerWords.map(stem))
 
   // ---- following the voice ----
@@ -256,6 +268,8 @@
   })
   /** How many words of the answer have been said. */
   const pos = $derived(said(answerStems, spoken))
+  /** The list of follow-ups prepared ahead is open. */
+  let aheadOpen = $state(false)
   /** The user scrolled themself: following waits until they say more. */
   let paused = $state(false)
   let pausedAt = 0
@@ -375,7 +389,7 @@
         flush()
         startedAt = performance.now()
         elapsedSecs = 0
-        answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false, at_ms: Date.now() })
+        answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false, at_ms: Date.now(), opener: null, ahead: [] })
         // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
         const reading = answer
         const hold =
@@ -406,6 +420,14 @@
         if (pendingId === e.id) pending = ''
         Object.assign(a, { text: '', source: null, model: e.model, switched: e.note })
         if (a === answer) toTop()
+      }),
+      onAnswerOpener((e) => {
+        const a = byId(e.id)
+        if (a && !a.text) a.opener = { model: e.model, text: e.text }
+      }),
+      onAnswerAhead((e) => {
+        const a = byId(e.id)
+        if (a) a.ahead = e.items
       }),
       onAnswerSource((e) => {
         const a = byId(e.id)
@@ -596,6 +618,18 @@
       {/if}
       {#if answer.switched}<p class="switched" role="status">{answer.switched}</p>{/if}
       {#if answer.source}<p class="source">{t('answer.source', { title: answer.source })}</p>{/if}
+      {#if answer.opener}
+        <div class="opener" title={t('answer.opener_tip', { model: answer.opener.model })}>
+          <span class="olab"><Icon name="flash" size={11} />{t('answer.opener')} · {answer.opener.model}</span>
+          <span class="otext">{#each openerWords as w, i (i)}<span class="w" data-w={i}>{w}</span>{' '}{/each}</span>
+        </div>
+      {/if}
+      {#if answer.prepared}
+        <p class="prepared">
+          <Icon name="box" size={12} /><span>{t('answer.prepared')}</span>
+          <button class="link" title={t('answer.fresh_tip')} disabled={!!live} onclick={() => run(() => regenerateAnswer(answer!.id))}><Icon name="again" size={12} />{t('answer.fresh')}</button>
+        </p>
+      {/if}
       {#if parsed?.theses.length}
         <div class="theses" role="list" aria-label={t('reading.theses_label')}>
           {#each parsed.theses as th, i (i)}<span role="listitem" class:done={i < thesis} class:on={i === thesis}>{th}</span>{/each}
@@ -626,6 +660,19 @@
     <button class="below" title={withKey(t('action.scroll_down'), 'scroll_down')} aria-label={t('action.scroll_down')} onclick={() => page(1)}><Icon name="chevron" size={14} /></button>
   {/if}
   </div>
+
+  {#if tab === 'answer' && answer && answer.ahead.length && view === answers.length - 1 && !live}
+    <div class="ahead" class:open={aheadOpen}>
+      <button class="ahh" aria-expanded={aheadOpen} title={t('answer.ahead_tip')} onclick={() => (aheadOpen = !aheadOpen)}>
+        <Icon name="box" size={13} /><span>{t('answer.ahead', { n: answer.ahead.length })}</span><span class="spacer"></span><span class="tw"><Icon name="chevron" size={12} /></span>
+      </button>
+      {#if aheadOpen}
+        <ul>
+          {#each answer.ahead as p, i (i)}<li><button class="link q" title={p.answer} onclick={() => run(() => answerPrepared(i))}>{p.question}</button></li>{/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
 
   {#if tab === 'answer' && answer}
     <div class="tools">
@@ -1243,10 +1290,10 @@
     background: var(--hover);
     color: var(--muted);
   }
-  .md :global(span.w.sp) {
+  .body :global(span.w.sp) {
     color: var(--faint);
   }
-  .md :global(span.w.cur),
+  .body :global(span.w.cur),
   .camera .cur {
     box-shadow: inset 0 -2px 0 var(--accent);
   }
@@ -1317,5 +1364,96 @@
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--faint);
+  }
+  /* ---- speed ---- */
+  .link {
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .link:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+  .link:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .opener {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--accent-soft);
+  }
+  .olab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font: 11px var(--font-mono);
+    color: var(--accent);
+  }
+  .otext {
+    font-size: 1.1em;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  .prepared {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .prepared .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .ahead {
+    flex: none;
+    margin: 0 14px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .ahh {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .ahead.open .tw {
+    transform: rotate(180deg);
+  }
+  .tw {
+    display: grid;
+  }
+  .ahead ul {
+    margin: 0;
+    padding: 0 10px 8px 30px;
+  }
+  .ahead li {
+    margin: 3px 0;
+  }
+  .ahead .q {
+    padding: 0;
+    color: var(--text);
+    text-align: left;
+    font-size: 12.5px;
   }
 </style>

@@ -203,6 +203,42 @@ pub fn build_request(
     body
 }
 
+/// The answer without its first line of key phrases (">> a | b").
+pub fn strip_theses(text: &str) -> String {
+    match text.strip_prefix(">>") {
+        Some(rest) => rest.split_once('\n').map(|(_, body)| body.trim_start().to_owned()).unwrap_or_default(),
+        None => text.to_owned(),
+    }
+}
+
+/// Adds a line to the end of the request's last text block (the task).
+fn append_to_task(body: &mut Value, text: &str) {
+    let Some(last) = body["messages"][0]["content"].as_array_mut().and_then(|c| c.last_mut()) else { return };
+    if let Some(task) = last["text"].as_str() {
+        last["text"] = json!(format!("{task}\n\n{text}"));
+    }
+}
+
+/// A small model's one sentence to start speaking with, from the same request as the answer.
+pub fn opener_request(mut body: Value) -> Value {
+    body["max_tokens"] = json!(120);
+    if let Some(o) = body.as_object_mut() {
+        o.remove("fallbacks");
+    }
+    append_to_task(&mut body, &i18n::t("prompt.opener"));
+    body
+}
+
+/// Likely follow-up questions with short answers, after the answer that was just given.
+pub fn ahead_request(mut body: Value, answer: &str) -> Value {
+    body["max_tokens"] = json!(900);
+    if let Some(o) = body.as_object_mut() {
+        o.remove("fallbacks");
+    }
+    append_to_task(&mut body, &i18n::tf("prompt.ahead", &[("me", &me()), ("them", &them()), ("answer", &answer.trim())]));
+    body
+}
+
 pub const SUMMARY_MODEL: &str = "claude-haiku-5-5";
 
 /// Request that folds `lines` into the running summary of the conversation.
@@ -361,6 +397,26 @@ mod tests {
         let tail = r["messages"][0]["content"][1]["text"].as_str().unwrap();
         assert!(tail.contains("[Співрозмовник] Що таке borrow checker?"));
         assert!(tail.contains(&task_text(&task)));
+    }
+
+    #[test]
+    fn key_phrases_are_left_out_of_what_is_kept() {
+        assert_eq!(strip_theses(">> a | b\n\nТекст."), "Текст.");
+        assert_eq!(strip_theses("Текст."), "Текст.");
+        assert_eq!(strip_theses(">> a | b"), "");
+    }
+
+    #[test]
+    fn opener_and_ahead_ask_for_little_and_say_what_they_want() {
+        let body = build_request(&preset(), None, None, &ctx(), &Task::Recent { excerpt: String::new() }, &[]);
+        let last = |b: &Value| b["messages"][0]["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_owned();
+        let o = opener_request(body.clone());
+        assert_eq!(o["max_tokens"], 120);
+        assert!(o.get("fallbacks").is_none());
+        assert!(last(&o).ends_with(&i18n::t("prompt.opener")));
+        let a = ahead_request(body, "Token bucket у Redis.");
+        assert_eq!(a["max_tokens"], 900);
+        assert!(last(&a).contains("Token bucket у Redis.") && last(&a).contains("Q:"));
     }
 
     #[test]

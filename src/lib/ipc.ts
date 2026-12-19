@@ -197,6 +197,8 @@ export interface AnswerStart {
   preset: string
   model: string
   question: string | null
+  /** Prepared ahead, shown at once. */
+  prepared: boolean
 }
 export interface AnswerDelta {
   id: number
@@ -247,6 +249,10 @@ export interface AnswerSettings {
   /** A sign when the user has been talking for long. */
   pace_hint: boolean
   pace_after_secs: number
+  /** A small model writes the first sentence at once. */
+  opener: boolean
+  /** Answers prepared for likely follow-up questions. */
+  ahead: boolean
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
@@ -275,6 +281,17 @@ export const importPresets = (text: string, chosen: number[]) => invoke<number>(
 
 export const onAnswerStart = (cb: (e: AnswerStart) => void): Promise<UnlistenFn> =>
   listen<AnswerStart>('answer://start', (e) => cb(e.payload))
+/** A small model's first sentence for an answer that is still coming (the text so far). */
+export const onAnswerOpener = (cb: (e: { id: number; model: string; text: string }) => void): Promise<UnlistenFn> =>
+  listen<{ id: number; model: string; text: string }>('answer://opener', (e) => cb(e.payload))
+export interface PreparedAnswer {
+  question: string
+  answer: string
+}
+/** Answers prepared for likely follow-ups of answer `id`. */
+export const onAnswerAhead = (cb: (e: { id: number; items: PreparedAnswer[] }) => void): Promise<UnlistenFn> =>
+  listen<{ id: number; items: PreparedAnswer[] }>('answer://ahead', (e) => cb(e.payload))
+export const answerPrepared = (index: number) => invoke<void>('answer_prepared', { index })
 export const onAnswerDelta = (cb: (e: AnswerDelta) => void): Promise<UnlistenFn> =>
   listen<AnswerDelta>('answer://delta', (e) => cb(e.payload))
 /** Another model took over and starts the answer from the beginning. */

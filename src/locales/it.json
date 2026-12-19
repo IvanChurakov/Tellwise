@@ -894,5 +894,21 @@
   "reading.back": "Riporta la finestra al suo posto",
   "reading.camera_empty": "Qui apparirà la risposta a caratteri grandi.",
   "reading.talking": "Parli da {time}",
-  "reading.filler_tip": "«{word}» in quello che stai dicendo: {n}"
+  "reading.filler_tip": "«{word}» in quello che stai dicendo: {n}",
+  "prompt.opener": "Ora scrivi solo la prima frase della risposta, quella con cui l’utente può iniziare subito a parlare: il nocciolo in parole semplici, senza introduzioni come «Bella domanda». Solo questa frase, nient’altro.",
+  "prompt.ahead": "Ecco la risposta che «{me}» ha appena dato:\n{answer}\n\nPrevedi le 3 domande di approfondimento più probabili che «{them}» potrebbe fare, e per ciascuna dai una breve risposta per «{me}» (1–3 frasi da dire ad alta voce). Scrivi nella lingua della conversazione, esattamente in questa forma e nient’altro:\nQ: domanda\nA: risposta",
+  "answer.prepared_by": "preparata · {model}",
+  "answer.prepared_gone": "Quella risposta preparata non c’è più: è arrivata una nuova domanda.",
+  "answer.opener": "Inizia con",
+  "answer.opener_tip": "La prima frase da un modello veloce ({model}) mentre si scrive la risposta completa.",
+  "answer.prepared": "Preparata in anticipo · mostrata subito",
+  "answer.fresh": "Risposta nuova",
+  "answer.fresh_tip": "Chiedi al modello principale di scrivere di nuovo la risposta",
+  "answer.ahead": "Approfondimenti pronti: {n}",
+  "answer.ahead_tip": "Potrebbero chiederle dopo. Se succede, la risposta appare subito; fai clic per mostrarla ora.",
+  "speed.title": "Velocità di risposta",
+  "speed.opener": "Prima riga in un secondo",
+  "speed.opener_hint": "Un modello piccolo (Haiku 5.5 o Gemini Flash-Lite, di un’azienda già sulla bacheca) scrive subito la prima frase mentre il modello principale prepara la risposta completa. Circa +$0.0003 a risposta.",
+  "speed.ahead": "Risposte in anticipo agli approfondimenti probabili",
+  "speed.ahead_hint": "Dopo ogni risposta un modello piccolo prepara in silenzio 2–3 probabili approfondimenti con risposte brevi. Se l’intervistatore ne chiede uno, la risposta appare all’istante. Circa +$0.0006 a risposta."
 }

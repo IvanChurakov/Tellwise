@@ -1,3 +1,4 @@
+mod ahead;
 mod answer;
 mod autostart;
 mod audio;
@@ -147,6 +148,7 @@ pub fn run() {
             answer::cancel_pending_answer,
             answer::ask,
             answer::regenerate_answer,
+            answer::answer_prepared,
             export::export_session,
             export::export_saved_session,
             history::list_sessions,

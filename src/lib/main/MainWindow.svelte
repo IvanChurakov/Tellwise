@@ -234,7 +234,7 @@
       <SettingsSections {overlay} onError={toast} sections={['stt', 'devices', 'languages']} onModels={() => (tab = 'models')} />
     {:else if tab === 'answers' && overlay}
       <PageHead title={t('settings.answers')} lede={t('page.answers')} />
-      <SettingsSections {overlay} onError={toast} sections={['answers', 'reading', 'budget']} />
+      <SettingsSections {overlay} onError={toast} sections={['answers', 'reading', 'speed', 'budget']} />
     {:else if tab === 'profile'}
       <ProfileEditor onError={toast} />
     {:else if tab === 'presets'}

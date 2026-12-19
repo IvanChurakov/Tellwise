@@ -324,7 +324,7 @@ const responses: Record<string, unknown> = {
     notes: '',
     files: [{ name: 'cv.pdf', kind: 'pdf', content: '' }],
   },
-  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true, key_banner: params.get('keybanner') !== 'off', follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120 },
+  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true, key_banner: params.get('keybanner') !== 'off', follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120, opener: true, ahead: params.has('ahead') },
   get_screenshot_mode: 'monitor',
   get_readiness: {
     provider: 'deepgram',
@@ -418,6 +418,14 @@ const answer =
       return Object.entries(map)
         .filter(([, accel]) => accel === 'Ctrl+Alt+=')
         .map(([action]) => ({ action, layout: 'Italiano (Italia)', typed: ']', instead: 'Ctrl+Alt+Shift+B' }))
+    }
+    if (cmd === 'answer_prepared') {
+      const items = [['А що, якщо Redis упаде?', 'Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.']]
+      const [q, a] = items[0]
+      emit('answer://start', { id: 9, trigger: 'ask', preset: 'Технічна співбесіда', model: 'заготовка · Claude Haiku 5.5', question: q, prepared: true })
+      emit('answer://delta', { id: 9, text: a })
+      emit('answer://done', { id: 9, stop_reason: null, stopped: false, usage: {} })
+      return null
     }
     if (cmd === 'toggle_camera_line') {
       const o = responses.get_overlay_state as { camera_line: boolean }
@@ -514,7 +522,9 @@ const answer =
 
 // Stream a sample answer once the UI has subscribed.
 setTimeout(() => {
-  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null })
+  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null, prepared: false })
+  // ?opener: a fast model's first sentence came before the answer.
+  if (params.has('opener')) emit('answer://opener', { id: 1, model: 'Claude Haiku 5.5', text: 'Я б почав із token bucket у Redis, бо він дає і рівний ліміт, і запас на сплески.' })
   if (params.has('source')) emit('answer://source', { id: 1, title: 'Міграція білінгу' })
   emit('answer://delta', { id: 1, text: params.has("reading") ? readAloud : answer })
   // ?reading: the user has read out the start of it.
@@ -532,6 +542,16 @@ setTimeout(() => {
       50,
     )
   if (!params.has('answers')) emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
+  // ?ahead: answers to likely follow-ups are ready.
+  if (params.has('ahead'))
+    emit('answer://ahead', {
+      id: 1,
+      items: [
+        { question: 'А що, якщо Redis упаде?', answer: 'Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.' },
+        { question: 'Як рахувати ліміти для різних тарифів?', answer: 'Ємність і швидкість bucket беру з тарифу клієнта, кешую на хвилину.' },
+        { question: 'Чому не sliding window?', answer: 'Він точніший на межах вікон, але дорожчий у пам’яті.' },
+      ],
+    })
   // ?switched: another model rewrote the answer.
   if (params.has('switched')) {
     emit('answer://start', { id: 3, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Gemini 4 Hydrogen', question: null })
