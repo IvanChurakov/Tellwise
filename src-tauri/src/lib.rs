@@ -42,6 +42,9 @@ mod transcript;
 mod win32;
 
 pub fn run() {
+    // Data kept under the app's old name moves to the new folder before anything reads it.
+    settings::migrate_legacy_dir();
+    secrets::migrate_legacy();
     // Before anything builds user-visible text (starter presets, tray, warnings).
     let saved_language = settings::load_migrated(&settings::default_path()).language;
     i18n::set_current(i18n::resolve(saved_language.as_deref(), &i18n::system_locale()));
@@ -84,6 +87,7 @@ pub fn run() {
         .manage(practice::Practice::default())
         .manage(history::Recorder::new(history::sessions_dir()))
         .setup(|app| {
+            autostart::migrate_legacy();
             autostart::refresh();
             devices::watch(app.handle());
             overlay::setup(app.handle())
@@ -231,5 +235,5 @@ pub fn run() {
             answer::import_presets,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Interview Helper");
+        .expect("error while running Tellwise");
 }

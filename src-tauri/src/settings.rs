@@ -1,4 +1,4 @@
-//! Persistent user settings stored as JSON in `%APPDATA%\InterviewHelper\settings.json`.
+//! Persistent user settings stored as JSON in `%APPDATA%\Tellwise\settings.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -337,12 +337,35 @@ impl Default for Settings {
     }
 }
 
-/// `%APPDATA%\InterviewHelper` (falls back to the current directory if APPDATA is unset).
+/// `%APPDATA%\Tellwise` (falls back to the current directory if APPDATA is unset).
 pub fn app_data_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("InterviewHelper")
+    appdata().join(DATA_DIR)
+}
+
+const DATA_DIR: &str = "Tellwise";
+/// The folder the app used before it was renamed to Tellwise.
+const LEGACY_DATA_DIR: &str = "InterviewHelper";
+
+fn appdata() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Moves the data of the app's old name into the new folder, once, before anything reads it.
+pub fn migrate_legacy_dir() {
+    match move_legacy(&appdata()) {
+        Ok(true) => log::info!("data moved from {LEGACY_DATA_DIR} to {DATA_DIR}"),
+        Ok(false) => {}
+        Err(e) => log::warn!("could not move {LEGACY_DATA_DIR} to {DATA_DIR}: {e}"),
+    }
+}
+
+/// Renames `<base>\InterviewHelper` to `<base>\Tellwise` when only the old one exists.
+fn move_legacy(base: &Path) -> std::io::Result<bool> {
+    let (old, new) = (base.join(LEGACY_DATA_DIR), base.join(DATA_DIR));
+    if new.exists() || !old.is_dir() {
+        return Ok(false);
+    }
+    std::fs::rename(&old, &new).map(|()| true)
 }
 
 pub fn default_path() -> PathBuf {
@@ -456,6 +479,29 @@ mod tests {
 
     fn write(path: &Path, s: &str) {
         fs::write(path, s).unwrap();
+    }
+
+    #[test]
+    fn old_data_folder_moves_to_the_new_name_once() {
+        let base = tempdir().unwrap();
+        fs::create_dir(base.path().join("InterviewHelper")).unwrap();
+        write(&base.path().join("InterviewHelper").join("settings.json"), "{}");
+        assert!(move_legacy(base.path()).unwrap());
+        assert!(base.path().join("Tellwise").join("settings.json").is_file());
+        assert!(!base.path().join("InterviewHelper").exists());
+        assert!(!move_legacy(base.path()).unwrap(), "nothing left to move");
+    }
+
+    #[test]
+    fn new_data_folder_is_never_overwritten() {
+        let base = tempdir().unwrap();
+        for d in ["InterviewHelper", "Tellwise"] {
+            fs::create_dir(base.path().join(d)).unwrap();
+            write(&base.path().join(d).join("settings.json"), d);
+        }
+        assert!(!move_legacy(base.path()).unwrap());
+        assert_eq!(fs::read_to_string(base.path().join("Tellwise").join("settings.json")).unwrap(), "Tellwise");
+        assert!(base.path().join("InterviewHelper").exists(), "the old folder stays untouched");
     }
 
     #[test]

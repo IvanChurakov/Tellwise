@@ -1,5 +1,5 @@
 //! Conversations: the current one in memory, and saved ones as
-//! `%APPDATA%\InterviewHelper\sessions\YYYY-MM-DD_HH-MM-SS.json`. A conversation reaches the disk
+//! `%APPDATA%\Tellwise\sessions\YYYY-MM-DD_HH-MM-SS.json`. A conversation reaches the disk
 //! only if history is on (off by default) or the user kept it for a debrief. Never audio or images.
 
 use std::{

@@ -556,7 +556,7 @@ export interface ExportAnswer {
   question: string | null
   text: string
 }
-/** Writes the export to Documents\\Interview Helper and returns the file path. */
+/** Writes the export to Documents\\Tellwise and returns the file path. */
 export const exportSession = (answers: ExportAnswer[]) => invoke<string>('export_session', { answers })
 export type KeyCheck =
   | { status: 'ok' }

@@ -6,7 +6,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-const TRAY_ID: &str = "interview-helper";
+const TRAY_ID: &str = "tellwise";
 
 /// Creates or removes the tray icon; idempotent.
 pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
@@ -24,7 +24,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
     let quit = MenuItem::with_id(app, "quit", crate::i18n::t("tray.quit"), true, None::<&str>).map_err(|e| e.to_string())?;
     let menu = Menu::with_items(app, &[&toggle, &settings, &quit]).map_err(|e| e.to_string())?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Interview Helper")
+        .tooltip("Tellwise")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

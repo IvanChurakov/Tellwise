@@ -5,6 +5,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { onMount } from 'svelte'
   import Icon from './Icon.svelte'
+  import Logo from './Logo.svelte'
 
   let { title, onHide }: { title: string; /** Called when "minimise" hides the window. */ onHide?: () => void } = $props()
 
@@ -25,7 +26,7 @@
 </script>
 
 <header class="titlebar" data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region></span>
+  <span class="brand" data-tauri-drag-region><Logo size={16} /></span>
   <span class="title" data-tauri-drag-region>{title}</span>
   <span class="drag" data-tauri-drag-region></span>
   <button class="ctl" title={t('window.minimize')} aria-label={t('window.minimize')} onclick={() => act(() => win.hide().then(() => onHide?.()))}>
@@ -55,10 +56,7 @@
     user-select: none;
   }
   .brand {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
+    display: flex;
   }
   .title {
     font-size: 12px;

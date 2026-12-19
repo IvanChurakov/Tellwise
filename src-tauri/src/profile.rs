@@ -1,5 +1,5 @@
 //! The user's context profile (résumé, vacancy, company, notes and files), stored only locally in
-//! `%APPDATA%\InterviewHelper\profile.json` and sent to Claude with answers of presets that use it.
+//! `%APPDATA%\Tellwise\profile.json` and sent to Claude with answers of presets that use it.
 //! Text goes into the cached system prompt; PDFs go as `document` blocks before the transcript.
 
 use std::{path::PathBuf, sync::Mutex};

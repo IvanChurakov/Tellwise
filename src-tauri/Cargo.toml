@@ -1,15 +1,15 @@
 [package]
-name = "interview-helper"
+name = "tellwise"
 version = "0.1.0"
-description = "Interview Helper — real-time transcription overlay with Claude"
-authors = ["Interview Helper"]
+description = "Tellwise — live transcription and quiet AI answers during calls"
+authors = ["Tellwise"]
 license = ""
 repository = ""
 edition = "2024"
 rust-version = "1.92"
 
 [lib]
-name = "interview_helper_lib"
+name = "tellwise_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

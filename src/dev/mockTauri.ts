@@ -363,7 +363,7 @@ const responses: Record<string, unknown> = {
     opacity_up: params.has('altgr') ? 'Ctrl+Alt+=' : 'Ctrl+Alt+Shift+0', opacity_down: 'Ctrl+Alt+Shift+9', next_preset: 'Ctrl+Alt+Shift+M', prev_preset: '',
     camera_line: 'Ctrl+Alt+Shift+H', toggle_pause: 'Ctrl+Alt+Shift+V', clear_session: 'Ctrl+Alt+Shift+Backspace', prev_answer: 'Ctrl+Alt+Shift+PageUp', next_answer: 'Ctrl+Alt+Shift+PageDown',
   },
-  get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true, remind_mins: 10 },
+  get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\Tellwise\\sessions', autostart: false, open_main_on_start: true, remind_mins: 10 },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
   check_api_key: { status: params.get('key') === 'bad' ? 'invalid' : 'ok' },
 }
@@ -447,7 +447,7 @@ const answer =
       return null
     }
     if (cmd === 'read_backup') return { cards: 5, cards_here: 2, questions: 86, stories: 7, profile: true, styles: 4, settings: true, sessions: 0, parts: { cards: true, me: true, styles: true, history: false } }
-    if (cmd === 'export_backup') return 'C:\\Users\\you\\Documents\\Interview Helper\\interview-helper-2026-12-19.ihbackup'
+    if (cmd === 'export_backup') return 'C:\\Users\\you\\Documents\\Tellwise\\tellwise-2026-12-19.twbackup'
     if (cmd === 'summarise_meeting' || cmd === 'meeting_markdown_of') return cmd === 'summarise_meeting' ? 0.01 : '# Sync'
     if (cmd === 'save_meeting_summary') return 'C:\\Users\\you\\Documents\\meeting.md'
     if (cmd === 'answer_prepared') {
@@ -474,7 +474,7 @@ const answer =
       return null
     }
     if (cmd === 'read_presets') {
-      if (!String(args.text).includes('presets')) throw 'У цьому файлі немає пресетів Interview Helper.'
+      if (!String(args.text).includes('presets')) throw 'У цьому файлі немає пресетів Tellwise.'
       return [
         { name: 'System design, Globex', status: 'new' },
         { name: 'Технічна співбесіда', status: 'same' },
@@ -482,7 +482,7 @@ const answer =
       ]
     }
     if (cmd === 'import_presets') return (args.chosen as number[]).length
-    if (cmd === 'export_presets') return 'C:\\Users\\me\\Documents\\Interview Helper\\presets-2026-12-15_21-30-00.json'
+    if (cmd === 'export_presets') return 'C:\\Users\\me\\Documents\\Tellwise\\presets-2026-12-15_21-30-00.json'
     if (cmd === 'get_order') return order
     if (cmd === 'set_order') {
       const ids = args.ids as string[]

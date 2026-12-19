@@ -1,9 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Interview Helper",
-  "mainBinaryName": "interview-helper",
+  "productName": "Tellwise",
+  "mainBinaryName": "tellwise",
   "version": "0.1.0",
-  "identifier": "com.interviewhelper.app",
+  "identifier": "com.tellwise.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "overlay",
-        "title": "Interview Helper",
+        "title": "Tellwise",
         "width": 460,
         "height": 620,
         "minWidth": 300,

@@ -15,7 +15,7 @@
 
   const active = $derived(data.interviews.find((i) => i.id === data.active_id))
   const name = (i: Interview) => i.company.trim() || t('interview.untitled')
-  const title = $derived(active ? `${name(active)}, ${t(`stage.${active.stage}`)}` : 'Interview Helper')
+  const title = $derived(active ? `${name(active)}, ${t(`stage.${active.stage}`)}` : 'Tellwise')
   // Past ones are not for switching to mid-call (the active one always stays visible).
   const choices = $derived(
     open

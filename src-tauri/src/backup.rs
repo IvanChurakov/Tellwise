@@ -11,7 +11,9 @@ use tauri::{AppHandle, Manager};
 use crate::i18n;
 
 pub const VERSION: u64 = 1;
-const APP: &str = "Interview Helper";
+const APP: &str = "Tellwise";
+/// Transfer files made before the app was renamed to Tellwise.
+const LEGACY_APP: &str = "Interview Helper";
 
 /// What goes into the file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,7 +101,7 @@ pub fn export(dir: &Path, parts: Parts, made_ms: u64) -> Value {
 /// Reads a file made by `export`.
 pub fn parse(text: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(text).map_err(|_| i18n::t("backup.err_file"))?;
-    if v["app"] != APP || !v["files"].is_object() {
+    if (v["app"] != APP && v["app"] != LEGACY_APP) || !v["files"].is_object() {
         return Err(i18n::t("backup.err_file"));
     }
     if v["version"].as_u64().unwrap_or(0) > VERSION {
@@ -233,7 +235,7 @@ pub fn import(dir: &Path, backup: &Value, mode: Mode) -> Result<(), String> {
 pub fn export_backup(app: AppHandle, parts: Parts) -> Result<String, String> {
     let value = export(&crate::settings::app_data_dir(), parts, crate::transcript::now_ms());
     let text = serde_json::to_string(&value).map_err(|e| i18n::tf("backup.err_write", &[("e", &e.to_string())]))?;
-    let name = format!("interview-helper-{}.ihbackup", chrono::Local::now().format("%Y-%m-%d"));
+    let name = format!("tellwise-{}.twbackup", chrono::Local::now().format("%Y-%m-%d"));
     crate::export::write_file(&app, &name, &text)
 }
 
@@ -296,8 +298,10 @@ mod tests {
     fn reading_refuses_other_files_and_newer_versions() {
         assert!(parse("{}").is_err());
         assert!(parse("not json").is_err());
-        assert!(parse(r#"{"app":"Interview Helper","version":99,"files":{}}"#).is_err());
-        assert!(parse(r#"{"app":"Interview Helper","version":1,"files":{}}"#).is_ok());
+        assert!(parse(r#"{"app":"Tellwise","version":99,"files":{}}"#).is_err());
+        assert!(parse(r#"{"app":"Tellwise","version":1,"files":{}}"#).is_ok());
+        assert!(parse(r#"{"app":"Interview Helper","version":1,"files":{}}"#).is_ok(), "made before the rename");
+        assert!(parse(r#"{"app":"Other","version":1,"files":{}}"#).is_err());
     }
 
     #[test]

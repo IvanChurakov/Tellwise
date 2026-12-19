@@ -1,4 +1,4 @@
-//! System-prompt presets stored in `%APPDATA%\InterviewHelper\presets.json`.
+//! System-prompt presets stored in `%APPDATA%\Tellwise\presets.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -113,7 +113,7 @@ pub fn to_share(presets: &[Preset]) -> String {
             v
         })
         .collect();
-    serde_json::to_string_pretty(&serde_json::json!({ "app": "Interview Helper", "version": 2, "presets": list })).unwrap_or_default()
+    serde_json::to_string_pretty(&serde_json::json!({ "app": "Tellwise", "version": 2, "presets": list })).unwrap_or_default()
 }
 
 /// "Fast" was what every preset had and is what the board starts with: not a choice.

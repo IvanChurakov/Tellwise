@@ -13,7 +13,9 @@ use windows::{
     core::{HSTRING, PWSTR},
 };
 
-const TARGET_PREFIX: &str = "InterviewHelper/";
+const TARGET_PREFIX: &str = "Tellwise/";
+/// Where keys were kept before the app was renamed to Tellwise.
+const LEGACY_PREFIX: &str = "InterviewHelper/";
 /// Credential Manager limit for generic credential blobs.
 const MAX_SECRET_BYTES: usize = 5 * 512;
 
@@ -27,14 +29,44 @@ pub enum SecretName {
 }
 
 impl SecretName {
-    fn target(self) -> String {
-        let key = match self {
+    const ALL: [SecretName; 3] = [SecretName::Anthropic, SecretName::Deepgram, SecretName::Google];
+
+    fn key(self) -> &'static str {
+        match self {
             SecretName::Anthropic => "anthropic_api_key",
             SecretName::Deepgram => "deepgram_api_key",
             SecretName::Google => "google_api_key",
-        };
-        format!("{TARGET_PREFIX}{key}")
+        }
     }
+
+    fn target(self) -> String {
+        format!("{TARGET_PREFIX}{}", self.key())
+    }
+
+    fn legacy_target(self) -> String {
+        format!("{LEGACY_PREFIX}{}", self.key())
+    }
+}
+
+/// Moves keys saved under the app's old name to the new one, once. The old entry is removed only
+/// after the new one is written; a key already saved under the new name is never replaced.
+pub fn migrate_legacy() {
+    for name in SecretName::ALL {
+        match move_target(&name.legacy_target(), &name.target()) {
+            Ok(true) => log::info!("{} moved to the new name", name.key()),
+            Ok(false) => {}
+            Err(e) => log::warn!("could not move {}: {e}", name.key()),
+        }
+    }
+}
+
+fn move_target(old: &str, new: &str) -> Result<bool, SecretError> {
+    let Some(value) = get_raw(old)? else { return Ok(false) };
+    if get_raw(new)?.is_none() {
+        set_raw(new, &value)?;
+    }
+    delete_raw(old)?;
+    Ok(true)
 }
 
 #[derive(Debug)]
@@ -210,6 +242,26 @@ mod tests {
         delete_raw(&t).unwrap();
         assert_eq!(get_raw(&t).unwrap(), None);
         delete_raw(&t).unwrap(); // idempotent
+    }
+
+    #[test]
+    fn legacy_key_moves_to_the_new_name() {
+        let (old, new) = (test_target("legacy-old"), test_target("legacy-new"));
+        set_raw(&old, "sk-old").unwrap();
+        assert!(move_target(&old, &new).unwrap());
+        assert_eq!(get_raw(&new).unwrap().as_deref(), Some("sk-old"));
+        assert_eq!(get_raw(&old).unwrap(), None);
+        assert!(!move_target(&old, &new).unwrap(), "nothing left to move");
+    }
+
+    #[test]
+    fn legacy_key_never_replaces_a_newer_one() {
+        let (old, new) = (test_target("legacy-old2"), test_target("legacy-new2"));
+        set_raw(&old, "sk-old").unwrap();
+        set_raw(&new, "sk-new").unwrap();
+        assert!(move_target(&old, &new).unwrap());
+        assert_eq!(get_raw(&new).unwrap().as_deref(), Some("sk-new"));
+        assert_eq!(get_raw(&old).unwrap(), None);
     }
 
     #[test]

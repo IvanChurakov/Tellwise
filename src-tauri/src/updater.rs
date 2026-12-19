@@ -10,7 +10,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::i18n;
 
 /// "owner/name" of the public repository that only holds releases. Set before the first release.
-pub const RELEASES: &str = "OWNER/interview-helper-releases";
+pub const RELEASES: &str = "OWNER/tellwise-releases";
 pub const EVT_PROGRESS: &str = "update://progress";
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -88,10 +88,10 @@ mod tests {
 
     #[test]
     fn the_endpoint_is_the_latest_release_of_a_real_repository() {
-        assert_eq!(endpoint("OWNER/interview-helper-releases"), None, "not set yet");
+        assert_eq!(endpoint("OWNER/tellwise-releases"), None, "not set yet");
         assert_eq!(
-            endpoint("ivan/interview-helper-releases").unwrap().as_str(),
-            "https://github.com/ivan/interview-helper-releases/releases/latest/download/latest.json"
+            endpoint("ivan/tellwise-releases").unwrap().as_str(),
+            "https://github.com/ivan/tellwise-releases/releases/latest/download/latest.json"
         );
         assert_eq!(endpoint("no-slash"), None);
         assert_eq!(endpoint("a/b?x=1"), None, "only plain names go into the address");

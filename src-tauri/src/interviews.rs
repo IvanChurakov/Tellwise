@@ -1,5 +1,5 @@
 //! Interview cards (company, role, stage, vacancy, notes…), stored only locally in
-//! `%APPDATA%\InterviewHelper\interviews.json`. The active card joins the cached system prompt
+//! `%APPDATA%\Tellwise\interviews.json`. The active card joins the cached system prompt
 //! and sets the preset and the other person's language.
 
 use std::{

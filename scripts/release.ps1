@@ -43,14 +43,14 @@ try {
 # The build's target directory (src-tauri\.cargo\config.toml) is \ih-target on the repo's drive.
 $drive = Split-Path -Qualifier $root
 $bundle = "$drive\ih-target\release\bundle\nsis"
-$installer = Join-Path $bundle "Interview Helper_${version}_x64-setup.exe"
+$installer = Join-Path $bundle "Tellwise_${version}_x64-setup.exe"
 $signature = "$installer.sig"
 foreach ($f in $installer, $signature) { if (-not (Test-Path $f)) { throw "Missing $f" } }
 
 $out = "$drive\ih-target\release\publish\v$version"
 New-Item -ItemType Directory -Force $out | Out-Null
 # GitHub turns spaces in asset names into dots; a name without them keeps the address predictable.
-$asset = "interview-helper_${version}_x64-setup.exe"
+$asset = "tellwise_${version}_x64-setup.exe"
 Copy-Item $installer (Join-Path $out $asset) -Force
 
 $latest = [ordered]@{

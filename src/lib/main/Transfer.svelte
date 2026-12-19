@@ -75,7 +75,7 @@
       {t('backup.export')}
     </button>
     <button disabled={busy} onclick={() => input?.click()}>{t('backup.import')}</button>
-    <input bind:this={input} type="file" accept=".ihbackup,.json" aria-label={t('backup.import')} onchange={read} />
+    <input bind:this={input} type="file" accept=".twbackup,.ihbackup,.json" aria-label={t('backup.import')} onchange={read} />
   </div>
 </section>
 

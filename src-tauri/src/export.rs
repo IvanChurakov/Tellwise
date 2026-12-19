@@ -1,5 +1,5 @@
 //! "Export" after a call: the transcript and the answers as one Markdown file in
-//! `Documents\Interview Helper\`, shown in Explorer. Written only when the user asks.
+//! `Documents\Tellwise\`, shown in Explorer. Written only when the user asks.
 
 use std::path::PathBuf;
 
@@ -46,7 +46,7 @@ pub fn compose(at: DateTime<Local>, lines: &[Line], answers: &[ExportAnswer]) ->
 
 fn export_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let docs = app.path().document_dir().map_err(|e| e.to_string())?;
-    Ok(docs.join("Interview Helper"))
+    Ok(docs.join("Tellwise"))
 }
 
 /// Writes the export and selects it in Explorer; returns the file path.

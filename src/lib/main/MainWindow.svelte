@@ -310,7 +310,7 @@
       {/if}
       <Transfer onError={toast} />
     {:else if tab === 'about'}
-      <PageHead title={t('settings.about')} lede={version ? `Interview Helper · ${t('about.version', { version })}` : 'Interview Helper'} />
+      <PageHead title={t('settings.about')} lede={version ? `Tellwise · ${t('about.version', { version })}` : 'Tellwise'} />
       <Updates version={version || '…'} onError={toast} />
       <section class="about">
         <h3>{t('about.privacy_title')}</h3>

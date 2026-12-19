@@ -1,5 +1,5 @@
 //! The user's own stories (situation, task, action, result), shared by all interviews and stored
-//! only locally in `%APPDATA%\InterviewHelper\stories.json`. Answers about experience are built
+//! only locally in `%APPDATA%\Tellwise\stories.json`. Answers about experience are built
 //! on them instead of invented ones.
 
 use std::{path::PathBuf, sync::Mutex};
