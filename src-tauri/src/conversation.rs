@@ -111,6 +111,7 @@ impl ContextWindow {
             summary: self.summary.clone(),
             stable: closed[from..self.stable_end].to_vec(),
             recent,
+            theses: false,
         }
     }
 

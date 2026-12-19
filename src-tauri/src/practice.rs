@@ -109,6 +109,12 @@ fn fillers(text: &str) -> Vec<Filler> {
     found
 }
 
+/// Filler words in what the user said (the overlay's pace hint).
+#[tauri::command]
+pub fn count_fillers(text: String) -> Vec<Filler> {
+    fillers(&text)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Length {

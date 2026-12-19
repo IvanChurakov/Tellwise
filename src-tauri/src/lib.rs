@@ -94,6 +94,8 @@ pub fn run() {
             overlay::set_show_tray,
             overlay::set_save_history,
             overlay::open_main,
+            overlay::toggle_camera_line,
+            practice::count_fillers,
             hotkeys::hotkey_clashes,
             overlay::show_overlay,
             overlay::set_open_main_on_start,

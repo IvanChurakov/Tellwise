@@ -3,12 +3,12 @@
   export type SectionId =
     | 'budget'
     | 'window'
-    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'text' | 'shots'
+    | 'appearance' | 'stt' | 'devices' | 'languages' | 'answers' | 'reading' | 'text' | 'shots'
 </script>
 
 <script lang="ts">
   import { hk, withKey } from '../hotkeyStore.svelte'
-  import { t, type MsgKey } from '../i18n/index.svelte'
+  import { currentLang, t, type MsgKey } from '../i18n/index.svelte'
   import { onMount } from 'svelte'
   import {
     downloadWhisperModel,
@@ -344,6 +344,42 @@
     </section>
   {/if}
 
+  {#if answer && has('reading')}
+    <section>
+      <h3>{t('reading.title')}</h3>
+      <label class="row top">
+        <input type="checkbox" checked={answer.follow_voice} onchange={(e) => updateAnswer({ follow_voice: e.currentTarget.checked })} />
+        <span>{t('reading.follow')}<small class="sub">{t('reading.follow_hint')}</small></span>
+      </label>
+      <label class="row top">
+        <input type="checkbox" checked={answer.theses} onchange={(e) => updateAnswer({ theses: e.currentTarget.checked })} />
+        <span>{t('reading.theses')}<small class="sub">{t('reading.theses_hint')}</small></span>
+      </label>
+      <label class="row top">
+        <input type="checkbox" checked={answer.pace_hint} onchange={(e) => updateAnswer({ pace_hint: e.currentTarget.checked })} />
+        <span>{t('reading.pace')}<small class="sub">{t('reading.pace_hint')}</small></span>
+      </label>
+      <label class="row indent">
+        <span class="label">{t('reading.pace_after')}</span>
+        <select
+          class="narrow"
+          value={answer.pace_after_secs}
+          disabled={!answer.pace_hint}
+          onchange={(e) => updateAnswer({ pace_after_secs: Number(e.currentTarget.value) })}>
+          {#each [60, 90, 120, 180, 240, 300] as secs (secs)}
+            <option value={secs}>{t('reading.minutes', { n: new Intl.NumberFormat(currentLang()).format(secs / 60) })}</option>
+          {/each}
+        </select>
+        <span class="label">{t('reading.pace_after_tail')}</span>
+      </label>
+      <p class="row indent">
+        <span class="label">{t('reading.camera')}</span>
+        <kbd>{hk('camera_line') || t('reading.camera_none')}</kbd>
+        <span class="label">— {t('reading.camera_hint')}</span>
+      </p>
+    </section>
+  {/if}
+
   {#if has('text')}
     <section>
       <h3>{t('menu.text_size')}</h3>
@@ -571,5 +607,33 @@
   }
   .chip:disabled {
     cursor: default;
+  }
+  .row.top {
+    align-items: flex-start;
+  }
+  .row.top input {
+    margin-top: 2px;
+  }
+  .sub {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .row.indent {
+    flex-wrap: wrap;
+    margin: 0;
+    padding-left: 22px;
+  }
+  select.narrow {
+    width: auto;
+  }
+  kbd {
+    padding: 2px 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--hover);
+    font: 12px var(--font-mono);
   }
 </style>

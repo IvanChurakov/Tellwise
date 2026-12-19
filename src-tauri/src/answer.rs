@@ -308,7 +308,8 @@ fn start(app: &AppHandle, trigger: Trigger, task: Task, question: Option<String>
 
     let m = manager(app);
     let mut inner = lock(&m.inner);
-    let ctx = inner.window.build(&closed, &open);
+    let mut ctx = inner.window.build(&closed, &open);
+    ctx.theses = lock(&app.state::<AppState>().settings).answer.theses;
     let profile = app.state::<crate::profile::ProfileStore>().get();
     let interview = app.state::<crate::interviews::InterviewStore>().active().and_then(|i| i.prompt_text());
     let stories = app.state::<crate::stories::StoryStore>().all();
@@ -652,6 +653,7 @@ pub fn set_answer_settings(app: AppHandle, settings: AnswerSettings) {
     let budget = if settings.session_budget_usd.is_finite() { settings.session_budget_usd.clamp(0.0, 1000.0) } else { 0.0 };
     let saved = AnswerSettings {
         manual_window_secs: settings.manual_window_secs.clamp(10, 600),
+        pace_after_secs: settings.pace_after_secs.clamp(60, 300),
         session_budget_usd: budget,
         ..settings
     };

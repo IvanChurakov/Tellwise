@@ -286,11 +286,16 @@ const responses: Record<string, unknown> = {
     text_scale: Number(params.get('scale') ?? 1),
     answer_scale: Number(params.get('ascale') ?? 1),
     layout: { transcript_share: Number(params.get('share') ?? 0.28), answer_only: params.has('folded') },
+    camera_line: params.has('camera'),
   },
   get_session_state: params.has('paused')
     ? { listening: false, listened_ms: 754_000, since_ms: null, me: 'off', them: 'off' }
     : { listening: true, listened_ms: 0, since_ms: now - 754_000, me: 'live', them: 'live' },
-  get_transcript: [
+  get_transcript: params.has('pace') ? [
+    { id: 1, speaker: 'them', final_text: 'Розкажіть про випадок, коли ви не погодились із рішенням команди.', interim_text: '', closed: true, at_ms: now - 150000 },
+    { id: 2, speaker: 'me', final_text: 'Ну отже, торік ми переводили платежі на Kafka, ну і там була історія.', interim_text: '', closed: true, at_ms: now - 140000 },
+    { id: 6, speaker: 'me', final_text: 'Ну і ми зробили прототип, ну, за два дні.', interim_text: 'І потім', closed: false, at_ms: now - 500 },
+  ] : [
     { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
     { id: 2, speaker: 'me', final_text: 'Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', interim_text: '', closed: true, at_ms: now - 9000 },
     { id: 3, speaker: 'them', final_text: '', interim_text: 'А якщо інстансів сервісу кілька…', closed: false, at_ms: now },
@@ -319,7 +324,7 @@ const responses: Record<string, unknown> = {
     notes: '',
     files: [{ name: 'cv.pdf', kind: 'pdf', content: '' }],
   },
-  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true, key_banner: params.get('keybanner') !== 'off' },
+  get_answer_settings: { auto: true, sensitivity: 'questions', manual_window_secs: 60, session_budget_usd: 0, hold_reading: true, key_banner: params.get('keybanner') !== 'off', follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120 },
   get_screenshot_mode: 'monitor',
   get_readiness: {
     provider: 'deepgram',
@@ -353,12 +358,18 @@ const responses: Record<string, unknown> = {
     toggle_visibility: 'Ctrl+Alt+H', open_main: 'Ctrl+Alt+J', toggle_sheet: 'Ctrl+Alt+Shift+G', text_bigger: '', text_smaller: '', move_left: '', move_right: '', move_up: '', move_down: '', snap_corner: '', scroll_down: 'Ctrl+Alt+PageDown', scroll_up: 'Ctrl+Alt+PageUp', answer_now: 'Ctrl+Alt+Enter', screenshot: 'Ctrl+Alt+Shift+F',
     screenshot_region: 'Ctrl+Alt+Shift+R', stop_generation: 'Ctrl+Alt+Backspace', toggle_click_through: 'Ctrl+Alt+Shift+K',
     opacity_up: params.has('altgr') ? 'Ctrl+Alt+=' : 'Ctrl+Alt+Shift+0', opacity_down: 'Ctrl+Alt+Shift+9', next_preset: 'Ctrl+Alt+Shift+M', prev_preset: '',
-    toggle_pause: 'Ctrl+Alt+Shift+V', clear_session: 'Ctrl+Alt+Shift+Backspace', prev_answer: 'Ctrl+Alt+Shift+PageUp', next_answer: 'Ctrl+Alt+Shift+PageDown',
+    camera_line: 'Ctrl+Alt+Shift+H', toggle_pause: 'Ctrl+Alt+Shift+V', clear_session: 'Ctrl+Alt+Shift+Backspace', prev_answer: 'Ctrl+Alt+Shift+PageUp', next_answer: 'Ctrl+Alt+Shift+PageDown',
   },
   get_app_flags: { show_tray: false, save_history: params.get('history') !== 'off', history_dir: '%APPDATA%\\InterviewHelper\\sessions', autostart: false, open_main_on_start: true },
   get_session_cost: { usd: 0.0123, requests: 4, input_tokens: 2100, output_tokens: 820, cache_read_tokens: 15400, cache_write_tokens: 3900 },
   check_api_key: { status: params.get('key') === 'bad' ? 'invalid' : 'ok' },
 }
+
+const readAloud =
+  '>> Kafka замість старої черги | ризик втратити події | прототип за 2 дні | знайшли дублікати | по 10 % на день | −40 % затримки\n\n' +
+  'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а повернутися буде нікуди.\n\n' +
+  'Я запропонував два дні на прототип, щоб обидві черги працювали паралельно на частині трафіку. На прототипі знайшлися дублікати повідомлень, яких ніхто не чекав.\n\n' +
+  'Команда погодилась перемикати поступово, по десять відсотків на день. У результаті перейшли без жодної втраченої події, а затримка впала на сорок відсотків.'
 
 const answer =
   '**Token bucket у Redis**, ключ — ID клієнта. Так ліміт спільний для всіх інстансів.\n\n' +
@@ -408,6 +419,13 @@ const answer =
         .filter(([, accel]) => accel === 'Ctrl+Alt+=')
         .map(([action]) => ({ action, layout: 'Italiano (Italia)', typed: ']', instead: 'Ctrl+Alt+Shift+B' }))
     }
+    if (cmd === 'toggle_camera_line') {
+      const o = responses.get_overlay_state as { camera_line: boolean }
+      o.camera_line = !o.camera_line
+      emit('overlay://state', { ...o })
+      return null
+    }
+    if (cmd === 'count_fillers') return [{ word: 'ну', count: (String(args.text).match(/(^|\s)ну[,\s]/giu) ?? []).length }]
     if (cmd === 'get_pending_screenshots') return shots
     if (cmd === 'take_screenshot') shots = [...shots, shot(nextShot++)]
     if (cmd === 'discard_screenshot') shots = args.id === null ? [] : shots.filter((s) => s.id !== args.id)
@@ -498,7 +516,21 @@ const answer =
 setTimeout(() => {
   emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null })
   if (params.has('source')) emit('answer://source', { id: 1, title: 'Міграція білінгу' })
-  emit('answer://delta', { id: 1, text: answer })
+  emit('answer://delta', { id: 1, text: params.has("reading") ? readAloud : answer })
+  // ?reading: the user has read out the start of it.
+  if (params.has('reading'))
+    setTimeout(
+      () =>
+        emit('transcript://update', {
+          id: 7,
+          speaker: 'me',
+          final_text: 'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а',
+          interim_text: 'повернутися буде нікуди. Я запропонував',
+          closed: false,
+          at_ms: Date.now(),
+        }),
+      50,
+    )
   if (!params.has('answers')) emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
   // ?switched: another model rewrote the answer.
   if (params.has('switched')) {

@@ -48,6 +48,8 @@ pub struct HotkeyMap {
     pub toggle_sheet: String,
     pub scroll_down: String,
     pub scroll_up: String,
+    /// Moves the overlay into a strip under the webcam and back.
+    pub camera_line: String,
 }
 
 impl Default for HotkeyMap {
@@ -78,6 +80,7 @@ impl Default for HotkeyMap {
             snap_corner: String::new(),
             open_main: "Ctrl+Alt+J".into(),
             toggle_sheet: "Ctrl+Alt+Shift+G".into(),
+            camera_line: "Ctrl+Alt+Shift+H".into(),
             scroll_down: "Ctrl+Alt+PageDown".into(),
             scroll_up: "Ctrl+Alt+PageUp".into(),
         }
@@ -151,6 +154,7 @@ impl HotkeyMap {
             (ToggleSheet, self.toggle_sheet.as_str()),
             (ScrollDown, self.scroll_down.as_str()),
             (ScrollUp, self.scroll_up.as_str()),
+            (CameraLine, self.camera_line.as_str()),
         ]
         .into_iter()
     }
@@ -236,11 +240,19 @@ pub struct AnswerSettings {
     /// The overlay says when no answer model has a key; × turns this off ("transcript only")
     /// until a key is added or it is turned on again.
     pub key_banner: bool,
+    /// The answer follows the user's voice: said words dim, the text scrolls along.
+    pub follow_voice: bool,
+    /// Answers start with a line of key phrases.
+    pub theses: bool,
+    /// A quiet sign when the user has been talking for long.
+    pub pace_hint: bool,
+    /// After how many seconds of the user's own speech it shows.
+    pub pace_after_secs: u32,
 }
 
 impl Default for AnswerSettings {
     fn default() -> Self {
-        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true, key_banner: true }
+        Self { auto: true, sensitivity: AutoSensitivity::default(), manual_window_secs: 60, session_budget_usd: 0.0, hold_reading: true, key_banner: true, follow_voice: true, theses: true, pace_hint: true, pace_after_secs: 120 }
     }
 }
 

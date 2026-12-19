@@ -28,7 +28,12 @@
     type PresetsSnapshot,
     type Segment,
     type SessionState,
+    type AnswerSettings,
+    getAnswerSettings,
+    onAnswerSettings,
+    countFillers,
   } from './lib/ipc'
+  import { pace } from './lib/overlay/reading'
   import TopBar from './lib/overlay/TopBar.svelte'
   import StatusBar from './lib/overlay/StatusBar.svelte'
   import ResizeHandles from './lib/overlay/ResizeHandles.svelte'
@@ -48,6 +53,7 @@
     text_scale: 1,
     answer_scale: 1,
     layout: { transcript_share: 0.28, answer_only: false },
+    camera_line: false,
   })
   /** Transcript share while the divider is being dragged (saved on release). */
   let dragShare = $state<number | null>(null)
@@ -111,7 +117,39 @@
   })
   const toast = (text: string, action?: string) => pushToast(text, action)
 
+  // ---- pace: how long the user has been talking ----
+  let answerSettings = $state<AnswerSettings | null>(null)
+  /** When each segment first appeared: a segment only knows when it last changed. */
+  const started = new Map<number, number>()
+  let now = $state(Date.now())
+  $effect(() => {
+    if (!answerSettings?.pace_hint || !session.listening) return
+    const id = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(id)
+  })
+  const stretch = $derived(answerSettings?.pace_hint && session.listening ? pace(segments, started, now) : null)
+  const overLimit = $derived(!!stretch && stretch.ms >= (answerSettings?.pace_after_secs ?? 120) * 1000)
+  let filler = $state<{ word: string; count: number } | null>(null)
+  let fillerText = ''
+  $effect(() => {
+    const text = overLimit ? (stretch?.text ?? '') : ''
+    if (text === fillerText) return
+    fillerText = text
+    if (!text) {
+      filler = null
+      return
+    }
+    const id = setTimeout(() => {
+      countFillers(text)
+        .then((f) => (filler = f[0] ?? null))
+        .catch(() => (filler = null))
+    }, 400)
+    return () => clearTimeout(id)
+  })
+  const paceHint = $derived(overLimit && stretch ? { ms: stretch.ms, filler } : null)
+
   function upsertSegment(s: Segment) {
+    if (!started.has(s.id)) started.set(s.id, Date.now())
     const i = segments.findIndex((x) => x.id === s.id)
     const remove = s.closed && !s.final_text
     if (i === -1) {
@@ -136,6 +174,7 @@
       onAskQuit(showQuit),
       onLevel((speaker, level) => (levels[speaker] = level)),
       onPresets((p) => (presets = p)),
+      onAnswerSettings((s) => (answerSettings = s)),
       onReadiness((r) => (readiness = r)),
       onWarning(toast),
       onNotice(pushInfo),
@@ -145,6 +184,9 @@
         if (a === 'answer_now') answerNow(transcript?.selectedText() ?? null).catch((e) => toast(String(e)))
       }),
     ]
+    getAnswerSettings()
+      .then((s) => (answerSettings = s))
+      .catch(() => {})
     getReadiness()
       .then((r) => (readiness = r))
       .catch((e) => toast(String(e)))
@@ -164,13 +206,17 @@
 <svelte:window bind:innerHeight={winHeight} />
 
 <main class="panel" style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
+  {#if !overlay.camera_line}
   <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
+  {/if}
 
-  <Toasts />
+  {#if !overlay.camera_line}<Toasts />{/if}
 
   <div class="zones" bind:this={zones}>
-  {#if overlay.layout.answer_only || tight}
+  {#if overlay.camera_line}
+    <!-- The strip under the webcam: only the answer. -->
+  {:else if overlay.layout.answer_only || tight}
     <section class="zone folded" aria-label={t('transcript.title')}>
       <span class="label-caps">{t('transcript.title')}</span>
       <span class="last" title={lastLine?.text ?? ''}>
@@ -218,9 +264,9 @@
   <section
     class="zone answer"
     aria-label={t('answer.title')}
-    style:flex={overlay.layout.answer_only || tight ? '1 1 0' : `${1 - share} 1 0`}
+    style:flex={overlay.camera_line || overlay.layout.answer_only || tight ? '1 1 0' : `${1 - share} 1 0`}
     style:font-size="{overlay.answer_scale}em">
-    {#if !session.listening && hasTranscript && !afterDismissed}
+    {#if !overlay.camera_line && !session.listening && hasTranscript && !afterDismissed}
       <AfterCall
         {segments}
         answers={() => answerView?.exportable() ?? []}
@@ -228,17 +274,26 @@
         onInfo={pushInfo}
         onDismiss={() => (afterDismissed = true)} />
     {/if}
-    <Answer bind:this={answerView} {presets} onEditPresets={() => (editingPresets = !editingPresets)} onError={toast} />
+    <Answer
+      bind:this={answerView}
+      {presets}
+      {segments}
+      compact={overlay.camera_line}
+      onEditPresets={() => (editingPresets = !editingPresets)}
+      onError={toast} />
   </section>
   </div>
 
+  {#if !overlay.camera_line}
   <StatusBar
     {session}
+    pace={paceHint}
     {presets}
     micLevel={levels.me}
     systemLevel={levels.them}
     answerModel={readiness?.answer_model ?? null}
     clickThrough={overlay.click_through} />
+  {/if}
 
   <QuitDialog onError={toast} />
 

@@ -5,6 +5,7 @@
   import Icon from '../Icon.svelte'
   import CheatSheet from '../CheatSheet.svelte'
   import { stillReading } from './pace'
+  import { bodyOf, parseTheses, said, sentences, stem, thesisAt, words, wordify } from './reading'
   import PendingShots from './PendingShots.svelte'
   import {
     answerNow,
@@ -37,6 +38,8 @@
     onInterviews,
     onStories,
     type AnswerSettings,
+    type Segment,
+    toggleCameraLine,
     type Interview,
     type Interviews,
     type Story,
@@ -49,7 +52,17 @@
     presets,
     onEditPresets,
     onError,
-  }: { presets: PresetsSnapshot | null; onEditPresets: () => void; onError: (msg: string) => void } = $props()
+    segments = [],
+    compact = false,
+  }: {
+    presets: PresetsSnapshot | null
+    onEditPresets: () => void
+    onError: (msg: string) => void
+    /** The conversation, for following the user's voice. */
+    segments?: Segment[]
+    /** The overlay is the strip under the webcam: only the sentence being said. */
+    compact?: boolean
+  } = $props()
 
   let startedAt = 0
   let elapsedSecs = $state(0)
@@ -78,6 +91,8 @@
     source: string | null
     /** Kept on the cheat sheet until the session is cleared. */
     pinned: boolean
+    /** Unix ms when it started: what the user says after it is read from it. */
+    at_ms: number
   }
 
   /** The cheat sheet of the active interview takes the answer's place on demand. */
@@ -108,7 +123,7 @@
   export function exportable() {
     return answers
       .filter((a) => a.text.trim())
-      .map((a) => ({ preset: a.preset, question: a.question, text: a.text }))
+      .map((a) => ({ preset: a.preset, question: a.question, text: bodyOf(a.text) }))
   }
   /** Index of the answer on screen; a new answer always jumps to the newest. */
   let view = $state(-1)
@@ -120,7 +135,7 @@
     answers
       .filter((a) => a.pinned)
       .map((a) => {
-        const gist = firstSentence(plain(a.text))
+        const gist = firstSentence(plain(bodyOf(a.text)))
         return a.question ? { id: a.id, title: a.question, text: gist } : { id: a.id, title: gist, text: '' }
       }),
   )
@@ -169,7 +184,7 @@
   function send(text: string) {
     const q = text.trim()
     if (!q) return
-    const previous = answer?.text.trim() ? answer.text : null
+    const previous = answer?.text.trim() ? bodyOf(answer.text) : null
     run(() => ask(q, previous))
   }
 
@@ -211,7 +226,75 @@
   let below = $state(false)
   let height = $state(0)
 
-  const blocks = $derived(answer ? splitBlocks(answer.text) : [])
+  const parsed = $derived(answer ? parseTheses(answer.text) : null)
+  const blocks = $derived(parsed ? splitBlocks(parsed.body) : [])
+  /** Each block's HTML with its words numbered (code stays as it is). */
+  const rendered = $derived.by(() => {
+    let n = 0
+    return blocks.map((block) => {
+      const code = codeOf(block)
+      const html = renderBlock(block)
+      if (code !== null || block.open) return { html, code, words: [] as string[] }
+      const r = wordify(html, n)
+      n += r.words.length
+      return { html: r.html, code, words: r.words }
+    })
+  })
+  const answerWords = $derived(rendered.flatMap((r) => r.words))
+  const answerStems = $derived(answerWords.map(stem))
+
+  // ---- following the voice ----
+  /** Only the newest answer is being read aloud. */
+  const following = $derived(!!settings?.follow_voice && !!answer && view === answers.length - 1 && tab === 'answer')
+  const spoken = $derived.by(() => {
+    if (!answer || !(following || compact)) return [] as string[]
+    const since = answer.at_ms
+    return segments
+      .filter((s) => s.speaker === 'me' && s.at_ms >= since)
+      .flatMap((s) => words(`${s.final_text} ${s.interim_text}`))
+      .map(stem)
+  })
+  /** How many words of the answer have been said. */
+  const pos = $derived(said(answerStems, spoken))
+  /** The user scrolled themself: following waits until they say more. */
+  let paused = $state(false)
+  let pausedAt = 0
+  /** The camera line: the sentence being said and the next one. */
+  const parts = $derived(sentences(answerWords))
+  const readOut = $derived(answerStems.length > 0 && pos >= answerStems.length * 0.9)
+  const thesis = $derived(parsed && (following || compact) ? thesisAt(parsed.theses, answerStems, pos, parts.map((p) => p[0])) : -1)
+
+  function pauseFollowing() {
+    if (!following) return
+    paused = true
+    pausedAt = pos
+  }
+
+  // Said words dim and the text keeps the place at a third of its height.
+  $effect(() => {
+    const at = pos
+    void rendered
+    if (!container || compact) return
+    const on = following
+    tick().then(() => {
+      if (!container) return
+      for (const el of container.querySelectorAll<HTMLElement>('span.w')) {
+        const i = Number(el.dataset.w)
+        el.classList.toggle('sp', on && i < at)
+        el.classList.toggle('cur', on && at > 0 && i === at)
+      }
+      if (!on || at === 0) return
+      if (paused && at > pausedAt) paused = false
+      if (paused) return
+      const el = container.querySelector<HTMLElement>(`span.w[data-w="${Math.min(at, answerWords.length - 1)}"]`)
+      if (!el) return
+      const top = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+      const target = Math.max(0, top - container.clientHeight / 3)
+      if (Math.abs(target - container.scrollTop) > 8) container.scrollTo({ top: target, behavior: 'smooth' })
+    })
+  })
+
+  const current = $derived(Math.max(0, parts.findIndex((p) => p.at(-1)! >= pos)))
 
   function measure() {
     if (container) below = container.scrollHeight - container.scrollTop - container.clientHeight > 12
@@ -225,6 +308,7 @@
   /** An answer is read aloud from its first line, so that is where it opens and stays. */
   function toTop() {
     seenAt = performance.now()
+    paused = false
     tick().then(() => {
       if (container) container.scrollTop = 0
       measure()
@@ -234,6 +318,7 @@
   /** Most of a screen down (1) or up (-1); one line stays for orientation. */
   function page(dir: number) {
     seenAt = performance.now()
+    pauseFollowing()
     container?.scrollBy({ top: dir * Math.max(40, container.clientHeight - 30), behavior: 'smooth' })
   }
 
@@ -270,7 +355,7 @@
   async function copy() {
     if (!answer?.text) return
     await run(async () => {
-      await navigator.clipboard.writeText(answer!.text)
+      await navigator.clipboard.writeText(bodyOf(answer!.text))
       copied = true
       setTimeout(() => (copied = false), 1500)
     })
@@ -290,11 +375,11 @@
         flush()
         startedAt = performance.now()
         elapsedSecs = 0
-        answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false })
+        answers.push({ ...e, text: '', status: 'streaming', note: null, switched: null, source: null, pinned: false, at_ms: Date.now() })
         // An auto answer must not pull the cheat sheet away mid-sentence; an asked one is awaited.
         const reading = answer
         const hold =
-          e.trigger === 'auto' && tab === 'answer' && !!settings?.hold_reading && !!reading && stillReading(reading.text, performance.now() - seenAt)
+          e.trigger === 'auto' && tab === 'answer' && !!settings?.hold_reading && !!reading && stillReading(bodyOf(reading.text), performance.now() - seenAt) && !(following && readOut)
         if (e.trigger === 'auto' && tab === 'sheet') unseen = true
         else show('answer')
         // The oldest goes, unless the user pinned it.
@@ -399,6 +484,28 @@
 </script>
 
 <div class="answer">
+  {#if compact}
+    <div class="camera">
+      <div class="chead">
+        {#if settings?.follow_voice}<span class="follow" class:paused title={t('reading.following_tip')}><Icon name="follow" size={12} />{t('reading.following')}</span>{/if}
+        <span class="spacer"></span>
+        {#if parts.length}<span class="count">{current + 1}/{parts.length}</span>{/if}
+        <button class="icon" title={withKey(t('reading.back'), 'camera_line')} aria-label={t('reading.back')} onclick={() => run(toggleCameraLine)}>
+          <Icon name="restore" size={13} />
+        </button>
+      </div>
+      {#if !answer}
+        <p class="next">{t('reading.camera_empty')}</p>
+      {:else if !parts.length}
+        <p class="now">{parsed?.theses.join(' · ') || ''}{#if answer.status === 'streaming'}<span class="caret"></span>{/if}</p>
+      {:else}
+        <p class="now">
+          {#each parts[current] as i (i)}<span class:sp={i < pos} class:cur={pos > 0 && i === pos}>{answerWords[i]}</span>{' '}{/each}
+        </p>
+        {#if parts[current + 1]}<p class="next">{parts[current + 1].map((i) => answerWords[i]).join(' ')}</p>{/if}
+      {/if}
+    </div>
+  {:else}
   <div class="head" class:tabbed={hasSheet}>
     {#if hasSheet}
       <div class="tabs" role="tablist">
@@ -429,6 +536,10 @@
       </span>
     {/if}
     <span class="spacer"></span>
+    {#if following}
+      <span class="follow" class:paused title={paused ? t('reading.following_paused') : t('reading.following_tip')}
+        ><Icon name="follow" size={12} />{t('reading.following')}</span>
+    {/if}
     {#if settings}
       <button
         class="mode"
@@ -470,7 +581,9 @@
   {/if}
 
   <div class="view">
-  <div class="body" bind:this={container} bind:clientHeight={height} onscroll={measure}>
+  <!-- Wheel and touch say the user scrolls themself; the region itself is not a control. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="body" bind:this={container} bind:clientHeight={height} onscroll={measure} onwheel={pauseFollowing} ontouchmove={pauseFollowing}>
     {#if tab === 'sheet'}
       <CheatSheet {card} {stories} {pinned} onPinned={showPinned} empty={t('cheat.empty_overlay')} />
     {:else if !answer}
@@ -483,14 +596,19 @@
       {/if}
       {#if answer.switched}<p class="switched" role="status">{answer.switched}</p>{/if}
       {#if answer.source}<p class="source">{t('answer.source', { title: answer.source })}</p>{/if}
+      {#if parsed?.theses.length}
+        <div class="theses" role="list" aria-label={t('reading.theses_label')}>
+          {#each parsed.theses as th, i (i)}<span role="listitem" class:done={i < thesis} class:on={i === thesis}>{th}</span>{/each}
+        </div>
+      {/if}
       <div class="md" class:streaming={answer.status === 'streaming'}>
-        {#each blocks as block, i (i)}
-          {@const code = codeOf(block)}
+        {#each rendered as block, i (i)}
+          {@const code = block.code}
           {#if code === null}
-            {@html renderBlock(block)}
+            {@html block.html}
           {:else}
             <div class="codeblock">
-              {@html renderBlock(block)}
+              {@html block.html}
               <button class="icon" title={t('answer.copy_code')} aria-label={t('answer.copy_code')} onclick={() => copyCode(code, i)}>
                 <Icon name={copiedCode === i ? 'check' : 'copy'} size={13} />
               </button>
@@ -596,6 +714,7 @@
       </button>
     {/if}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -1106,5 +1225,97 @@
     padding-left: 10px;
     border-left: 2px solid var(--accent);
     color: var(--muted);
+  }
+  /* ---- reading aloud ---- */
+  .follow {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .follow.paused {
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .md :global(span.w.sp) {
+    color: var(--faint);
+  }
+  .md :global(span.w.cur),
+  .camera .cur {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .theses {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 4px 0 6px;
+    background: var(--panel-solid);
+  }
+  .theses span {
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--raised);
+    font-size: 1.05em;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .theses span.done {
+    color: var(--faint);
+    font-weight: 500;
+  }
+  .theses span.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .camera {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    height: 100%;
+    min-height: 0;
+    padding: 4px 12px 8px;
+    overflow: hidden;
+  }
+  .chead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    min-height: 24px;
+  }
+  .camera .now {
+    margin: 2px 0 0;
+    font-size: 1.45em;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+  .camera .now .sp {
+    color: var(--faint);
+  }
+  .camera .next {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .camera .count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--faint);
   }
 </style>

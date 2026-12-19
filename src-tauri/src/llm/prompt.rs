@@ -27,6 +27,8 @@ pub struct PromptContext {
     pub summary: Option<String>,
     pub stable: Vec<TranscriptLine>,
     pub recent: Vec<TranscriptLine>,
+    /// The answer starts with a line of key phrases (">> a | b | c").
+    pub theses: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -169,6 +171,10 @@ pub fn build_request(
         tail.push_str(&format!("{}\n", i18n::tf("prompt.task_shots", &[("n", &images.len())])));
     }
     tail.push_str(&task_text(task));
+    if ctx.theses && !task.is_code() {
+        tail.push_str("\n\n");
+        tail.push_str(&i18n::t("prompt.theses"));
+    }
     for data in images {
         // Images before the question they belong to.
         content.push(json!({
@@ -295,6 +301,7 @@ mod tests {
             summary: Some("Обговорили досвід з Rust.".into()),
             stable: vec![line(Speaker::Them, "Розкажіть про себе."), line(Speaker::Me, "Я бекенд-розробник.")],
             recent: vec![line(Speaker::Them, "Що таке borrow checker?")],
+            theses: false,
         }
     }
 
@@ -354,6 +361,18 @@ mod tests {
         let tail = r["messages"][0]["content"][1]["text"].as_str().unwrap();
         assert!(tail.contains("[Співрозмовник] Що таке borrow checker?"));
         assert!(tail.contains(&task_text(&task)));
+    }
+
+    #[test]
+    fn theses_are_asked_for_only_when_on_and_not_for_code() {
+        let tail = |theses: bool, task: Task| {
+            let r = build_request(&preset(), None, None, &PromptContext { theses, ..ctx() }, &task, &[]);
+            r["messages"][0]["content"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_owned()
+        };
+        let recent = || Task::Recent { excerpt: String::new() };
+        assert!(tail(true, recent()).contains(">>"));
+        assert!(!tail(false, recent()).contains(">>"));
+        assert!(!tail(true, Task::Screenshot { note: None, code: true }).contains(">>"));
     }
 
     #[test]

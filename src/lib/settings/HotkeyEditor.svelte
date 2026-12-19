@@ -16,6 +16,7 @@
     'next_answer',
     'scroll_down',
     'scroll_up',
+    'camera_line',
     'toggle_sheet',
     'text_bigger',
     'text_smaller',

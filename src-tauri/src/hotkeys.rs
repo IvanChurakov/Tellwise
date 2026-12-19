@@ -39,6 +39,7 @@ pub enum HotkeyAction {
     ToggleSheet,
     ScrollDown,
     ScrollUp,
+    CameraLine,
 }
 
 impl HotkeyAction {
@@ -70,6 +71,7 @@ impl HotkeyAction {
             Self::ToggleSheet => "action.toggle_sheet",
             Self::ScrollDown => "action.scroll_down",
             Self::ScrollUp => "action.scroll_up",
+            Self::CameraLine => "action.camera_line",
         }
     }
 
@@ -242,7 +244,7 @@ mod tests {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
         assert_eq!(plan.bindings.len(), bound_by_default());
-        assert_eq!(bound_by_default(), 21, "text size, snap and the previous style are unbound by default");
+        assert_eq!(bound_by_default(), 22, "text size, snap and the previous style are unbound by default");
     }
 
     #[test]

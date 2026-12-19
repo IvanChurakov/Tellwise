@@ -13,6 +13,8 @@ export interface OverlayState {
   /** Answer text size on top of text_scale, 0.8–2.0. */
   answer_scale: number
   layout: Layout
+  /** The overlay is the strip under the webcam. */
+  camera_line: boolean
 }
 export interface Layout {
   /** Part of the height for the transcript, 0.15–0.85. */
@@ -46,6 +48,7 @@ export type HotkeyAction =
   | 'toggle_sheet'
   | 'scroll_down'
   | 'scroll_up'
+  | 'camera_line'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -237,6 +240,13 @@ export interface AnswerSettings {
   hold_reading: boolean
   /** The overlay's "no key for answers" banner; × turns it off. */
   key_banner: boolean
+  /** The answer follows the user's voice. */
+  follow_voice: boolean
+  /** Answers start with a line of key phrases. */
+  theses: boolean
+  /** A sign when the user has been talking for long. */
+  pace_hint: boolean
+  pace_after_secs: number
 }
 
 export const answerNow = (selection: string | null) => invoke<void>('answer_now', { selection })
@@ -344,7 +354,8 @@ export type HotkeyMap = Record<
   | 'open_main'
   | 'toggle_sheet'
   | 'scroll_down'
-  | 'scroll_up',
+  | 'scroll_up'
+  | 'camera_line',
   string
 >
 
@@ -354,6 +365,8 @@ export const setSaveHistory = (enabled: boolean) => invoke<void>('set_save_histo
 export const setAutostart = (enabled: boolean) => invoke<void>('set_autostart', { enabled })
 export const deleteAllData = () => invoke<void>('delete_all_data')
 /** Opens (or focuses) the main window, optionally on one of its settings sections. */
+export const toggleCameraLine = () => invoke<void>('toggle_camera_line')
+export const countFillers = (text: string) => invoke<{ word: string; count: number }[]>('count_fillers', { text })
 export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | 'models' | null = null) => invoke<void>('open_main', { section })
 export const onMainSection = (cb: (section: string, session: string | null) => void) =>
   listen<{ section: string; session: string | null }>('main://section', (e) => cb(e.payload.section, e.payload.session))

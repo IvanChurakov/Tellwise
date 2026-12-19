@@ -39,6 +39,8 @@ pub struct OverlayState {
     pub text_scale: f64,
     pub answer_scale: f64,
     pub layout: crate::settings::LayoutSettings,
+    /// The overlay is the strip under the webcam.
+    pub camera_line: bool,
 }
 
 pub struct AppState {
@@ -49,6 +51,8 @@ pub struct AppState {
     /// Warnings raised before the UI could listen (e.g. hotkeys taken at startup).
     pub pending_warnings: Mutex<Vec<String>>,
     geometry_generation: AtomicU64,
+    /// Where the overlay was before it became the camera line; `Some` while it is one.
+    camera: Mutex<Option<Rect>>,
 }
 
 impl AppState {
@@ -59,6 +63,7 @@ impl AppState {
             click_through: Mutex::new(false),
             pending_warnings: Mutex::new(Vec::new()),
             geometry_generation: AtomicU64::new(0),
+            camera: Mutex::new(None),
         }
     }
 
@@ -71,6 +76,7 @@ impl AppState {
             text_scale: s.text_scale,
             answer_scale: s.answer_scale,
             layout: s.layout.clone(),
+            camera_line: lock(&self.camera).is_some(),
         }
     }
 }
@@ -235,6 +241,37 @@ fn move_overlay(app: &AppHandle, dx: i32, dy: i32) {
     place(&window, geometry::moved(r, dx * step, dy * step, &monitors));
 }
 
+/// Normal size limits of the overlay (tauri.conf.json); the camera line is smaller.
+const MIN_SIZE: (f64, f64) = (300.0, 360.0);
+
+/// Moves the overlay into a strip under the webcam, or back where it was.
+#[tauri::command]
+pub fn toggle_camera_line(app: AppHandle) {
+    let Some(window) = overlay_window(&app) else { return };
+    let state = app.state::<AppState>();
+    let saved = lock(&state.camera).take();
+    if let Some(r) = saved {
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(MIN_SIZE.0, MIN_SIZE.1)));
+        let _ = window.set_size(PhysicalSize::new(r.w, r.h));
+        place(&window, r);
+    } else {
+        let Some(r) = window_rect(&window) else { return };
+        let (monitors, _) = monitor_rects(&window);
+        let Some(monitor) = geometry::monitor_of(r, &monitors) else { return };
+        let strip = geometry::camera_strip(monitor, window.scale_factor().unwrap_or(1.0));
+        *lock(&state.camera) = Some(r);
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(240.0, 90.0)));
+        let _ = window.set_size(PhysicalSize::new(strip.w, strip.h));
+        place(&window, strip);
+        if !window.is_visible().unwrap_or(true)
+            && let Err(e) = show_without_stealing_focus(&app, &window)
+        {
+            log::warn!("camera line: {e}");
+        }
+    }
+    emit_state(&app);
+}
+
 fn snap_overlay(app: &AppHandle) {
     let Some(window) = overlay_window(app) else { return };
     let Some(r) = window_rect(&window) else { return };
@@ -298,6 +335,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         let state = app.state::<AppState>();
         if state.geometry_generation.load(Ordering::SeqCst) != generation {
             return; // A newer move/resize superseded this one.
+        }
+        if lock(&state.camera).is_some() {
+            return; // The camera line is not the overlay's own place.
         }
         let Some(window) = overlay_window(&app) else { return };
         if window.is_minimized().unwrap_or(false) {
@@ -585,6 +625,7 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::MoveUp => move_overlay(app, 0, -1),
         HotkeyAction::MoveDown => move_overlay(app, 0, 1),
         HotkeyAction::SnapCorner => snap_overlay(app),
+        HotkeyAction::CameraLine => toggle_camera_line(app.clone()),
         HotkeyAction::OpenMain => open_main_window(app, None, None),
         HotkeyAction::TogglePause => crate::session::toggle(app),
         HotkeyAction::ClearSession => crate::session::clear(app),

@@ -3,6 +3,7 @@
   import { t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
+  import { duration } from './pace'
   import { getSessionCost, onSessionCost, type ChannelStatus, type PresetsSnapshot, type SessionCost, type SessionState } from '../ipc'
 
   let {
@@ -12,6 +13,7 @@
     presets,
     answerModel = null,
     clickThrough = false,
+    pace = null,
   }: {
     micLevel?: number
     systemLevel?: number
@@ -20,6 +22,8 @@
     /** The model that answers now when the preset leaves it to the order. */
     answerModel?: string | null
     clickThrough?: boolean
+    /** The user has been talking for long: how long, and their most frequent filler word. */
+    pace?: { ms: number; filler: { word: string; count: number } | null } | null
   } = $props()
 
   const SEGMENTS = 10
@@ -83,7 +87,12 @@
   {#if clickThrough}
     <span class="badge" title={t('statusbar.click_through_tip', { key: hk('toggle_click_through') || '—' })}>click-through</span>
   {/if}
-  <span class="item" class:warn={problem}>{status}</span>
+  {#if pace && !problem}
+    <span class="item pace" title={t('reading.talking', { time: duration(pace.ms) })}><Icon name="warn" size={12} />{duration(pace.ms)}</span>
+    {#if pace.filler && pace.filler.count > 1}<span class="item pace" title={t('reading.filler_tip', { word: pace.filler.word, n: pace.filler.count })}>{pace.filler.word}×{pace.filler.count}</span>{/if}
+  {:else}
+    <span class="item" class:warn={problem}>{status}</span>
+  {/if}
   {#if costText}<span class="item cost" title={costTip}>{costText}</span>{/if}
   <span class="item model" title={t('statusbar.model_tip')}>{modelLabel}</span>
 </footer>
@@ -135,7 +144,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Short facts keep their room; the model's name gives way. */
+  .cost,
+  .pace {
+    flex: none;
+  }
   .model {
+    min-width: 0;
     color: var(--muted);
   }
   .warn {
@@ -155,6 +170,12 @@
     padding: 1px 6px;
     border-radius: var(--radius);
     background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .pace {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--warn);
   }
 </style>

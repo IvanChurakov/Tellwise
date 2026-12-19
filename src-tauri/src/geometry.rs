@@ -98,6 +98,17 @@ pub fn corner_rect(monitor: Rect, w: u32, h: u32, corner: Corner) -> Rect {
 }
 
 /// The monitor the window overlaps most (the first one if it overlaps none).
+/// A strip at the top centre of the monitor, right under a laptop's webcam.
+/// `scale`: the monitor's DPI factor (sizes are in logical pixels).
+pub fn camera_strip(monitor: Rect, scale: f64) -> Rect {
+    let px = |v: f64| (v * scale).round() as u32;
+    let w = px(620.0).min((f64::from(monitor.w) * 0.45).round() as u32).min(monitor.w);
+    let h = px(150.0).min(monitor.h);
+    let x = monitor.x + i32::try_from((monitor.w - w) / 2).unwrap_or(0);
+    let y = monitor.y + i32::try_from(px(6.0)).unwrap_or(0);
+    Rect { x, y, w, h }
+}
+
 pub fn monitor_of(r: Rect, monitors: &[Rect]) -> Option<Rect> {
     monitors
         .iter()
@@ -246,5 +257,16 @@ mod tests {
     fn no_monitors_returns_saved() {
         let r = Rect { x: 5, y: 5, w: 10, h: 10 };
         assert_eq!(fit_to_monitors(r, &[], 0), r);
+    }
+
+    #[test]
+    fn camera_strip_sits_at_the_top_centre() {
+        let m = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
+        let r = camera_strip(m, 1.5);
+        assert_eq!((r.w, r.h), (930, 225));
+        assert_eq!(r.x, 1920 + (2560 - 930) / 2);
+        assert_eq!(r.y, 9);
+        let small = camera_strip(Rect { x: 0, y: 0, w: 1280, h: 720 }, 1.0);
+        assert_eq!(small.w, 576, "no wider than 45 % of the screen");
     }
 }

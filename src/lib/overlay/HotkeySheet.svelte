@@ -18,6 +18,7 @@
     'next_answer',
     'scroll_down',
     'scroll_up',
+    'camera_line',
     'toggle_sheet',
     'screenshot',
     'screenshot_region',
