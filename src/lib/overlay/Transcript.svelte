@@ -7,10 +7,13 @@
   let {
     segments,
     listening = false,
+    paused = false,
     onError,
-  }: { segments: Segment[]; listening?: boolean; onError: (msg: string) => void } = $props()
+  }: { segments: Segment[]; listening?: boolean; paused?: boolean; onError: (msg: string) => void } = $props()
 
   let container: HTMLElement | undefined = $state()
+  /** The zone grows and shrinks with the answer: the bottom stays in view. */
+  let boxHeight = $state(0)
   let pinnedToBottom = true
   let selection = $state<{ text: string; x: number; y: number } | null>(null)
 
@@ -26,6 +29,7 @@
     void segments.length
     void segments.at(-1)?.interim_text
     void segments.at(-1)?.final_text
+    void boxHeight
     if (pinnedToBottom && container) {
       tick().then(() => container && (container.scrollTop = container.scrollHeight))
     }
@@ -41,7 +45,7 @@
   }
 
   function clock(ms: number) {
-    return ms ? new Date(ms).toLocaleTimeString('uk-UA', { hour12: false }) : ''
+    return ms ? new Date(ms).toLocaleTimeString('uk-UA', { hour12: false, hour: '2-digit', minute: '2-digit' }) : ''
   }
 
   function onMouseUp() {
@@ -74,23 +78,19 @@
 
 <!-- Mouse selection is a pointer convenience; keyboard users answer a selection with Ctrl+Alt+Enter. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="transcript" bind:this={container} onscroll={onScroll} onmouseup={onMouseUp} role="log">
+<div class="transcript" class:paused bind:this={container} bind:clientHeight={boxHeight} onscroll={onScroll} onmouseup={onMouseUp} role="log">
   {#if segments.length === 0}
     <p class="placeholder">
       {listening ? t('transcript.placeholder_listening') : t('transcript.placeholder_idle', { key: hk('toggle_pause') ? ` (${hk('toggle_pause')})` : '' })}
     </p>
   {/if}
-  {#each segments as s (s.id)}
-    <div class="line {s.speaker}">
-      <div class="meta">
-        <span class="time">{clock(s.at_ms)}</span>
-        <span class="who">{s.speaker === 'me' ? t('transcript.me') : t('transcript.them')}</span>
-      </div>
-      <p class="text"
-        >{s.final_text}{#if s.interim_text}{s.final_text ? ' ' : ''}<span class="interim"
-            >{s.interim_text}</span
-          >{/if}</p>
-    </div>
+  {#each segments as s, i (s.id)}
+    <!-- The speaker's bar runs down the side; their name only opens a turn; the time is on hover. -->
+    <p class="line {s.speaker}" class:turn={i === 0 || segments[i - 1].speaker !== s.speaker} title={clock(s.at_ms)}
+      >{#if i === 0 || segments[i - 1].speaker !== s.speaker}<span class="who">{s.speaker === 'me' ? t('transcript.me') : t('transcript.them')}</span
+        >{/if}{s.final_text}{#if s.interim_text}{s.final_text ? ' ' : ''}<span class="interim"
+          >{s.interim_text}</span
+        >{/if}</p>
   {/each}
   {#if selection}
     <button
@@ -111,30 +111,38 @@
     user-select: text;
   }
   .line {
-    display: grid;
-    grid-template-columns: 92px 1fr;
-    gap: 12px;
-    margin-bottom: 12px;
+    position: relative;
+    margin: 0 0 3px;
+    padding: 0 0 0 12px;
+    overflow-wrap: anywhere;
   }
-  .meta {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding-top: 2px;
-    user-select: none;
+  .line.turn {
+    margin-top: 9px;
   }
-  .time {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.3;
-    color: var(--faint);
+  .line:first-child {
+    margin-top: 0;
+  }
+  /* Solid for them, dashed for me: the two differ without colour too. */
+  .line::before {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    width: 3px;
+    border-radius: 2px;
+    content: '';
+  }
+  .them::before {
+    background: var(--them);
+  }
+  .me::before {
+    background: repeating-linear-gradient(var(--me) 0 4px, transparent 4px 6px);
   }
   .who {
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.3;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    margin-right: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    user-select: none;
   }
   .me .who {
     color: var(--me);
@@ -142,10 +150,9 @@
   .them .who {
     color: var(--them);
   }
-  .text {
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
+  /* Paused: what is there is old; it does not look live. */
+  .paused .line {
+    color: var(--muted);
   }
   .interim {
     color: var(--faint);

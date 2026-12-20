@@ -91,7 +91,7 @@
     <span class="item pace" title={t('reading.talking', { time: duration(pace.ms) })}><Icon name="warn" size={12} />{duration(pace.ms)}</span>
     {#if pace.filler && pace.filler.count > 1}<span class="item pace" title={t('reading.filler_tip', { word: pace.filler.word, n: pace.filler.count })}>{pace.filler.word}×{pace.filler.count}</span>{/if}
   {:else}
-    <span class="item" class:warn={problem}>{status}</span>
+    <span class="item" class:warn={problem || !session.listening}>{status}</span>
   {/if}
   {#if costText}<span class="item cost" title={costTip}>{costText}</span>{/if}
   <span class="item model" title={t('statusbar.model_tip')}>{modelLabel}</span>

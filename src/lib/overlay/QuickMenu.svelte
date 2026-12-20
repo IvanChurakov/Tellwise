@@ -2,6 +2,7 @@
   // ⚙ in the overlay: only what you touch during a call. Everything else lives in the
   // main window (same sections, see SettingsSections.svelte).
   import { t } from '../i18n/index.svelte'
+  import { hk } from '../hotkeyStore.svelte'
   import { openMain, type OverlayState } from '../ipc'
   import SettingsSections from '../settings/SettingsSections.svelte'
 
@@ -9,7 +10,8 @@
     overlay,
     onError,
     onHotkeys,
-  }: { overlay: OverlayState; onError: (msg: string) => void; onHotkeys: () => void } = $props()
+    onClear,
+  }: { overlay: OverlayState; onError: (msg: string) => void; onHotkeys: () => void; onClear: () => void } = $props()
 
   function all() {
     openMain('general').catch((e) => onError(String(e)))
@@ -19,8 +21,14 @@
 <div class="menu" role="dialog" aria-label={t('menu.aria')}>
   <SettingsSections {overlay} {onError} sections={['window', 'answers', 'text', 'devices', 'languages']} />
   <div class="menu-foot">
-    <button onclick={all}>{t('menu.all_settings')}</button>
-    <button class="link" onclick={onHotkeys}>{t('menu.hotkeys_sheet')}</button>
+    <!-- Off the top bar so a slip near "Finish" cannot wipe the call; it can still be undone. -->
+    <button class="clear" onclick={onClear}>
+      <span>{t('topbar.clear')}</span>{#if hk('clear_session')}<kbd>{hk('clear_session')}</kbd>{/if}
+    </button>
+    <div class="row">
+      <button onclick={all}>{t('menu.all_settings')}</button>
+      <button class="link" onclick={onHotkeys}>{t('menu.hotkeys_sheet')}</button>
+    </div>
   </div>
 </div>
 
@@ -46,8 +54,8 @@
     position: sticky;
     bottom: -12px;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 8px;
     margin: 0 -12px -12px;
     padding: 10px 12px;
     border-top: 1px solid var(--border);
@@ -61,6 +69,37 @@
     background: var(--hover);
     color: var(--text);
     cursor: pointer;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .clear {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-color: transparent;
+    background: none;
+    color: var(--danger-text);
+    text-align: left;
+  }
+  .clear:hover {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+  .clear span {
+    flex: none;
+    white-space: nowrap;
+  }
+  .clear kbd {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--faint);
+    font-family: var(--font-mono);
+    font-size: 11px;
   }
   .link {
     border: none;

@@ -20,6 +20,7 @@
   --them: #4ade80;
   --warn: #fbbf24;
   --warn-bg: rgba(251, 191, 36, 0.12);
+  --on-warn: #1a1200;
   --danger: #dc2626;
   --danger-text: #f87171;
   --code-bg: #060807;
@@ -54,6 +55,7 @@
   --them: #13733a;
   --warn: #8a4b00;
   --warn-bg: rgba(161, 98, 7, 0.1);
+  --on-warn: #ffffff;
   --danger: #dc2626;
   --danger-text: #b91c1c;
   --code-bg: #eef1ed;

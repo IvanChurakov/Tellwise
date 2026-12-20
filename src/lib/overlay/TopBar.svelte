@@ -49,9 +49,9 @@
 <header class="topbar" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region></span>
   <InterviewPicker {onError} />
-  <span class="status" class:live={listening} title={t('status.time_tip', { state: listening ? t('status.rec') : t('status.pause') })} data-tauri-drag-region>
-    <span class="dot"></span><span class="word">{listening ? t('status.rec') : t('status.pause')}</span>
-    {listened}
+  <span class="status" class:live={listening} class:paused={!listening} title={t('status.time_tip', { state: listening ? t('status.rec') : t('status.pause') })} data-tauri-drag-region>
+    {#if listening}<span class="dot"></span>{:else}<Icon name="pause" size={10} />{/if}<span class="word">{listening ? t('status.rec') : t('status.pause')}</span>
+    <span class="time">{listened}</span>
   </span>
   {#if !overlay.capture_protection}
     <button
@@ -65,6 +65,7 @@
     <button
       class="icon"
       class:on={listening}
+      class:resume={!listening && listenReady}
       title={!listening && !listenReady
         ? t('topbar.listen_blocked')
         : withKey(listening ? t('topbar.pause') : t('topbar.listen'), 'toggle_pause')}
@@ -82,17 +83,13 @@
       onclick={() => (menuOpen = !menuOpen)}>
       <Icon name="sliders" />
     </button>
-    <!-- Away from the pause button; a slip can be undone. -->
-    <button class="icon" title={withKey(t('topbar.clear'), 'clear_session')} aria-label={t('topbar.clear')} onclick={() => run(clearTranscript)}>
-      <Icon name="trash" />
-    </button>
     <span class="sep" aria-hidden="true"></span>
     <button class="icon" title={hk('toggle_visibility') ? t('topbar.hide_tip', { key: hk('toggle_visibility') }) : t('topbar.hide_tip_relaunch')} aria-label={t('topbar.hide')} onclick={() => run(hideOverlay)}>
       <Icon name="minus" />
     </button>
     <!-- Ends the call (not a pause): the overlay goes and the main window comes back. -->
     <button class="finish" title={withKey(t('topbar.finish_tip'), 'finish_call')} aria-label={t('topbar.finish')} onclick={() => run(finishCall)}>
-      <Icon name="stop" size={11} />{t('topbar.finish')}
+      <Icon name="stop" size={11} /><span>{t('topbar.finish')}</span>
     </button>
   </div>
 
@@ -100,6 +97,10 @@
     <QuickMenu
       {overlay}
       {onError}
+      onClear={() => {
+        menuOpen = false
+        run(clearTranscript)
+      }}
       onHotkeys={() => {
         menuOpen = false
         sheetOpen = true
@@ -154,6 +155,16 @@
   }
   .status.live .dot {
     animation: pulse 1.6s ease-in-out infinite;
+  }
+  /* Paused: never just grey. The word stays at any width. */
+  .status.paused {
+    background: var(--warn);
+    color: var(--on-warn);
+    font-weight: 600;
+  }
+  .status.paused .word {
+    font-family: var(--font-ui);
+    letter-spacing: 0.04em;
   }
   @keyframes pulse {
     50% {
@@ -216,6 +227,10 @@
     background: var(--accent-soft);
     color: var(--accent);
   }
+  .icon.resume {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
   .sep {
     width: 1px;
     height: 16px;
@@ -237,13 +252,19 @@
       display: block;
     }
   }
+  /* Paused and narrow: the word stays, the timer gives way to the card's name. */
+  @media (max-width: 460px) {
+    .paused .time {
+      display: none;
+    }
+  }
   @media (max-width: 400px) {
     .topbar {
       gap: 5px;
       padding: 0 4px 0 10px;
     }
     .brand,
-    .word {
+    .live .word {
       display: none;
     }
     .icon {
@@ -269,5 +290,14 @@
   .finish:hover {
     background: var(--danger);
     color: #fff;
+  }
+  /* The narrowest overlay keeps the red square; its name is in the tooltip. */
+  @media (max-width: 370px) {
+    .finish {
+      padding: 5px 7px;
+    }
+    .finish span {
+      display: none;
+    }
   }
 </style>

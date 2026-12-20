@@ -116,7 +116,8 @@
     background: var(--hover);
   }
   .title span {
-    min-width: 0;
+    /* A few letters of the name survive a crowded bar; the full name is in the tooltip. */
+    min-width: min(4.5em, 100%);
     max-width: 150px;
     overflow: hidden;
     text-overflow: ellipsis;

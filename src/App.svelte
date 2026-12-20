@@ -41,6 +41,7 @@
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
+  import PauseBar from './lib/overlay/PauseBar.svelte'
   import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
   import Icon from './lib/Icon.svelte'
   import QuitDialog, { showQuit } from './lib/QuitDialog.svelte'
@@ -101,6 +102,13 @@
     saveLayout({ ...overlay.layout, transcript_share: Math.round(next * 1000) / 1000 })
   }
   let session = $state<SessionState>({ listening: false, listened_ms: 0, since_ms: null, me: 'off', them: 'off' })
+  /** Until the real state arrives the default "not listening" must not flash as a pause. */
+  let sessionKnown = $state(false)
+  const paused = $derived(sessionKnown && !session.listening)
+  /** Height the answer zone needs for what it shows now; the transcript gets the rest.
+   *  (The zones' flex-grow is scaled by 1000: grows summing under 1 would leave that space empty.) */
+  let answerNeed = $state<number | null>(null)
+  const twoZones = $derived(!overlay.camera_line && !overlay.layout.answer_only && !tight)
   let segments = $state<Segment[]>([])
   let levels = $state({ me: 0, them: 0 })
   let presets = $state<PresetsSnapshot | null>(null)
@@ -157,7 +165,10 @@
   onMount(() => {
     const unlisten: Promise<() => void>[] = [
       onOverlayState((s) => (overlay = s)),
-      onSessionState((s) => (session = s)),
+      onSessionState((s) => {
+        session = s
+        sessionKnown = true
+      }),
       onTranscript(upsertSegment),
       onTranscriptCleared((canUndo) => {
         segments = []
@@ -187,6 +198,7 @@
       .then(([o, s, t, p, warnings]) => {
         overlay = o
         session = s
+        sessionKnown = true
         segments = t
         presets = p
         warnings.forEach((w) => toast(w))
@@ -198,9 +210,10 @@
 
 <svelte:window bind:innerHeight={winHeight} />
 
-<main class="panel" style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
+<main class="panel" class:paused style:opacity={overlay.opacity} style:font-size="{13 * overlay.text_scale}px">
   {#if !overlay.camera_line}
   <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
+  {#if paused}<PauseBar listenReady={readiness?.listen_ready ?? true} onError={toast} />{/if}
   <ReadinessBanner {readiness} onError={toast} />
   {/if}
 
@@ -225,7 +238,7 @@
       {/if}
     </section>
   {:else}
-    <section class="zone transcript" aria-label={t('transcript.title')} style:flex="{share} 1 0">
+    <section class="zone transcript" aria-label={t('transcript.title')} style:flex="{share * 1000} 1 0">
       <div class="zone-head">
         <span class="label-caps">{t('transcript.title')}</span>
         <span class="spacer"></span>
@@ -235,7 +248,7 @@
           aria-label={t('layout.answer_only')}
           onclick={() => saveLayout({ ...overlay.layout, answer_only: true })}><span class="up"><Icon name="chevron" size={14} /></span></button>
       </div>
-      <Transcript bind:this={transcript} {segments} listening={session.listening} onError={toast} />
+      <Transcript bind:this={transcript} {segments} listening={session.listening} {paused} onError={toast} />
     </section>
     <!-- A focusable separator is the ARIA window-splitter pattern. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -257,13 +270,15 @@
   <section
     class="zone answer"
     aria-label={t('answer.title')}
-    style:flex={overlay.camera_line || overlay.layout.answer_only || tight ? '1 1 0' : `${1 - share} 1 0`}
+    style:flex={overlay.camera_line || overlay.layout.answer_only || tight ? '1 1 0' : `${(1 - share) * 1000} 1 0`}
+    style:max-height={twoZones && dragShare === null && answerNeed !== null ? `${Math.max(120, Math.ceil(answerNeed))}px` : null}
     style:font-size="{overlay.answer_scale}em">
     <Answer
       bind:this={answerView}
       {presets}
       {segments}
       compact={overlay.camera_line}
+      onNeed={(px) => (answerNeed = px)}
       onEditPresets={() => (editingPresets = !editingPresets)}
       onError={toast} />
   </section>
@@ -304,6 +319,16 @@
   }
   .zone {
     min-height: 0;
+  }
+  /* Paused: a strip along the top edge, seen even when only the answer is shown. */
+  .panel.paused::before {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 20;
+    height: 3px;
+    background: var(--warn);
+    content: '';
+    pointer-events: none;
   }
   .zones {
     display: flex;

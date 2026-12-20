@@ -5,6 +5,7 @@
   import Icon from '../Icon.svelte'
   import CheatSheet from '../CheatSheet.svelte'
   import { stillReading } from './pace'
+  import { fitCount } from './fit'
   import { bodyOf, parseTheses, said, sentences, stem, thesisAt, words, wordify } from './reading'
   import PendingShots from './PendingShots.svelte'
   import {
@@ -58,6 +59,7 @@
     onError,
     segments = [],
     compact = false,
+    onNeed,
   }: {
     presets: PresetsSnapshot | null
     onEditPresets: () => void
@@ -66,6 +68,8 @@
     segments?: Segment[]
     /** The overlay is the strip under the webcam: only the sentence being said. */
     compact?: boolean
+    /** The height this panel needs to show all it has now, so the transcript can take the rest. */
+    onNeed?: (px: number | null) => void
   } = $props()
 
   let startedAt = 0
@@ -189,6 +193,44 @@
     { label: 'followup.other', q: 'followup.other_q' },
     { label: 'followup.translate', q: 'followup.translate_q' },
   ]
+  // ---- quick chips that do not fit go under "More" ----
+  let quickRoom = $state(0)
+  let measureRow: HTMLElement | undefined = $state()
+  let chipWidths = $state<number[]>([])
+  let moreWidth = $state(0)
+  let moreOpen = $state(false)
+  let moreRoot: HTMLElement | undefined = $state()
+  let moreList: HTMLElement | undefined = $state()
+  const shown = $derived(chipWidths.length ? fitCount(chipWidths, 3, quickRoom, moreWidth) : quick.length)
+  $effect(() => {
+    const row = measureRow
+    if (!row) return
+    const read = () => {
+      const els = [...row.children] as HTMLElement[]
+      chipWidths = els.slice(0, -1).map((e) => e.offsetWidth)
+      moreWidth = els.at(-1)?.offsetWidth ?? 0
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(row)
+    return () => ro.disconnect()
+  })
+  $effect(() => {
+    if (!moreOpen) return
+    const away = (e: PointerEvent) => {
+      const at = e.target as Node
+      if (!moreRoot?.contains(at) && !moreList?.contains(at)) moreOpen = false
+    }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') moreOpen = false
+    }
+    window.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('keydown', esc)
+    }
+  })
 
   /** Sends a typed question or quick action, with the answer on screen as context. */
   function send(text: string) {
@@ -235,6 +277,13 @@
   /** There is text under the visible part. */
   let below = $state(false)
   let height = $state(0)
+  /** The panel and what the body holds, for onNeed. */
+  let rootHeight = $state(0)
+  let fillHeight = $state(0)
+  $effect(() => {
+    // The body's bottom padding is 8 px.
+    onNeed?.(compact || !rootHeight || !height ? null : rootHeight - height + fillHeight + 8)
+  })
 
   const parsed = $derived(answer ? parseTheses(answer.text) : null)
   const blocks = $derived(parsed ? splitBlocks(parsed.body) : [])
@@ -505,7 +554,7 @@
   })
 </script>
 
-<div class="answer">
+<div class="answer" bind:clientHeight={rootHeight}>
   {#if compact}
     <div class="camera">
       <div class="chead">
@@ -560,14 +609,17 @@
     <span class="spacer"></span>
     {#if following}
       <span class="follow" class:paused title={paused ? t('reading.following_paused') : t('reading.following_tip')}
-        ><Icon name="follow" size={12} />{t('reading.following')}</span>
+        ><Icon name="follow" size={12} /><span class="word">{t('reading.following')}</span></span>
     {/if}
     {#if settings}
       <button
         class="mode"
         class:auto={settings.auto}
         title={settings.auto ? t('answer.mode_tip_auto') : t('answer.mode_tip_manual')}
-        onclick={toggleMode}>{settings.auto ? t('answer.mode_auto') : t('answer.mode_manual')}</button>
+        aria-label={settings.auto ? t('answer.mode_auto') : t('answer.mode_manual')}
+        aria-pressed={settings.auto}
+        onclick={toggleMode}
+        ><Icon name={settings.auto ? 'flash' : 'hand'} size={12} /><span class="word">{settings.auto ? t('answer.mode_auto') : t('answer.mode_manual')}</span></button>
     {/if}
     {#if presets}
       <label class="preset" title={[hk('next_preset'), hk('prev_preset')].some(Boolean) ? `${t('answer.preset')} (${[hk('next_preset'), hk('prev_preset')].filter(Boolean).join(' / ')})` : t('answer.preset')}>
@@ -606,6 +658,7 @@
   <!-- Wheel and touch say the user scrolls themself; the region itself is not a control. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" bind:this={container} bind:clientHeight={height} onscroll={measure} onwheel={pauseFollowing} ontouchmove={pauseFollowing}>
+    <div class="fill" bind:clientHeight={fillHeight}>
     {#if tab === 'sheet'}
       <CheatSheet {card} {stories} {pinned} onPinned={showPinned} empty={t('cheat.empty_overlay')} />
     {:else if !answer}
@@ -655,6 +708,7 @@
         <p class="note" class:error={answer.status === 'error'}>{answer.note}</p>
       {/if}
     {/if}
+    </div>
   </div>
   {#if below && height > 40}
     <button class="below" title={withKey(t('action.scroll_down'), 'scroll_down')} aria-label={t('action.scroll_down')} onclick={() => page(1)}><Icon name="chevron" size={14} /></button>
@@ -677,17 +731,39 @@
   {#if tab === 'answer' && answer}
     <div class="tools">
       {#if answer.status === 'done' && answer.text && !shots.length}
-        <div class="quick" role="group">
-          {#each quick as a (a.label)}
+        <div class="quick" role="group" bind:clientWidth={quickRoom}>
+          {#each quick.slice(0, shown) as a (a.label)}
             <button class="chip" onclick={() => send(t(a.q))}>{t(a.label)}</button>
           {/each}
+          {#if shown < quick.length}
+            <span class="morewrap" bind:this={moreRoot}>
+              <button class="chip more" aria-haspopup="menu" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}
+                >{t('quick.more')}<Icon name="chevron" size={10} /></button>
+            </span>
+          {/if}
+        </div>
+        {#if moreOpen && shown < quick.length}
+          <div class="morelist" role="menu" bind:this={moreList}>
+            {#each quick.slice(shown) as a (a.label)}
+              <button
+                role="menuitem"
+                onclick={() => {
+                  moreOpen = false
+                  send(t(a.q))
+                }}>{t(a.label)}</button>
+            {/each}
+          </div>
+        {/if}
+        <!-- Widths of every chip, read off screen so the row knows what fits. -->
+        <div class="quick measure" aria-hidden="true" bind:this={measureRow}>
+          {#each quick as a (a.label)}<span class="chip">{t(a.label)}</span>{/each}<span class="chip more">{t('quick.more')}<Icon name="chevron" size={10} /></span>
         </div>
       {:else}
         <span class="state" class:live={answer.status === 'streaming'}>
           {#if answer.status === 'streaming'}{t('answer.generating', { secs: elapsed })}{:else if answer.status === 'stopped'}{t('answer.stopped')}{:else if answer.status === 'error'}{t('answer.error')}{/if}
         </span>
+        <span class="spacer"></span>
       {/if}
-      <span class="spacer"></span>
       {#if live && shots.length}
         <button class="icon" title={t('answer.stop')} aria-label={t('answer.stop')} onclick={() => run(stopAnswer)}><Icon name="stop" size={14} /></button>
       {/if}
@@ -791,15 +867,29 @@
     white-space: nowrap;
   }
   .mode {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
     padding: 2px 8px;
     border: 1px solid var(--border);
     border-radius: 999px;
     background: transparent;
     color: var(--muted);
-    font-family: var(--font-mono);
+    font: inherit;
     font-size: 12px;
     white-space: nowrap;
     cursor: pointer;
+  }
+  /* A narrow overlay keeps the icons; what they mean is in the tooltip. */
+  @media (max-width: 430px) {
+    .head .word {
+      display: none;
+    }
+    .mode,
+    .head .follow {
+      padding: 3px 6px;
+    }
   }
   .mode.auto {
     border-color: transparent;
@@ -1031,12 +1121,57 @@
     padding: 2px 10px 0 14px;
     flex: none;
   }
+  .tools {
+    position: relative;
+  }
   .quick {
     display: flex;
+    flex: 1 1 0;
     gap: 3px;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow: hidden;
+  }
+  .quick.measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    flex: none;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .chip.more {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .morelist {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 14px;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    min-width: 140px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--raised);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .morelist button {
+    padding: 5px 8px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .morelist button:hover,
+  .morelist button:focus-visible {
+    background: var(--hover);
   }
   .chip {
     flex: none;
@@ -1227,8 +1362,12 @@
     border: 1px solid var(--code-border);
     border-radius: var(--radius);
     background: var(--code-bg);
-    overflow-x: auto;
     line-height: 1.55;
+    /* Wrapped, not scrolled sideways: nobody scrolls code mid-call. Copy takes the original.
+       The right padding keeps the copy button off the text. */
+    padding-right: 34px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .switched {
     margin: 0 0 9px;
