@@ -27,7 +27,7 @@ $version = (Get-Content "$root\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Jso
 $match = Select-String -Path "$root\src-tauri\src\updater.rs" -Pattern 'pub const RELEASES: &str = "([^"]+)"'
 $repo = if ($Repo) { $Repo } else { $match.Matches[0].Groups[1].Value }
 if ($repo -like 'OWNER/*') { throw 'Put your releases repository ("owner/name") into RELEASES in src-tauri\src\updater.rs first.' }
-if (-not (Test-Path $Key)) { throw "No signing key at $Key (see README, Releases)." }
+if (-not (Test-Path $Key)) { throw "No signing key at $Key (see the releases section of docs\DEVELOPMENT.md)." }
 
 # The key goes to the build through the environment only, never into a file in the repository.
 $env:TAURI_SIGNING_PRIVATE_KEY = $Key

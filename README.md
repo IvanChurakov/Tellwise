@@ -1,209 +1,139 @@
-# Tellwise
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="96" height="96" alt="Tellwise logo">
+</p>
 
-Прозорий оверлей для Windows 11: живий транскрипт дзвінка і потокові відповіді ШІ (Claude або Gemini).
-Дизайн: [docs/superpowers/specs/2026-12-13-interview-helper-design.md](docs/superpowers/specs/2026-12-13-interview-helper-design.md).
+<h1 align="center">Tellwise</h1>
 
-> Статус: етапи (a)–(e) — оверлей, гарячі клавіші, транскрипція (Deepgram, Gemini Transcribe або локальний Whisper), потокові відповіді Claude чи Gemini зі стилями відповіді, скріншоти, вікно налаштувань, трей, історія сесій і збірка інсталятора. Попереду — етап (f), візуальний дизайн.
+<p align="center"><b>Say it right, without the rush.</b><br>
+Live transcription and quiet AI answers during calls, in a small window on Windows 11.</p>
 
-## Встановлення
+<p align="center"><b>English</b> · <a href="README.uk.md">Українська</a></p>
 
-- **Інсталятор:** `Tellwise_0.2.0_x64-setup.exe` — ставиться для поточного користувача без прав адміністратора, додає ярлик у меню «Пуск» і запис для видалення.
-- **Портативна версія:** один файл `tellwise.exe` — достатньо скопіювати й запустити. Налаштування, стилі відповіді й моделі однаково лежать у `%APPDATA%\Tellwise`. Програма раніше називалася Interview Helper: під час першого запуску нової версії вона сама переносить папку `%APPDATA%\InterviewHelper`, ключі з Диспетчера облікових даних і запис автозапуску під нову назву.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white" alt="Windows 11">
+  <img src="https://img.shields.io/badge/license-MIT-4ade80" alt="MIT License">
+  <img src="https://img.shields.io/badge/telemetry-none-4ade80" alt="No telemetry">
+  <img src="https://img.shields.io/badge/AI-Claude%20%C2%B7%20Gemini-fbbf24" alt="Claude and Gemini">
+</p>
 
-Потрібні Windows 11 (WebView2 уже є в системі) і драйвер відеокарти з підтримкою Vulkan (є в сучасних драйверах NVIDIA, AMD та Intel; потрібен навіть якщо ви користуєтеся лише Deepgram). Процес у Диспетчері завдань називається `tellwise.exe`.
+<p align="center"><img src="docs/screenshots/hero.png" alt="Tellwise: interview card with a pre-call check, and the overlay with a live transcript and an AI answer" width="900"></p>
 
-Перший запуск: оверлей з'являється в правому верхньому куті. «Налаштування» → «Моделі й голос» → блок «Ключі» — вставте ключі, оберіть рушій розпізнавання й пристрої звуку, натисніть ▶ або Ctrl+Alt+Shift+V.
+**Tellwise is an open-source AI assistant for interviews and calls on Windows.** It listens to your microphone and to the call, writes both sides down as you talk (real-time speech-to-text), and suggests a short answer from Claude or Gemini when the other person asks a question. It lives in a small always-on-top window that you can move, resize, make transparent or click through.
 
-## Вимоги для збірки
+It is built for calls you want to get right: job interviews, client meetings, practice sessions in a second language.
 
-- Windows 11, WebView2 (вже є в системі)
-- Node.js 20+
-- Rust (stable, через rustup) + Visual Studio Build Tools з C++ (workload «Desktop development with C++»)
-- Для локального Whisper (whisper.cpp з прискоренням на відеокарті через Vulkan):
-  - [Vulkan SDK](https://vulkan.lunarg.com/) — `winget install KhronosGroup.VulkanSDK` (задає `VULKAN_SDK`)
-  - CMake — `winget install Kitware.CMake`
-  - LLVM (libclang для генерації FFI-біндингів) — `winget install LLVM.LLVM`
+**Get started in three steps:** [download the installer](../../releases/latest), add an API key (Gemini has a free tier in many countries), press **Ctrl+Alt+Shift+V** when the call starts.
 
-Після встановлення відкрийте новий термінал, щоб підхопилися `PATH` і `VULKAN_SDK`.
+## What it does
 
-Cargo збирає в `\ih-target` у корені диска (див. `src-tauri/.cargo/config.toml`): шлях до шейдерів Vulkan у whisper.cpp інакше перевищує ліміт Windows у 260 символів. Готовій програмі Vulkan SDK, CMake і LLVM не потрібні: Vulkan уже є в драйвері відеокарти.
+- **Live transcript of both sides.** “Me” from your microphone, “Them” from the call audio of any app (Zoom, Meet, Teams, a browser tab). Speech recognition runs in the cloud (Deepgram or Gemini) or fully on your computer (Whisper).
+- **Answers while you talk.** When a question ends, an answer starts streaming right away, with a first sentence ready in about a second. You can also ask for one with a hotkey, answer a highlighted part of the transcript, or type your own question.
+- **Reading help.** The answer opens with a ready first sentence and 3–6 key points. A prompter follows your voice through the text, and a camera line puts the current sentence right under your webcam.
+- **Screenshots.** Send a screen, a window or an area to the model together with the conversation, for example a coding task.
+- **Preparation.** Interview cards with the company, role and job text, your CV and stories, a question bank with spaced repetition, and voice practice with feedback.
+- **After the call.** A debrief, a follow-up letter, meeting notes with decisions and tasks. Saved only if you choose to.
+- **Calendar invites.** Drop an `.ics` file to create a card with the time and call link; a reminder appears before the call.
+- **Four languages.** English, Ukrainian, Norwegian (bokmål) and Italian, for the interface and for the answers.
 
-## Запуск у режимі розробки
+## Screenshots
 
-```powershell
-npm install
-npx tauri dev
-```
-
-## Збірка інсталятора і портативного exe
-
-```powershell
-npm install
-$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\interview-helper.key"
-npx tauri build
-```
-
-Збірка підписує оновлення, тому без ключа (див. «Випуски й оновлення») вона зупиниться з помилкою про закритий ключ.
-
-Результат (каталог збірки — `\ih-target`, див. вище):
-
-- `\ih-target\release\bundle\nsis\Tellwise_0.2.0_x64-setup.exe` — інсталятор NSIS;
-- `\ih-target\release\tellwise.exe` — портативний exe.
-
-Під час першої збірки Tauri один раз завантажує інструменти NSIS.
-
-## Випуски й оновлення
-
-Програма оновлюється лише кнопкою «Перевірити оновлення» в «Про програму»: вона читає `latest.json` з останнього випуску публічного репозиторію на GitHub і ставить нову версію, тільки якщо її підпис збігається з відкритим ключем у `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Сама програма нікуди не звертається.
-
-**Один раз:**
-1. Закритий ключ лежить у `%USERPROFILE%\.tauri\interview-helper.key` (без пароля), відкритий — поруч, `.key.pub`. Збережіть закритий ключ у надійному місці (менеджер паролів, зашифрований диск). Якщо його загубити, встановлені копії більше не отримають оновлень: нова пара ключів потребує ручного перевстановлення. У репозиторій ключ не потрапляє ніколи.
-2. Створіть **публічний** репозиторій лише для випусків, наприклад `tellwise-releases` (код туди не потрібен).
-3. Впишіть його в `RELEASES` у `src-tauri/src/updater.rs` (`"ваш-логін/tellwise-releases"`). Збірка з `OWNER/…` каже «Репозиторій для оновлень ще не вказано».
-
-**Кожен випуск:**
-1. Підніміть версію в `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` і `package.json` (наприклад, `0.2.0`).
-2. Запустіть:
-
-   ```powershell
-   .\scripts\release.ps1 -Notes "- Що нового`n- Ще одне"
-   ```
-
-   Скрипт збирає підписаний інсталятор і кладе в `\ih-target\release\publish\v0.2.0\` два файли: `tellwise_0.2.0_x64-setup.exe` і `latest.json`.
-3. На GitHub: Releases → New release, тег `v0.2.0`, прикріпіть обидва файли й опублікуйте. Встановлені копії побачать нову версію після «Перевірити оновлення».
-
-Під час встановлення програма закривається й відкривається знову (тихий режим NSIS з маленьким вікном прогресу); під час прослуховування встановлення заборонене.
-
-**Підпис інсталятора (сертифікат)** поки не налаштовано, тому Windows показує «Невідомий видавець» і SmartScreen попереджає. Коли буде OV-сертифікат або Azure Artifact Signing, у `bundle.windows` в `tauri.conf.json` додається `certificateThumbprint` (разом з `digestAlgorithm` і `timestampUrl`) або `signCommand` — див. документацію Tauri «Windows Code Signing».
-
-## Як додати мову інтерфейсу
-
-Усі тексти — в каталогах `src/locales/<код>.json` (плоскі ключі, параметри у вигляді `{name}`), спільних для інтерфейсу й Rust-частини.
-
-1. Скопіюйте `src/locales/en.json` у, наприклад, `src/locales/de.json` і перекладіть значення (ключі не змінюйте); `language.native` — назва мови нею самою.
-2. Додайте рядок `("de", include_str!("../../src/locales/de.json"))` у `SOURCES` у `src-tauri/src/i18n.rs`. Інтерфейс підхоплює файл сам.
-3. `cargo test --lib i18n` і `npm test` перевірять, що в новому каталозі є всі ключі з тими самими параметрами.
-
-## Перегляд дизайну в браузері
-
-Під час `npx tauri dev` інтерфейс можна відкрити у звичайному браузері з тестовими даними: `http://localhost:1420/?theme=dark` (або `light`, `&view=settings`). Імітація Tauri підключається лише в режимі розробки й у збірку не потрапляє.
-
-## Тести
-
-```powershell
-cd src-tauri; cargo test --lib; cargo clippy --all-targets -- -D warnings
-```
-
-```powershell
-npm run check
-```
-
-## Гарячі клавіші за замовчуванням
-
-| Дія | Клавіша |
+| | |
 |---|---|
-| Показати/сховати оверлей | Ctrl+Alt+H |
-| Click-through (клацання крізь вікно) | Ctrl+Alt+Shift+K |
-| Прозорість + / − | Ctrl+Alt+Shift+0 / Ctrl+Alt+Shift+9 |
-| Слухати / пауза | Ctrl+Alt+Shift+V |
-| Очистити сесію | Ctrl+Alt+Shift+Backspace |
-| Відповісти зараз (або на виділений у транскрипті текст) | Ctrl+Alt+Enter |
-| Зупинити відповідь | Ctrl+Alt+Backspace (або Esc, коли оверлей у фокусі) |
-| Наступний стиль відповіді (попередній — без клавіші, задайте самі) | Ctrl+Alt+Shift+M |
-| Скріншот (режим з ⚙: монітор / активне вікно / область) | Ctrl+Alt+Shift+F |
-| Скріншот області | Ctrl+Alt+Shift+R |
-| Прокрутити відповідь униз / угору | Ctrl+Alt+PageDown / PageUp |
-| Попередня / наступна відповідь | Ctrl+Alt+Shift+PageUp / PageDown |
-| Відкрити головне вікно | Ctrl+Alt+J |
-| Шпаргалка | Ctrl+Alt+Shift+G |
-| Лінія камери: під вебкамеру й назад | Ctrl+Alt+Shift+H |
+| <img src="docs/screenshots/prompter.png" alt="Reading help: key points and a prompter that follows your voice" width="400"> | <img src="docs/screenshots/setup.png" alt="First-start setup" width="420"> |
+| **Reading help.** Key points stay on top; the prompter greys out what you have said and underlines where you are. | **Set up in a few minutes.** A short first-start setup: language, speech recognition, audio, keys, hotkeys. |
+| <img src="docs/screenshots/models.png" alt="Models and voice: API keys and the order of models" width="420"> | <img src="docs/screenshots/cards.png" alt="Interview card with a pre-call check" width="420"> |
+| **Your keys, your models.** Put models in the order you like, with the estimated price per hour; the next one takes over if one fails. | **Ready before the call.** An interview card checks speech recognition, microphone, call audio and the answer model before you start. |
 
-На багатьох розкладках Ctrl+Alt — те саме, що AltGr, і друкує символи (ß, µ, ], «, ą, ґ). Тому стандартні комбінації — лише такі, що нічого не друкують на поширених розкладках. Якщо ваша власна комбінація друкує символ на одній із розкладок, встановлених у Windows, «Гарячі клавіші» це покажуть і запропонують заміну. Старі стандартні клавіші (до грудня 2026) при першому запуску замінюються на нові; змінені вами — ні. Caps Lock, Num Lock і Scroll Lock у комбінаціях не використовуються.
+## Use it responsibly
 
-## Моделі й голос
+Many interviews, exams and certification tests forbid outside help, including AI. Some companies, schools and countries also require the other person’s consent before a conversation is recorded or transcribed.
 
-«Налаштування» → «Моделі й голос» — три списки: «Відповіді під час розмови», «Підготовка, розбір, тренування», «Голос у текст». Порядок карток — це пріоритет: працює перша, яка може, а коли в неї скінчився ліміт, не спрацював ключ чи зник зв'язок, підхоплює наступна. Картки перетягуються мишею або рухаються клавішами Alt+↑ / Alt+↓; усе нижче «Вимкнено» не використовується, і до цих сервісів програма не звертається.
+**Check the rules that apply to your call and follow them.** You are responsible for how you use Tellwise. It is meant to help you prepare, practise and keep track of a conversation, not to deceive the people you talk to.
 
-- Якщо модель зламалася посеред відповіді, наступна пише її заново, знаючи вже показаний початок; над відповіддю буде рядок, яка модель і чому.
-- Якщо зламався рушій розпізнавання, обидва канали переходять на наступний без зупинки. Для Whisper звук чекає, поки завантажиться модель (до 30 с).
-- **Глибина** на картці — скільки модель думає перед відповіддю: «Швидко», «Середньо», «Ретельно», «Найретельніше» (останнє — де модель уміє). Вона окрема для розмови (спершу «Швидко») і для підготовки (спершу «Середньо»). Глибше — точніше, але відповідь починається пізніше й коштує більше. У тренуванні глибина на рівень менша, бо ви чекаєте перед екраном. Стиль відповіді може мати власну глибину.
-- Ціна на картці — орієнтовна (без урахування більшої глибини), за годину співбесіди. Ліміти Google скидаються опівночі за тихоокеанським часом.
+## Requirements
 
-## Транскрипція
+- Windows 11, 64-bit. WebView2 is already part of Windows 11.
+- A graphics driver with Vulkan support. Current NVIDIA, AMD and Intel drivers have it; it is needed even if you only use cloud speech recognition.
+- An internet connection for cloud models.
+- At least one API key, see [Keys and costs](#keys-and-costs).
+- Headphones. If the call plays through speakers, your microphone hears the other person and their words appear twice.
 
-Рушії (порядок — у «Моделі й голос»):
+## Install
 
-- **Deepgram (хмара)** — за замовчуванням. Найменша затримка й майже не займає пам'яті; потрібні інтернет і ключ API (блок «Ключі» над картками, зберігається в Диспетчері облікових даних Windows як `Tellwise/deepgram_api_key`). Тарифікується за переданий звук; новим акаунтам дають стартовий кредит (на момент написання — $200, без картки).
-- **Gemini Transcribe (хмара Google)** — є безкоштовний ліміт; потрібен ключ Google ([Google AI Studio](https://aistudio.google.com/apikey), зберігається як `Tellwise/google_api_key`). На безкоштовному тарифі Google використовує надіслане для своїх продуктів. У Норвегії, ЄС, Швейцарії й Великій Британії безкоштовного тарифу немає — потрібна оплата.
-- **Whisper (локально, безкоштовно)** — звук не виходить за межі комп'ютера, потрібна відеокарта. При першому використанні натисніть «Завантажити модель»: модель (рекомендована — 574 МБ) і детектор голосу Silero (0,9 МБ) один раз завантажуються з huggingface.co у `%APPDATA%\Tellwise\models` з перевіркою SHA-256. Під час прослуховування займає ~1,5–2,6 ГБ зарезервованої пам'яті (здебільшого відеопам'ять); через хвилину паузи модель вивантажується.
+1. Download `tellwise_<version>_x64-setup.exe` from the [latest release](../../releases/latest).
+2. Run it. It installs for your user only, without administrator rights, and adds a Start menu shortcut.
+3. **Windows may warn you.** The installer is not signed with a code-signing certificate yet, so SmartScreen says “Windows protected your PC”. Click **More info**, then **Run anyway**.
+   If **Smart App Control** is on, Windows blocks unsigned apps without offering a way around it. Signed builds are planned.
+4. On the first start, a short setup asks for your speech recognition, keys and audio devices.
 
-Далі оберіть мікрофон, пристрій звуку дзвінка і мову кожного каналу та натисніть ▶ або Ctrl+Alt+Shift+V. «Авто» вибирає лише з мов, позначених під списками («Аудіо» → «Мова розмови»; спершу українська, англійська й норвезька): що менше мов, то точніше. Прослуховування після запуску завжди на паузі.
+The window does not appear on the taskbar, in Alt+Tab or in the tray. Bring it back with **Ctrl+Alt+H**, or start Tellwise again from the Start menu. Its process in Task Manager is honestly named `tellwise.exe`.
 
-## Відповіді
+## Keys and costs
 
-1. «Моделі й голос» → «Ключі» → вставте ключ Anthropic (`Tellwise/anthropic_api_key`; API тарифікується за токени окремо від підписки claude.ai), ключ Google (`Tellwise/google_api_key`) або обидва. Вони зберігаються в Диспетчері облікових даних Windows. Поки ключа немає, оверлей показує жовту смугу; хрестик на ній вмикає режим «лише транскрипт» — смуга зникає, доки не додасте ключ або не ввімкнете її знову у «Відповідях».
-2. Відповідь запускається:
-   - **автоматично** — коли співрозмовник закінчив питання (⚙ → «Відповіді»: вмикається/вимикається, «лише питання» або «будь-яку фразу»); нове питання замінює поточну відповідь;
-   - **вручну** — кнопка «Відповісти» або Ctrl+Alt+Enter, за останні N секунд розмови (60 за замовчуванням);
-   - **на виділене** — виділіть текст у транскрипті й натисніть «Відповісти на виділене» (або Ctrl+Alt+Enter).
-3. Стиль відповіді обирається внизу (або Ctrl+Alt+Shift+M); ✎ відкриває редактор: назва, системний промпт, модель (за порядком із «Моделі й голос» або певна, тоді решта порядку лишається запасною), макс. токенів, довжина, мова, глибина. Стилі зберігаються в `%APPDATA%\Tellwise\presets.json`.
+Tellwise has no account and no subscription. You use your own API keys and pay the providers directly for what you use. Keys are entered in **Settings → Models & voice → API keys** and stored in Windows Credential Manager, never in files.
 
-Відповідь показується стрімом із markdown і підсвіткою коду; HTML і посилання з відповіді не виконуються (очищаються). Системний промпт і стабільна частина транскрипту кешуються (prompt caching), довгі розмови стискаються у підсумок малою моделлю (Haiku або Flash-Lite).
+| Service | Used for | Where to get a key | Cost |
+|---|---|---|---|
+| Anthropic (Claude) | Answers, preparation, debriefs | [console.anthropic.com](https://console.anthropic.com/) | Pay per use, billed separately from a claude.ai subscription |
+| Google (Gemini) | Answers and speech recognition | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Free tier with daily limits, then pay per use |
+| Deepgram | Speech recognition with the lowest delay | [console.deepgram.com](https://console.deepgram.com/) | Pay per minute of audio; new accounts get starter credit |
+| Whisper | Speech recognition on your computer | No key | Free; downloads a 0.6–1.6 GB model once |
 
-Відповідь відкривається з першого рядка. Якщо нова автовідповідь приходить, поки попередню ще не встигли прочитати вголос, вона чекає під рядком «Є нова відповідь» (Ctrl+Alt+Shift+PageDown або «Показати»; вимикається в «Відповідях»).
+The price on each model card in **Models & voice** is an estimate per hour of conversation. Cards run in the order you set: when one runs out of quota or loses its connection, the next one takes over.
 
-### Читання під час розмови
+> **Gemini free tier.** On the free tier Google may use what you send to improve its products, and people may read it. There is no free tier in the EU, EEA, Switzerland, Norway or the UK.
 
-Усе вмикається окремо в «Відповіді» → «Читання під час розмови» і працює на цьому комп'ютері, без нових мережевих запитів.
+## Everyday use
 
-- **Суфлер.** Програма порівнює те, що чує з вашого мікрофона, з текстом відповіді за ключовими словами, тож можна переказувати своїми словами. Сказане стає сірим, поточне слово підкреслене, текст сам прокручується, тримаючи поточне місце на третині висоти. Прокрутили самі — суфлер чекає, доки ви скажете більше. Дочитану відповідь не замінює нова (якщо ввімкнено «Не міняти відповідь, поки я її читаю»).
-- **Тези.** Модель починає відповідь рядком із 3–6 опорних фраз; вони стоять над текстом і не прокручуються, поточна підсвічена. Не для задач на програмування зі скріншота.
-- **Лінія камери.** Ctrl+Alt+Shift+H переносить оверлей у вузьку смугу просто під вебкамерою на тому моніторі, де він стоїть: поточне речення великим шрифтом і наступне під ним. Та сама клавіша або кнопка в смузі повертає вікно на попереднє місце й розмір.
-- **Темп.** Коли ви говорите без перерви довше за поріг (2 хв за замовчуванням), у рядку стану замість «слухаю» з'являється жовте «⚠ 2:14» і найчастіше слово-паразит («ну×4»). Співрозмовник заговорив — лічильник скидається.
+Press **▶** or **Ctrl+Alt+Shift+V** to start listening. Listening is always paused after start.
 
-### Швидкість відповіді
+| Action | Default hotkey |
+|---|---|
+| Show or hide the window | Ctrl+Alt+H |
+| Listen / pause | Ctrl+Alt+Shift+V |
+| Answer now (or answer the highlighted text) | Ctrl+Alt+Enter |
+| Stop the answer | Ctrl+Alt+Backspace |
+| Screenshot / screenshot of an area | Ctrl+Alt+Shift+F / Ctrl+Alt+Shift+R |
+| Click through the window | Ctrl+Alt+Shift+K |
+| Camera line (under the webcam and back) | Ctrl+Alt+Shift+H |
+| Open the main window | Ctrl+Alt+J |
+| Cheat sheet of all hotkeys | Ctrl+Alt+Shift+G |
 
-«Відповіді» → «Швидкість відповіді». Обидві функції беруть лише малу модель компанії, яка вже стоїть на дошці (Haiku 5.5 для Anthropic, Gemini Flash-Lite для Google): нових сервісів і ключів не треба.
+Every hotkey can be changed in **Settings → Hotkeys**. The defaults avoid combinations that type characters through AltGr on common keyboard layouts.
 
-- **Перший рядок за секунду** (увімкнено). Поки основна модель пише відповідь, мала за ~1 с дає одне речення, з якого можна почати говорити; воно стоїть рядком «Почніть з» над відповіддю, і суфлер веде вас від нього далі. Якщо першою на дошці стоїть мала модель, цього не потрібно й запиту немає. Приблизно +$0.0003 за відповідь.
-- **Відповіді наперед на ймовірні уточнення** (вимкнено). Після кожної відповіді мала модель тихо готує 2–3 ймовірні уточнення з короткими відповідями; під відповіддю видно «Наготові уточнення: 3» (розгорніть, щоб подивитися, клацніть питання, щоб показати відповідь). Якщо співрозмовник питає одне з них (програма порівнює за ключовими словами), заготовка з'являється одразу з позначкою; «Свіжа відповідь» просить основну модель написати заново. Приблизно +$0.0006 за відповідь.
+## Privacy
 
-## Скріншоти
+- **No telemetry, no analytics, no account.**
+- The app connects only to the services you turn on in **Models & voice** (Anthropic, Google, Deepgram), to huggingface.co once if you download a Whisper model, and to github.com only when you press **Check for updates**.
+- Conversations are not written to disk unless you turn on history or press **Debrief** or **Export**. Audio and screenshots are never saved.
+- “About me”, your stories and interview cards stay on this computer and are sent to the chosen model together with your requests.
+- The window is hidden from screen capture by default, so it does not appear in your own screenshots, recordings or screen shares. You can turn this off.
+- Your data lives in `%APPDATA%\Tellwise`; exports go to `Documents\Tellwise`. **Settings → Privacy → Delete all my data** removes your keys, saved conversations, interview cards, stories and “About me”.
 
-Ctrl+Alt+Shift+F знімає монітор під курсором, активне вікно або область (⚙ → «Скріншоти»); Ctrl+Alt+Shift+R — завжди область: екран «заморожується», виділіть прямокутник мишею (Esc або права кнопка — скасувати). У оверлеї з'являється мініатюра ; коментар пишеться у звичайне поле знизу, «Надіслати» (Enter або Ctrl+Alt+Enter) відправляє моделі зображення разом із транскриптом і активним стилем відповіді, відповідь іде стрімом. ✕ видаляє скріншот. Зображення стискається до 1568 px по довшій стороні (JPEG) і не зберігається на диск. Сам оверлей на знімок не потрапляє: його виключає захист від захоплення, а якщо захист вимкнено — оверлей ховається на мить знімка.
+## Updates
 
-## Поза дзвінком
+Tellwise never updates on its own. **Settings → About → Check for updates** looks for a new release on GitHub. An update is installed only if its signature matches the key built into the app. The app closes and opens again during the update, so don’t start it during a call.
 
-- **Календар.** «Співбесіди» → «Нова ▾» → «З календаря (.ics)…», або перетягніть файл запрошення у вікно. Програма читає назву, час, опис і посилання на дзвінок (Google Meet, Zoom, Teams, Webex), угадує компанію, посаду й етап і показує поля, щоб їх виправити перед «Створити картку». Файл читається на цьому комп'ютері; доступу до пошти чи календаря немає. Час Outlook-запрошень з описаним часовим поясом переводиться в місцевий; без опису пояса — береться як місцевий.
-- **Нагадування.** За 10 хв (налаштовується в «Загальних»: 5–30 хв або ніколи) до часу з картки в оверлеї з'являється смуга «Через 10 хв: Acme, Технічна» з посиланням на дзвінок і кнопкою «Перевірити все», яка відкриває перевірку перед стартом цієї картки. Системних сповіщень Windows немає. Вимикається для окремої картки галочкою під датою.
-- **Зустріч.** «Нова ▾» → «Зустріч»: назва, учасники, порядок денний, без підготовки й тренування. Після дзвінка в «Розмовах» вкладка «Підсумок» пише рішення, завдання (хто, що, до коли) і відкриті питання; «Копіювати як Markdown» і «Зберегти файл».
-- **Банк питань.** Окремий розділ збирає питання з підготовки карток, тренувань і розборів розмов (`%APPDATA%\Tellwise\bank.json`). Крапка показує стан: новий, вчу, слабке, знаю. Добра відповідь на тренуванні відсуває наступне повторення (1 → 3 → 7 → 14 → 30 днів), слабка повертає на завтра. «Повторити сьогодні» запускає голосове тренування з питань, яким настав час.
-- **Перенесення на інший комп'ютер.** «Приватність» → «Перенести на інший комп'ютер»: позначте, що взяти (картки й банк, «Про мене» й «Мій досвід», стилі й налаштування, за бажанням — розмови), і «Експортувати…». Виходить один файл `.ihbackup`. Ключі API не переносяться ніколи, як і пристрої звуку та місце вікна. На новому комп'ютері «Імпортувати…» показує, що у файлі, і питає: додати до наявного чи замінити все; після імпорту програма перезапускається.
+## Uninstall
 
-## Налаштування, трей, історія
+Windows **Settings → Apps → Installed apps → Tellwise → Uninstall**. Uninstalling keeps your data. To remove it too, first use **Settings → Privacy → Delete all my data** in Tellwise (this also removes the keys), then delete the `%APPDATA%\Tellwise` folder, which holds the remaining settings and any downloaded Whisper models.
 
-- ⚙ в оверлеї — швидкі налаштування; «Усі налаштування…» відкриває окреме вікно з вкладками «Загальні», «Стилі відповіді» і «Гарячі клавіші». Там же — «Вийти з програми».
-- **Тема:** ⚙ → «Вікно» → «Системна» (як у Windows) / «Світла» / «Темна»; змінюється одразу в усіх вікнах. Шрифти IBM Plex Sans і Plex Mono вбудовані в програму (ліцензія OFL), з мережі не завантажуються.
-- **Мова інтерфейсу:** ⚙ → «Вікно» → «Мова інтерфейсу»: «Системна» (за мовою Windows; якщо її немає серед доступних — англійська), «Українська», English, Norsk (bokmål), Italiano. Змінюється одразу в усіх вікнах, у треї, в повідомленнях і в промптах для моделей. Стартові стилі відповіді, які ви не редагували, перекладаються разом з інтерфейсом.
-- **Закрити програму:** кнопка ✕ праворуч у верхній панелі повністю завершує процес (зупиняє прослуховування й відповідь); під час розмови або з незбереженою розмовою спершу перепитує; «—» лише ховає оверлей (Ctrl+Alt+H повертає).
-- **Гарячі клавіші:** клацніть комбінацію і натисніть нову (має містити Ctrl, Alt або Win; Esc — скасувати, ✕ — вимкнути, «Стандартні» — повернути). Поки йде запис, глобальні клавіші програми тимчасово вимкнені. Конфлікти й комбінації, зайняті іншими програмами, показуються попередженням; решта клавіш працює.
-- **Іконка в треї** (вимкнена за замовчуванням): клацання показує/ховає оверлей, контекстне меню — «Показати / сховати», «Налаштування…», «Вийти». Нові іконки Windows 11 ховає під стрілку ^ — її можна перетягнути на панель.
-- **Історія** (вимкнена за замовчуванням): кожна розмова й кожне тренування — один файл `%APPDATA%\Tellwise\sessions\РРРР-ММ-ДД_ГГ-ХХ-СС.json` із транскриптом, відповідями ШІ, розбором і листом. Звук і скріншоти не зберігаються ніколи. «Очистити сесію» (Ctrl+Alt+K) починає нову розмову; попередню можна повернути протягом 30 с. Без історії розмова збережеться, лише якщо натиснути «Розбір».
-- **Тренування** (вкладка на картці співбесіди): слухає лише мікрофон і лише під час відповіді. Питання читає голос, встановлений у Windows; онлайн-голоси не використовуються. Текст відповіді йде до моделі для відгуку.
-- Повторний запуск програми не створює другу копію, а показує вже запущений оверлей.
+## FAQ
 
-## Приватність
+**Is it free?** The app is free and open source. You pay only the AI providers for what you use, with your own keys; Gemini has a free tier, and Whisper speech recognition runs on your computer for free.
 
-Телеметрії немає. Мережеві запити — лише до сервісів, увімкнених у «Моделі й голос» (Anthropic, Google, Deepgram), для перевірки їхніх ключів і до huggingface.co (одноразове завантаження моделі Whisper). Ключі зберігаються в Диспетчері облікових даних Windows, не у файлах. Транскрипти й скріншоти за замовчуванням не пишуться на диск.
+**Does it work on macOS or Linux?** Not yet: Tellwise is for Windows 11.
 
-Використовуйте навушники: якщо звук дзвінка йде в колонки, мікрофон чує співрозмовника, і його слова дублюються в каналі «Я».
+**Which call apps does it work with?** Any app that plays sound on your computer: Zoom, Google Meet, Microsoft Teams, Webex, Slack, Discord or a browser tab. Tellwise captures the system audio, so no plugin or bot joins your call.
 
-### Тести на залізі
+**Does my audio leave my computer?** With Whisper, never. With Deepgram or Gemini, audio goes only to that provider for speech recognition. Tellwise itself has no server.
 
-Захоплення звуку (програє тихий тон 440 Гц):
+**Which languages does it understand?** English, Ukrainian, Norwegian and Italian, for speech recognition, answers and the interface. You can set the language of each side, or let it detect the language among the ones you tick.
 
-```powershell
-cd src-tauri; cargo test --lib live_ -- --ignored --nocapture --test-threads=1
-```
+## Build from source
 
-Налаштування зберігаються в `%APPDATA%\Tellwise\settings.json`.
+See the [developer guide](docs/DEVELOPMENT.md) (in Ukrainian): requirements, development mode, signed releases, adding an interface language and tests.
+
+## License
+
+Tellwise is open source under the [MIT License](LICENSE). It includes open-source components by other authors, each under its own license; they are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and in **Settings → About → License and components**.

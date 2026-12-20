@@ -5,6 +5,9 @@
 type Handler = (msg: { event: string; id: number; payload: unknown }) => void
 
 const params = new URLSearchParams(window.location.search)
+// ?lang=en: English sample data too (for screenshots), not only the interface.
+const EN = params.get('lang') === 'en'
+const L = (uk: string, en: string) => (EN ? en : uk)
 const now = Date.now()
 const callbacks = new Map<number, Handler>()
 const listeners = new Map<string, number[]>()
@@ -17,7 +20,7 @@ function emit(event: string, payload: unknown) {
 const presets = {
   active_id: 'tech',
   presets: [
-    { id: 'tech', name: 'Технічна співбесіда', model: '', use_profile: true },
+    { id: 'tech', name: L('Технічна співбесіда', 'Technical interview'), model: '', use_profile: true },
     { id: 'star', name: 'Behavioral (STAR)', model: '', use_profile: true },
   ],
   models: [
@@ -56,21 +59,21 @@ const q = (id: string, topic: string, question: string, answer: string, extra = 
   id, topic, question, answer, story_id: null, needs_story: false, pinned: false, ...extra,
 })
 const sampleQuestions = [
-  q('q1', 'technical', 'Як гарантувати, що платіж не спишеться двічі?', 'Ключ ідемпотентності від клієнта й унікальний індекс у PostgreSQL. У моєму білінгу було 12 млн транзакцій на місяць і жодного подвійного списання.', { pinned: true, story_id: 's1' }),
-  q('q2', 'technical', 'Коли Arc<Mutex<T>> стає вузьким місцем?', 'Коли під замком довга робота або багато читачів. Далі RwLock, шардування або канал.'),
-  q('q3', 'experience', 'Чи був випадок, коли ви не погодилися з рішенням команди?', '', { needs_story: true }),
-  q('q4', 'company', 'Чому Acme?', 'Вакансія про власність сервісу й API платежів: саме це робив останні три роки.'),
+  q('q1', 'technical', L('Як гарантувати, що платіж не спишеться двічі?', 'How do you make sure a payment is never charged twice?'), L('Ключ ідемпотентності від клієнта й унікальний індекс у PostgreSQL. У моєму білінгу було 12 млн транзакцій на місяць і жодного подвійного списання.', 'An idempotency key from the client and a unique index in PostgreSQL. My billing service handled 12M transactions a month without a single double charge.'), { pinned: true, story_id: 's1' }),
+  q('q2', 'technical', L('Коли Arc<Mutex<T>> стає вузьким місцем?', 'When does Arc<Mutex<T>> become a bottleneck?'), L('Коли під замком довга робота або багато читачів. Далі RwLock, шардування або канал.', 'When long work happens under the lock or there are many readers. Then RwLock, sharding or a channel.')),
+  q('q3', 'experience', L('Чи був випадок, коли ви не погодилися з рішенням команди?', 'Was there a time you disagreed with your team’s decision?'), '', { needs_story: true }),
+  q('q4', 'company', L('Чому Acme?', 'Why Acme?'), L('Вакансія про власність сервісу й API платежів: саме це робив останні три роки.', 'The role is about owning a payments API, which is exactly what I have done for the last three years.')),
 ]
 const story = (id: string, title: string, tags: string[], short: string) => ({
   id, title, tags, short,
-  situation: 'Старий білінг падав на піках.', task: 'Перенести без зупинки продажів.',
-  action: 'Подвійний запис через outbox-таблицю, звірка щогодини.', result: 'Нуль втрачених транзакцій.',
+  situation: L('Старий білінг падав на піках.', 'The old billing system went down at peak load.'), task: L('Перенести без зупинки продажів.', 'Move it without stopping sales.'),
+  action: L('Подвійний запис через outbox-таблицю, звірка щогодини.', 'Dual writes through an outbox table, reconciled every hour.'), result: L('Нуль втрачених транзакцій.', 'Zero lost transactions.'),
 })
 // ?stories=none shows the empty bank.
 let stories = params.get('stories') === 'none' ? [] : [
-  story('s1', 'Міграція білінгу', ['лідерство', 'складна задача'], '12 млн транзакцій на місяць, подвійний запис, відкат за 1 хв.'),
-  story('s2', 'Невдалий реліз кешу', ['провал'], 'Кеш для всіх одразу, відкат за 10 хв, тепер лише поступово.'),
-  story('s3', 'Онбординг двох джунів', ['команда'], ''),
+  story('s1', L('Міграція білінгу', 'Billing migration'), [L('лідерство', 'leadership'), L('складна задача', 'hard problem')], L('12 млн транзакцій на місяць, подвійний запис, відкат за 1 хв.', '12M transactions a month, dual writes, rollback in 1 minute.')),
+  story('s2', L('Невдалий реліз кешу', 'A cache release that failed'), [L('провал', 'failure')], L('Кеш для всіх одразу, відкат за 10 хв, тепер лише поступово.', 'Cache for everyone at once, rolled back in 10 minutes, now always gradual.')),
+  story('s3', L('Онбординг двох джунів', 'Onboarding two juniors'), [L('команда', 'team')], ''),
 ]
 const card = (id: string, company: string, role: string, stage: string, at: string | null, extra = {}) => ({
   id, kind: 'interview' as 'interview' | 'meeting', no_reminder: false, company, role, stage, at, preset_id: 'tech', language_them: 'en', job: '', notes: '', questions: '',
@@ -84,17 +87,17 @@ const interviews = {
       ? []
       : [
           card('a', 'Acme', 'Senior Rust Engineer', 'technical', localAt(0, '23:30'), {
-            job: 'Rust, PostgreSQL, 5+ років. Високонавантажений API платежів.',
-            notes: 'Говорити про міграцію білінгу.',
+            job: L('Rust, PostgreSQL, 5+ років. Високонавантажений API платежів.', 'Rust, PostgreSQL, 5+ years. High-load payments API.'),
+            notes: L('Говорити про міграцію білінгу.', 'Talk about the billing migration.'),
             prep: params.get('prep') === 'none' ? [] : sampleQuestions,
-            sheet: { facts: '12 млн транзакцій на місяць\nвідкат за 1 хв, втрат 0', stories: ['s1', 's2'] },
-            questions: 'Як у вас влаштовані чергування?\nЩо вважатимете успіхом за перші 3 місяці?',
+            sheet: { facts: L('12 млн транзакцій на місяць\nвідкат за 1 хв, втрат 0', '12M transactions a month\nrollback in 1 min, zero lost'), stories: ['s1', 's2'] },
+            questions: L('Як у вас влаштовані чергування?\nЩо вважатимете успіхом за перші 3 місяці?', 'How does on-call work in your team?\nWhat would success look like after 3 months?'),
           }),
           card('b', 'Globex', 'Backend Lead', 'hr', localAt(1, '11:30'), { preset_id: 'star', language_them: 'uk' }),
           card('c', 'Initech', 'Platform Engineer', 'system_design', localAt(3, '16:00')),
           card('d', 'Umbrella', 'Go Developer', 'technical', null),
           card('e', 'Hooli', 'Rust Developer', 'final', localAt(-5, '12:00')),
-          card('m', 'Sync: міграція білінгу', 'Оля, Марко, я', 'other', localAt(0, '23:50'), { kind: 'meeting' as const, notes: '1. Статус перемикання\n2. Дублікати' }),
+          card('m', L('Sync: міграція білінгу', 'Sync: billing migration'), L('Оля, Марко, я', 'Olga, Marco, me'), 'other', localAt(0, '23:50'), { kind: 'meeting' as const, notes: L('1. Статус перемикання\n2. Дублікати', '1. Switch-over status\n2. Duplicates') }),
         ],
 }
 type Card = (typeof interviews.interviews)[number]
@@ -111,7 +114,7 @@ const interviewCommands: Record<string, (args: Record<string, unknown>) => unkno
   },
   redraft_question: async ({ interviewId, questionId }) => {
     await later(800)
-    editCard(interviewId, (c) => ({ prep: c.prep.map((x) => (x.id === questionId ? { ...x, answer: 'Інша чернетка.' } : x)) }))
+    editCard(interviewId, (c) => ({ prep: c.prep.map((x) => (x.id === questionId ? { ...x, answer: L('Інша чернетка.', 'Another draft.') } : x)) }))
     return interviews.interviews.find((i) => i.id === interviewId)!.prep.find((x) => x.id === questionId)
   },
   add_question: ({ interviewId }) => {
@@ -161,18 +164,18 @@ const talk = (startedMs: number) =>
     ] as const
   ).map(([s, speaker, text]) => ({ speaker, text, at_ms: startedMs + s * 1000 }))
 const debrief = () => ({
-  summary: 'Технічна частина сильна, особливо про білінг. Двічі відповідь вийшла надто загальною. Далі system design, напишуть до четверга.',
+  summary: L('Технічна частина сильна, особливо про білінг. Двічі відповідь вийшла надто загальною. Далі system design, напишуть до четверга.', 'Strong technical part, especially on billing. Twice the answer was too general. Next: system design, they will reply by Thursday.'),
   weak: [
-    { topic: 'technical', question: 'How would you track down a slow query?', line: 2, quote: 'Well, I would look at the logs, and then, probably, the indexes.', issue: 'Немає порядку дій і прикладу', advice: 'Почніть із pg_stat_statements, далі EXPLAIN (ANALYZE, BUFFERS) і аж тоді індекси.', answer: 'I start with pg_stat_statements.', story: '', added: false },
-    { topic: 'experience', question: 'Was there a time you disagreed with your team?', line: 4, quote: 'Not really, everything was fine with us.', issue: 'Це питання ставлять майже завжди', advice: 'Підійде «Невдалий реліз кешу».', answer: '', story: 'Невдалий реліз кешу', added: false },
+    { topic: 'technical', question: 'How would you track down a slow query?', line: 2, quote: 'Well, I would look at the logs, and then, probably, the indexes.', issue: L('Немає порядку дій і прикладу', 'No steps and no example'), advice: L('Почніть із pg_stat_statements, далі EXPLAIN (ANALYZE, BUFFERS) і аж тоді індекси.', 'Start with pg_stat_statements, then EXPLAIN (ANALYZE, BUFFERS), and only then indexes.'), answer: 'I start with pg_stat_statements.', story: '', added: false },
+    { topic: 'experience', question: 'Was there a time you disagreed with your team?', line: 4, quote: 'Not really, everything was fine with us.', issue: L('Це питання ставлять майже завжди', 'This question comes up almost every time'), advice: L('Підійде «Невдалий реліз кешу».', '“A cache release that failed” fits.'), answer: '', story: L('Невдалий реліз кешу', 'A cache release that failed'), added: false },
   ],
-  strong: ['Міграція білінгу: цифри, ризики й результат за хвилину.'],
-  agreed: ['Наступний етап: system design.', 'Відповідь від них до четверга.'],
+  strong: [L('Міграція білінгу: цифри, ризики й результат за хвилину.', 'Billing migration: numbers, risks and result in a minute.')],
+  agreed: [L('Наступний етап: system design.', 'Next stage: system design.'), L('Відповідь від них до четверга.', 'They reply by Thursday.')],
   lines: 7,
 })
 const saved = (id: string, startedMs: number, cardInfo: ReturnType<typeof sessionCard> | null, done: boolean) => ({
   id, card: cardInfo, lines: talk(startedMs), answers: [] as unknown[], debrief: done ? debrief() : null as ReturnType<typeof debrief> | null, letter: '',
-  meeting: cardInfo?.kind === 'meeting' && done ? { decisions: ['Перемикаємо по 10 % на день з понеділка.', 'Стару чергу тримаємо ще два тижні.'], tasks: [{ who: 'Марко', what: 'дедуплікація за ID повідомлення', due: 'до 23 груд.' }, { who: 'я', what: 'дашборд затримок', due: '' }], open: ['Що робити з подіями під час відкату?'], lines: 6 } : null,
+  meeting: cardInfo?.kind === 'meeting' && done ? { decisions: [L('Перемикаємо по 10 % на день з понеділка.', 'Switch 10% a day from Monday.'), L('Стару чергу тримаємо ще два тижні.', 'Keep the old queue for two more weeks.')], tasks: [{ who: L('Марко', 'Marco'), what: L('дедуплікація за ID повідомлення', 'deduplicate by message ID'), due: L('до 23 груд.', 'by Dec 23') }, { who: L('я', 'me'), what: L('дашборд затримок', 'latency dashboard'), due: '' }], open: [L('Що робити з подіями під час відкату?', 'What happens to events during a rollback?')], lines: 6 } : null,
   started_ms: startedMs, ended_ms: startedMs + 2509_000, stats: { my_share: 58, questions: 3, longest_answer_ms: 190_000 }, practice: id === '0',
 })
 // ?sessions=none shows the empty screen, &history=off the one that explains it.
@@ -180,7 +183,7 @@ let sessions = params.get('sessions') === 'none' ? [] : [
   saved('0', now - 3600_000, sessionCard('a', 'Acme', 'technical'), true),
   saved('3', now - 3 * 3600_000, sessionCard('a', 'Acme', 'technical'), !params.has('fresh')),
   saved('2', now - 26 * 3600_000, null, false),
-  saved('m1', now - 5 * 3600_000, sessionCard('m', 'Sync: міграція білінгу', 'other', 'meeting'), true),
+  saved('m1', now - 5 * 3600_000, sessionCard('m', L('Sync: міграція білінгу', 'Sync: billing migration'), 'other', 'meeting'), true),
   saved('1', now - 12 * 86_400_000, sessionCard('gone', 'Globex', 'hr'), true),
 ]
 const summaries = () => sessions.map((s) => ({ id: s.id, started_ms: s.started_ms, ended_ms: s.ended_ms, card: s.card, conclusion: s.debrief?.summary ?? null, practice: s.practice }))
@@ -207,7 +210,7 @@ const practiceCommands: Record<string, (args: Record<string, unknown>) => unknow
   practice_sources: () =>
     params.get('prep') === 'none' ? { weak: [], undrafted: [] } : {
       weak: [practiceItem('How would you track down a slow database query?', 'technical')],
-      undrafted: [practiceItem('Чи був випадок, коли ви не погодилися з рішенням команди?', 'experience', 'q3')],
+      undrafted: [practiceItem(L('Чи був випадок, коли ви не погодилися з рішенням команди?', 'Was there a time you disagreed with your team’s decision?'), 'experience', 'q3')],
     },
   practice_questions: async () => {
     await later(900)
@@ -234,22 +237,22 @@ const practiceCommands: Record<string, (args: Record<string, unknown>) => unknow
   },
   practice_review: async () => {
     await later(1200)
-    if (params.has('noreview')) throw 'Немає зв’язку з Anthropic.'
+    if (params.has('noreview')) throw L('Немає зв’язку з Anthropic.', 'No connection to Anthropic.')
     const strong = answered++ % 2 === 0
     return {
-      point: mark(strong, strong ? 'Одразу назвали інструмент.' : 'Суть прозвучала аж наприкінці.'),
-      structure: mark(true, 'Три кроки, легко стежити.'),
-      specifics: mark(false, 'Немає результату: було стільки-то, стало стільки-то.'),
+      point: mark(strong, strong ? L('Одразу назвали інструмент.', 'Named the tool right away.') : L('Суть прозвучала аж наприкінці.', 'The point came only at the end.')),
+      structure: mark(true, L('Три кроки, легко стежити.', 'Three steps, easy to follow.')),
+      specifics: mark(false, L('Немає результату: було стільки-то, стало стільки-то.', 'No result: it was this, it became that.')),
       strong,
-      gist: strong ? 'Порядок дій і справжній випадок' : 'Почали здалеку, суть наприкінці',
-      lead: strong ? 'Сильна відповідь: є порядок дій і справжній випадок. Скажіть, наскільки запит пришвидшився.' : 'Почніть із висновку, а тоді розкажіть, як до нього дійшли.',
-      better: 'I start with pg_stat_statements to find the worst query, then run EXPLAIN (ANALYZE, BUFFERS) on it. In our billing service that showed a missing index on invoices, and [на скільки пришвидшилося?].',
+      gist: strong ? L('Порядок дій і справжній випадок', 'Steps and a real case') : L('Почали здалеку, суть наприкінці', 'Started far away, point at the end'),
+      lead: strong ? L('Сильна відповідь: є порядок дій і справжній випадок. Скажіть, наскільки запит пришвидшився.', 'Strong answer: clear steps and a real case. Say how much faster the query got.') : L('Почніть із висновку, а тоді розкажіть, як до нього дійшли.', 'Start with the conclusion, then tell how you got there.'),
+      better: L('I start with pg_stat_statements to find the worst query, then run EXPLAIN (ANALYZE, BUFFERS) on it. In our billing service that showed a missing index on invoices, and [на скільки пришвидшилося?].', 'I start with pg_stat_statements to find the worst query, then run EXPLAIN (ANALYZE, BUFFERS) on it. In our billing service that showed a missing index on invoices, and [how much faster?].'),
       usd: 0.012,
     }
   },
   practice_summary: async () => {
     await later(900)
-    return 'Технічні відповіді чіткі й короткі. Найбільше допоможуть цифри результату: їх бракувало двічі.'
+    return L('Технічні відповіді чіткі й короткі. Найбільше допоможуть цифри результату: їх бракувало двічі.', 'Technical answers are clear and short. Result numbers would help most: they were missing twice.')
   },
 }
 
@@ -295,13 +298,13 @@ const responses: Record<string, unknown> = {
     ? { listening: false, listened_ms: 754_000, since_ms: null, me: 'off', them: 'off' }
     : { listening: true, listened_ms: 0, since_ms: now - 754_000, me: 'live', them: 'live' },
   get_transcript: params.has('pace') ? [
-    { id: 1, speaker: 'them', final_text: 'Розкажіть про випадок, коли ви не погодились із рішенням команди.', interim_text: '', closed: true, at_ms: now - 150000 },
-    { id: 2, speaker: 'me', final_text: 'Ну отже, торік ми переводили платежі на Kafka, ну і там була історія.', interim_text: '', closed: true, at_ms: now - 140000 },
-    { id: 6, speaker: 'me', final_text: 'Ну і ми зробили прототип, ну, за два дні.', interim_text: 'І потім', closed: false, at_ms: now - 500 },
+    { id: 1, speaker: 'them', final_text: L('Розкажіть про випадок, коли ви не погодились із рішенням команди.', 'Tell me about a time you disagreed with your team’s decision.'), interim_text: '', closed: true, at_ms: now - 150000 },
+    { id: 2, speaker: 'me', final_text: L('Ну отже, торік ми переводили платежі на Kafka, ну і там була історія.', 'So, well, last year we were moving payments to Kafka, and, well, there was a story.'), interim_text: '', closed: true, at_ms: now - 140000 },
+    { id: 6, speaker: 'me', final_text: L('Ну і ми зробили прототип, ну, за два дні.', 'And we built a prototype in, like, two days.'), interim_text: L('І потім', 'And then'), closed: false, at_ms: now - 500 },
   ] : [
-    { id: 1, speaker: 'them', final_text: 'Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', interim_text: '', closed: true, at_ms: now - 21000 },
-    { id: 2, speaker: 'me', final_text: 'Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', interim_text: '', closed: true, at_ms: now - 9000 },
-    { id: 3, speaker: 'them', final_text: '', interim_text: 'А якщо інстансів сервісу кілька…', closed: false, at_ms: now },
+    { id: 1, speaker: 'them', final_text: L('Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', 'Okay, next question. How would you design a rate limiter for a public API?'), interim_text: '', closed: true, at_ms: now - 21000 },
+    { id: 2, speaker: 'me', final_text: L('Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', 'I’d start with the requirements: requests per client and whether bursts are allowed.'), interim_text: '', closed: true, at_ms: now - 9000 },
+    { id: 3, speaker: 'them', final_text: '', interim_text: L('А якщо інстансів сервісу кілька…', 'And if there are several service instances…'), closed: false, at_ms: now },
   ],
   get_presets: presets,
   get_interviews: interviews,
@@ -321,7 +324,7 @@ const responses: Record<string, unknown> = {
   api_key_status: { deepgram: true, anthropic: params.has('key'), google: false },
   'plugin:app|version': '0.2.0',
   get_profile: {
-    about: '6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.',
+    about: L('6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.', '6 years of backend: Rust, Go, PostgreSQL. Led a team of 4.'),
     job: '',
     company: '',
     notes: '',
@@ -369,18 +372,18 @@ const responses: Record<string, unknown> = {
 }
 
 const readAloud =
-  '>> Kafka замість старої черги | ризик втратити події | прототип за 2 дні | знайшли дублікати | по 10 % на день | −40 % затримки\n\n' +
-  'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а повернутися буде нікуди.\n\n' +
-  'Я запропонував два дні на прототип, щоб обидві черги працювали паралельно на частині трафіку. На прототипі знайшлися дублікати повідомлень, яких ніхто не чекав.\n\n' +
-  'Команда погодилась перемикати поступово, по десять відсотків на день. У результаті перейшли без жодної втраченої події, а затримка впала на сорок відсотків.'
+  L('>> Kafka замість старої черги | ризик втратити події | прототип за 2 дні | знайшли дублікати | по 10 % на день | −40 % затримки\n\n', '>> Kafka instead of the old queue | risk of losing events | 2-day prototype | found duplicates | 10% a day | −40% latency\n\n') +
+  L('Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а повернутися буде нікуди.\n\n', 'Last year we moved payments to Kafka, and I disagreed with the plan to switch the old queue off at once. The risk was simple: if the new setup failed, we would lose events with nothing to fall back to.\n\n') +
+  L('Я запропонував два дні на прототип, щоб обидві черги працювали паралельно на частині трафіку. На прототипі знайшлися дублікати повідомлень, яких ніхто не чекав.\n\n', 'I proposed two days for a prototype, with both queues running side by side on part of the traffic. The prototype surfaced duplicate messages nobody expected.\n\n') +
+  L('Команда погодилась перемикати поступово, по десять відсотків на день. У результаті перейшли без жодної втраченої події, а затримка впала на сорок відсотків.', 'The team agreed to switch gradually, ten percent a day. We moved over without losing a single event, and latency dropped by forty percent.')
 
 const answer =
-  '**Token bucket у Redis**, ключ — ID клієнта. Так ліміт спільний для всіх інстансів.\n\n' +
-  '- Лічильник і час оновлення в одному ключі; списання атомарне через `Lua`.\n' +
-  '- TTL прибирає неактивних клієнтів.\n\n' +
+  L('**Token bucket у Redis**, ключ — ID клієнта. Так ліміт спільний для всіх інстансів.\n\n', '**Token bucket in Redis**, keyed by client ID. That way the limit is shared by all instances.\n\n') +
+  L('- Лічильник і час оновлення в одному ключі; списання атомарне через `Lua`.\n', '- Counter and refill time in one key; the spend is atomic through `Lua`.\n') +
+  L('- TTL прибирає неактивних клієнтів.\n\n', '- A TTL clears inactive clients.\n\n') +
   "```lua\nlocal t = tonumber(redis.call('HGET', KEYS[1], 't'))\nif t < 1 then return 0 end\n" +
   "redis.call('HINCRBYFLOAT', KEYS[1], 't', -1)\n```\n\n" +
-  'Для сплесків задайте ємність bucket більшою за швидкість поповнення'
+  L('Для сплесків задайте ємність bucket більшою за швидкість поповнення', 'For bursts, set the bucket capacity higher than the refill rate')
 
 ;(window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
   unregisterListener(event: string, id: number) {
@@ -425,8 +428,8 @@ const answer =
     // ?update=found|latest|error: what "Check for updates" finds.
     if (cmd === 'check_update') {
       await later(700)
-      if (params.get('update') === 'error') throw 'Не вдалося перевірити: немає з’єднання з github.com.'
-      return params.get('update') === 'found' ? { version: '0.3.0', current: '0.2.0', date_ms: Date.now() - 86_400_000, notes: '- Читання під час розмови: суфлер, тези, лінія камери, темп\n- Банк питань і нагадування\n- Виправлено: падіння на деяких файлах календаря' } : null
+      if (params.get('update') === 'error') throw L('Не вдалося перевірити: немає з’єднання з github.com.', 'Couldn’t check: no connection to github.com.')
+      return params.get('update') === 'found' ? { version: '0.3.0', current: '0.2.0', date_ms: Date.now() - 86_400_000, notes: L('- Читання під час розмови: суфлер, тези, лінія камери, темп\n- Банк питань і нагадування\n- Виправлено: падіння на деяких файлах календаря', '- Reading during calls: prompter, key points, camera line, pace\n- Question bank and reminders\n- Fixed: a crash on some calendar files') } : null
     }
     if (cmd === 'install_update') {
       let got = 0
@@ -439,7 +442,7 @@ const answer =
       return null
     }
     if (cmd === 'read_invite')
-      return { summary: 'Interview: Acme — Senior Backend Engineer', company: 'Acme', role: 'Senior Backend Engineer', stage: 'technical', at: '2026-12-22T15:00', minutes: 60, link: 'https://meet.google.com/abc-defg-hij', notes: 'Технічна співбесіда з Олею (Team Lead) і Марком. Будьте готові до live coding.' }
+      return { summary: 'Interview: Acme — Senior Backend Engineer', company: 'Acme', role: 'Senior Backend Engineer', stage: 'technical', at: '2026-12-22T15:00', minutes: 60, link: 'https://meet.google.com/abc-defg-hij', notes: L('Технічна співбесіда з Олею (Team Lead) і Марком. Будьте готові до live coding.', 'Technical interview with Olga (Team Lead) and Marco. Be ready for live coding.') }
     if (cmd === 'get_bank') return bank
     if (cmd === 'mark_known') {
       bank = bank.map((b) => (b.key === args.key ? { ...b, state: 'known', due: false, level: 4, due_ms: Date.now() + 30 * 86_400_000 } : b))
@@ -451,9 +454,9 @@ const answer =
     if (cmd === 'summarise_meeting' || cmd === 'meeting_markdown_of') return cmd === 'summarise_meeting' ? 0.01 : '# Sync'
     if (cmd === 'save_meeting_summary') return 'C:\\Users\\you\\Documents\\meeting.md'
     if (cmd === 'answer_prepared') {
-      const items = [['А що, якщо Redis упаде?', 'Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.']]
+      const items = [[L('А що, якщо Redis упаде?', 'What if Redis goes down?'), L('Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.', 'Then I let requests through with a soft in-memory limit on each instance and raise an alert.')]]
       const [q, a] = items[0]
-      emit('answer://start', { id: 9, trigger: 'ask', preset: 'Технічна співбесіда', model: 'заготовка · Claude Haiku 5.5', question: q, prepared: true })
+      emit('answer://start', { id: 9, trigger: 'ask', preset: L('Технічна співбесіда', 'Technical interview'), model: L('заготовка · Claude Haiku 5.5', 'prepared · Claude Haiku 5.5'), question: q, prepared: true })
       emit('answer://delta', { id: 9, text: a })
       emit('answer://done', { id: 9, stop_reason: null, stopped: false, usage: {} })
       return null
@@ -464,7 +467,7 @@ const answer =
       emit('overlay://state', { ...o })
       return null
     }
-    if (cmd === 'count_fillers') return [{ word: 'ну', count: (String(args.text).match(/(^|\s)ну[,\s]/giu) ?? []).length }]
+    if (cmd === 'count_fillers') return [{ word: L('ну', 'like'), count: (String(args.text).match(/(^|\s)ну[,\s]/giu) ?? []).length }]
     if (cmd === 'get_pending_screenshots') return shots
     if (cmd === 'take_screenshot') shots = [...shots, shot(nextShot++)]
     if (cmd === 'discard_screenshot') shots = args.id === null ? [] : shots.filter((s) => s.id !== args.id)
@@ -474,10 +477,10 @@ const answer =
       return null
     }
     if (cmd === 'read_presets') {
-      if (!String(args.text).includes('presets')) throw 'У цьому файлі немає пресетів Tellwise.'
+      if (!String(args.text).includes('presets')) throw L('У цьому файлі немає пресетів Tellwise.', 'This file holds no Tellwise answer styles.')
       return [
         { name: 'System design, Globex', status: 'new' },
-        { name: 'Технічна співбесіда', status: 'same' },
+        { name: L('Технічна співбесіда', 'Technical interview'), status: 'same' },
         { name: 'Behavioral (STAR)', status: 'differs' },
       ]
     }
@@ -529,7 +532,7 @@ const answer =
     if (cmd === 'complete_story') {
       await later(1000)
       const { id: _, tags: __, ...text } = args.story as MockStory
-      return { ...text, short: text.short || 'Одне речення про історію.', missing: ['Скільки часу це зайняло?'] }
+      return { ...text, short: text.short || L('Одне речення про історію.', 'One sentence about the story.'), missing: [L('Скільки часу це зайняло?', 'How long did it take?')] }
     }
     if (cmd === 'quit_app') return args.how ? null : { listening: !params.has('paused'), unsaved: true }
     if (cmd === 'clear_transcript') {
@@ -550,10 +553,10 @@ const answer =
 
 const DAY = 86_400_000
 let bank = [
-  { key: 'k1', question: 'Розкажіть про конфлікт у команді', topic: 'experience', card_id: 'a', card: 'Acme', best: 'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу…', best_is_mine: true, attempts: [{ at_ms: now - 4 * DAY, strong: false, gist: 'бракує результату в цифрах', source: 'call' }, { at_ms: now - DAY, strong: true, gist: 'STAR повний', source: 'practice' }], level: 0, due_ms: now - 1000, state: 'learning', due: true },
-  { key: 'k2', question: 'Чим Kafka відрізняється від RabbitMQ?', topic: 'technical', card_id: 'a', card: 'Acme', best: 'Kafka — журнал подій, RabbitMQ — черга повідомлень…', best_is_mine: false, attempts: [{ at_ms: now - 2 * DAY, strong: false, gist: 'плутав гарантії доставки', source: 'practice' }], level: 0, due_ms: now - 1000, state: 'weak', due: true },
-  { key: 'k3', question: 'Ваша найбільша помилка', topic: 'experience', card_id: 'b', card: 'Globex', best: 'Колись я викотив міграцію без плану відкату…', best_is_mine: true, attempts: [{ at_ms: now - 10 * DAY, strong: true, gist: 'чесно й з висновком', source: 'practice' }], level: 4, due_ms: now + 9 * DAY, state: 'known', due: false },
-  { key: 'k4', question: 'Чому ви йдете з поточної роботи?', topic: 'company', card_id: 'b', card: 'Globex', best: 'Чернетка: шукаю більше відповідальності за архітектуру.', best_is_mine: false, attempts: [], level: 0, due_ms: null, state: 'new', due: false },
+  { key: 'k1', question: L('Розкажіть про конфлікт у команді', 'Tell me about a conflict in your team'), topic: 'experience', card_id: 'a', card: 'Acme', best: L('Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу…', 'Last year we moved payments to Kafka, and I disagreed with the plan to switch the old queue off at once…'), best_is_mine: true, attempts: [{ at_ms: now - 4 * DAY, strong: false, gist: L('бракує результату в цифрах', 'result numbers missing'), source: 'call' }, { at_ms: now - DAY, strong: true, gist: L('STAR повний', 'full STAR'), source: 'practice' }], level: 0, due_ms: now - 1000, state: 'learning', due: true },
+  { key: 'k2', question: L('Чим Kafka відрізняється від RabbitMQ?', 'How is Kafka different from RabbitMQ?'), topic: 'technical', card_id: 'a', card: 'Acme', best: L('Kafka — журнал подій, RabbitMQ — черга повідомлень…', 'Kafka is an event log, RabbitMQ is a message queue…'), best_is_mine: false, attempts: [{ at_ms: now - 2 * DAY, strong: false, gist: L('плутав гарантії доставки', 'mixed up delivery guarantees'), source: 'practice' }], level: 0, due_ms: now - 1000, state: 'weak', due: true },
+  { key: 'k3', question: L('Ваша найбільша помилка', 'Your biggest mistake'), topic: 'experience', card_id: 'b', card: 'Globex', best: L('Колись я викотив міграцію без плану відкату…', 'Once I shipped a migration without a rollback plan…'), best_is_mine: true, attempts: [{ at_ms: now - 10 * DAY, strong: true, gist: L('чесно й з висновком', 'honest, with a lesson'), source: 'practice' }], level: 4, due_ms: now + 9 * DAY, state: 'known', due: false },
+  { key: 'k4', question: L('Чому ви йдете з поточної роботи?', 'Why are you leaving your current job?'), topic: 'company', card_id: 'b', card: 'Globex', best: L('Чернетка: шукаю більше відповідальності за архітектуру.', 'Draft: looking for more ownership of the architecture.'), best_is_mine: false, attempts: [], level: 0, due_ms: null, state: 'new', due: false },
 ]
 
 // For trying events by hand from the console: __emit('answer://start', {...}).
@@ -561,10 +564,10 @@ let bank = [
 
 // Stream a sample answer once the UI has subscribed.
 setTimeout(() => {
-  emit('answer://start', { id: 1, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null, prepared: false })
+  emit('answer://start', { id: 1, trigger: 'auto', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Claude Sonnet 5.5', question: null, prepared: false })
   // ?opener: a fast model's first sentence came before the answer.
-  if (params.has('opener')) emit('answer://opener', { id: 1, model: 'Claude Haiku 5.5', text: 'Я б почав із token bucket у Redis, бо він дає і рівний ліміт, і запас на сплески.' })
-  if (params.has('source')) emit('answer://source', { id: 1, title: 'Міграція білінгу' })
+  if (params.has('opener')) emit('answer://opener', { id: 1, model: 'Claude Haiku 5.5', text: L('Я б почав із token bucket у Redis, бо він дає і рівний ліміт, і запас на сплески.', 'I’d start with a token bucket in Redis: it gives an even limit and room for bursts.') })
+  if (params.has('source')) emit('answer://source', { id: 1, title: L('Міграція білінгу', 'Billing migration') })
   emit('answer://delta', { id: 1, text: params.has("reading") ? readAloud : answer })
   // ?reading: the user has read out the start of it.
   if (params.has('reading'))
@@ -573,8 +576,8 @@ setTimeout(() => {
         emit('transcript://update', {
           id: 7,
           speaker: 'me',
-          final_text: 'Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а',
-          interim_text: 'повернутися буде нікуди. Я запропонував',
+          final_text: L('Торік ми переводили платежі на Kafka, і я не погодився з планом вимкнути стару чергу одразу. Ризик був простий: якщо нова схема дасть збій, ми втратимо події, а', 'Last year we moved payments to Kafka, and I disagreed with the plan to switch the old queue off at once. The risk was simple: if the new setup failed, we would lose events, and'),
+          interim_text: L('повернутися буде нікуди. Я запропонував', 'there would be nothing to fall back to. I proposed'),
           closed: false,
           at_ms: Date.now(),
         }),
@@ -586,36 +589,36 @@ setTimeout(() => {
     emit('answer://ahead', {
       id: 1,
       items: [
-        { question: 'А що, якщо Redis упаде?', answer: 'Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.' },
-        { question: 'Як рахувати ліміти для різних тарифів?', answer: 'Ємність і швидкість bucket беру з тарифу клієнта, кешую на хвилину.' },
-        { question: 'Чому не sliding window?', answer: 'Він точніший на межах вікон, але дорожчий у пам’яті.' },
+        { question: L('А що, якщо Redis упаде?', 'What if Redis goes down?'), answer: L('Тоді пропускаю запити з м’яким лімітом у пам’яті кожного інстансу й піднімаю тривогу.', 'Then I let requests through with a soft in-memory limit on each instance and raise an alert.') },
+        { question: L('Як рахувати ліміти для різних тарифів?', 'How would you set limits for different plans?'), answer: L('Ємність і швидкість bucket беру з тарифу клієнта, кешую на хвилину.', 'I take bucket capacity and rate from the client’s plan and cache them for a minute.') },
+        { question: L('Чому не sliding window?', 'Why not a sliding window?'), answer: L('Він точніший на межах вікон, але дорожчий у пам’яті.', 'It is more precise at window edges but costs more memory.') },
       ],
     })
   // ?switched: another model rewrote the answer.
   if (params.has('switched')) {
-    emit('answer://start', { id: 3, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Gemini 4 Hydrogen', question: null })
-    emit('answer://delta', { id: 3, text: 'Спершу я б' })
-    emit('answer://switched', { id: 3, model: 'Claude Sonnet 5.5', note: 'Переписано іншою моделлю: Claude Sonnet 5.5. Gemini 4 Hydrogen: скінчився ліміт.' })
-    emit('answer://delta', { id: 3, text: '**Спершу статистика.** Беру `pg_stat_statements` і дивлюся найдорожчі запити.' })
+    emit('answer://start', { id: 3, trigger: 'auto', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Gemini 4 Hydrogen', question: null })
+    emit('answer://delta', { id: 3, text: L('Спершу я б', 'First I would') })
+    emit('answer://switched', { id: 3, model: 'Claude Sonnet 5.5', note: L('Переписано іншою моделлю: Claude Sonnet 5.5. Gemini 4 Hydrogen: скінчився ліміт.', 'Rewritten by another model: Claude Sonnet 5.5. Gemini 4 Hydrogen: out of quota.') })
+    emit('answer://delta', { id: 3, text: L('**Спершу статистика.** Беру `pg_stat_statements` і дивлюся найдорожчі запити.', '**Statistics first.** I take `pg_stat_statements` and look at the most expensive queries.') })
     emit('answer://done', { id: 3, stop_reason: 'end_turn', stopped: false, usage: {} })
   }
   // ?held: a new auto answer while the first is being read.
   if (params.has('held')) {
-    emit('answer://start', { id: 4, trigger: 'auto', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: 'А якщо інстансів сервісу кілька?' })
-    emit('answer://delta', { id: 4, text: '**Один лічильник на всіх.** Тримаю його в Redis.' })
+    emit('answer://start', { id: 4, trigger: 'auto', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Claude Sonnet 5.5', question: L('А якщо інстансів сервісу кілька?', 'And if there are several service instances?') })
+    emit('answer://delta', { id: 4, text: L('**Один лічильник на всіх.** Тримаю його в Redis.', '**One counter for all.** I keep it in Redis.') })
     emit('answer://done', { id: 4, stop_reason: 'end_turn', stopped: false, usage: {} })
   }
   // ?reminder: a card's time is near.
-  if (params.has('reminder')) emit('reminder://due', { id: 'a', title: 'Acme, Технічна', time: '15:00', link: 'https://meet.google.com/abc-defg-hij', minutes: 10 })
-  if (params.has('pending')) emit('answer://pending', { question: 'А якщо інстансів сервісу кілька?' })
+  if (params.has('reminder')) emit('reminder://due', { id: 'a', title: L('Acme, Технічна', 'Acme, Technical'), time: '15:00', link: 'https://meet.google.com/abc-defg-hij', minutes: 10 })
+  if (params.has('pending')) emit('answer://pending', { question: L('А якщо інстансів сервісу кілька?', 'And if there are several service instances?') })
   if (params.has('warn')) {
-    emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })
-    emit('overlay://warning', { message: 'Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', action: 'setup' })
+    emit('overlay://warning', { message: L('Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', 'No Anthropic key. Add it in ⚙ → API keys.'), action: 'setup' })
+    emit('overlay://warning', { message: L('Немає ключа Anthropic. Додайте його в меню ⚙ → Ключі API.', 'No Anthropic key. Add it in ⚙ → API keys.'), action: 'setup' })
   }
   if (params.has('answers')) {
     emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} })
-    emit('answer://start', { id: 2, trigger: 'manual', preset: 'Технічна співбесіда', model: 'Claude Sonnet 5.5', question: null })
-    emit('answer://delta', { id: 2, text: '**Друга відповідь.** Шардування за ключем клієнта: один Redis на шард.' })
+    emit('answer://start', { id: 2, trigger: 'manual', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Claude Sonnet 5.5', question: null })
+    emit('answer://delta', { id: 2, text: L('**Друга відповідь.** Шардування за ключем клієнта: один Redis на шард.', '**Second answer.** Shard by client key: one Redis per shard.') })
   }
   setInterval(() => {
     emit('audio://level', { speaker: 'me', level: 0.2 + Math.random() * 0.2 })
