@@ -319,7 +319,7 @@ const responses: Record<string, unknown> = {
     ],
   },
   api_key_status: { deepgram: true, anthropic: params.has('key'), google: false },
-  'plugin:app|version': '0.1.0',
+  'plugin:app|version': '0.2.0',
   get_profile: {
     about: '6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.',
     job: '',
@@ -426,7 +426,7 @@ const answer =
     if (cmd === 'check_update') {
       await later(700)
       if (params.get('update') === 'error') throw 'Не вдалося перевірити: немає з’єднання з github.com.'
-      return params.get('update') === 'found' ? { version: '0.2.0', current: '0.1.0', date_ms: Date.now() - 86_400_000, notes: '- Читання під час розмови: суфлер, тези, лінія камери, темп\n- Банк питань і нагадування\n- Виправлено: падіння на деяких файлах календаря' } : null
+      return params.get('update') === 'found' ? { version: '0.3.0', current: '0.2.0', date_ms: Date.now() - 86_400_000, notes: '- Читання під час розмови: суфлер, тези, лінія камери, темп\n- Банк питань і нагадування\n- Виправлено: падіння на деяких файлах календаря' } : null
     }
     if (cmd === 'install_update') {
       let got = 0

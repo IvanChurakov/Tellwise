@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Tellwise",
   "mainBinaryName": "tellwise",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.tellwise.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -49,7 +49,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "publisher": "Ivan Churakov",
+    "copyright": "Copyright © 2026 Ivan Churakov",
+    "category": "Productivity",
+    "shortDescription": "Live transcription and quiet AI answers during calls",
+    "longDescription": "Tellwise is a small always-on-top window for calls and interviews. It transcribes your microphone and the other side, and suggests short answers from Claude or Gemini while you talk. No telemetry; API keys stay in Windows Credential Manager."
   },
   "plugins": {
     "updater": {

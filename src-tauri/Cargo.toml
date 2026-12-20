@@ -1,8 +1,8 @@
 [package]
 name = "tellwise"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tellwise — live transcription and quiet AI answers during calls"
-authors = ["Tellwise"]
+authors = ["Ivan Churakov"]
 license = "MIT"
 repository = ""
 edition = "2024"
