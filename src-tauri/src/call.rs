@@ -103,6 +103,17 @@ pub fn get_call(app: AppHandle) -> bool {
     is_active(&app)
 }
 
+/// The main window was opened mid-call: back to the call. The overlay comes forward and the
+/// main window goes, as when the call started. Does nothing when no call runs.
+#[tauri::command]
+pub fn return_to_call(app: AppHandle) {
+    if !is_active(&app) {
+        return;
+    }
+    crate::overlay::show(&app);
+    crate::overlay::close_main_window(&app);
+}
+
 #[tauri::command]
 pub fn get_last_call(app: AppHandle) -> Option<CallSummary> {
     lock(&state(&app).last).clone()

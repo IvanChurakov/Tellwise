@@ -406,15 +406,16 @@
   .spacer {
     flex: 1;
   }
+  /* The column (596 px of text, as before) stands in the middle of a wide window; the main
+     element itself spans the area, so its scrollbar stays at the window's edge. */
   main {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-width: 640px;
-    padding: 18px 22px 28px;
+    padding: 18px max(22px, calc((100% - 596px) / 2)) 28px;
   }
   main.roomy {
-    max-width: 1000px;
+    padding-inline: max(22px, calc((100% - 956px) / 2));
   }
   /* The interview list and card fill the window and scroll on their own. */
   main.wide {

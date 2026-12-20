@@ -25,7 +25,9 @@
     playTestTone,
     setActiveInterview,
     setCaptureProtection,
-    showOverlay,
+    getCall,
+    onCallEnded,
+    returnToCall,
     startInterview,
     startPreflightAudio,
     stopAudioTest,
@@ -77,6 +79,8 @@
   let starting = $state(false)
   /** The overlay still holds a conversation: ask whether to keep it. */
   let leftover = $state(false)
+  /** A call runs (paused or not): this card offers to go back to it, never a second start. */
+  let inCall = $state(false)
 
   const SEGMENTS = 14
   const lit = (level: number) => Math.round(Math.min(1, level) * SEGMENTS)
@@ -178,12 +182,13 @@
   onMount(() => {
     run(async () => {
       let r: Readiness
-      ;[r, session, config, devices, profile] = await Promise.all([
+      ;[r, session, config, devices, profile, inCall] = await Promise.all([
         getReadiness(),
         getSessionState(),
         getAudioConfig(),
         listAudioDevices(),
         getProfile(),
+        getCall(),
       ])
       accept(r)
     })
@@ -194,6 +199,7 @@
         accept(r)
       }),
       onSessionState((s) => (session = s)),
+      onCallEnded(() => (inCall = false)),
       onAudioDevices((d) => (devices = d)),
       onLevel((speaker, level) => {
         levels[speaker] = level
@@ -270,13 +276,13 @@
   </ul>
 </section>
 
-{#if listening}
+{#if inCall}
   <div class="go">
-    <button class="primary" onclick={() => run(showOverlay)}>{t('preflight.show_overlay')}</button>
+    <button class="primary" onclick={() => run(returnToCall)}><Icon name="play" size={16} />{t('home.return')}</button>
     {#if (interview?.id ?? null) !== activeId}
       <button class="small" onclick={() => run(() => setActiveInterview(interview?.id ?? null))}>{t('preflight.switch')}</button>
     {/if}
-    <span class="note">{t('preflight.running')}</span>
+    <span class="note">{(interview?.id ?? null) !== activeId ? t('preflight.running_other') : t('preflight.running')}</span>
   </div>
 {:else if leftover}
   <div class="go" role="alert">

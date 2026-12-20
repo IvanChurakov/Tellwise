@@ -118,6 +118,7 @@ pub fn run() {
             readiness::get_readiness,
             call::finish_call,
             call::get_call,
+            call::return_to_call,
             call::get_last_call,
             call::dismiss_last_call,
             call::discard_last_call,

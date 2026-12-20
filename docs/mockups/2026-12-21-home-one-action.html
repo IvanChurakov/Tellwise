@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Tellwise: одна головна дія (спринт 2)</title>
+<style>
+@font-face{font-family:'IBM Plex Sans';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-400-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:500;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-500-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-600-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2);unicode-range:U+0000-00FF}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2);unicode-range:U+0000-00FF}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2)}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-400-normal.woff2);unicode-range:U+0400-04FF}
+:root{
+  --page:#050706;--panel:#0b0e0c;--raised:#121613;--border:rgba(255,255,255,.11);--divider:rgba(255,255,255,.08);
+  --hover:rgba(255,255,255,.06);--text:#dde5df;--muted:#a3aea6;--faint:#7f8b83;
+  --accent:#4ade80;--accent-soft:rgba(74,222,128,.14);--on-accent:#06110a;--them:#4ade80;
+  --warn:#fbbf24;--warn-bg:rgba(251,191,36,.12);--danger:#dc2626;--danger-text:#f87171;
+  --mono:'IBM Plex Mono',Consolas,monospace;--r:3px;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px 64px;background:var(--page);color:var(--text);font:13px/1.55 'IBM Plex Sans','Segoe UI',sans-serif}
+h1{font-size:22px;margin:0 0 6px}
+h2.s{font-size:17px;margin:44px 0 6px}
+.lead{color:var(--muted);max-width:980px;margin:0 0 8px;font-size:14px}
+.row{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin-top:16px}
+.col{display:flex;flex-direction:column;gap:8px}
+.tag{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.tag.new{color:var(--accent)}
+.notes{max-width:440px;color:var(--muted);font-size:13px;margin:0;padding-left:18px}
+.notes li{margin-bottom:6px}
+.notes b{color:var(--text);font-weight:500}
+
+.win{width:600px;padding:18px 22px 22px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;gap:16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.ph h1{font-size:20px;margin:0}.ph p{margin:0;color:var(--muted);font-size:12.5px}
+.grow{flex:1}.muted{color:var(--muted)}
+button,.b{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--hover);color:var(--text);font:inherit;font-size:12.5px;white-space:nowrap}
+.b.primary{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.b.quiet{border-color:transparent;background:none}
+.b.link{border-color:transparent;background:none;color:var(--accent);padding:2px 4px}
+.b.x{border-color:transparent;background:none;color:var(--faint);padding:4px}
+.b.danger{color:var(--danger-text)}
+.b.solid-danger{border-color:var(--danger);background:var(--danger);color:#fff}
+.b.big{padding:9px 18px;font-size:14px}
+.b.dim{opacity:.5}
+.b svg{width:12px;height:12px}
+kbd{font:11px var(--mono);color:var(--faint)}
+.remind{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--warn);border-radius:var(--r);background:rgba(251,191,36,.12)}
+.remind>svg{color:var(--warn);width:15px;height:15px;flex:none}
+.remind b{display:block}.remind small,.what small{color:var(--muted);font-size:12px}
+.done{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--r);background:var(--raised)}
+.done .r{display:flex;align-items:center;gap:10px}
+.done .r>svg{color:var(--them);width:14px;height:14px}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.confirm{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--r);background:rgba(220,38,38,.12);border:1px solid rgba(220,38,38,.4)}
+.ready{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);align-items:center}
+.ready span{display:inline-flex;align-items:center;gap:5px}.ready svg{width:12px;height:12px;color:var(--them)}
+.quick{display:flex;align-items:center;gap:20px;padding:18px 20px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent-soft)}
+.quick.calm{border-color:var(--border);background:var(--raised)}
+.quick h2{margin:0 0 4px;font-size:17px}.quick p{margin:0;font-size:12.5px;color:var(--muted)}
+.quick .go{display:flex;flex-direction:column;align-items:center;gap:6px}
+.live{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent-soft)}
+.live .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 0 4px rgba(74,222,128,.2)}
+.live b{display:block}.live small{color:var(--muted);font:12px var(--mono)}
+.head{display:flex;align-items:center;margin-bottom:4px}
+h3{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--divider)}
+.item.hov{background:var(--hover);margin:0 -8px;padding:10px 8px;border-radius:var(--r)}
+.what{flex:1;min-width:0;display:flex;flex-direction:column}
+.what b{font-weight:600}
+.when{font:12px var(--mono);color:var(--muted)}
+.badge{padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--warn);color:#1a1200}
+.badge.soft{background:var(--accent-soft);color:var(--accent);font-weight:500}
+.pill{padding:2px 8px;border-radius:99px;background:var(--hover);color:var(--muted);font-size:11.5px}
+.chev{color:var(--faint)}.chev svg{width:12px;height:12px}
+.meet{color:var(--them);display:flex}.meet svg{width:13px;height:13px}
+.callout{position:relative}
+.callout::after{content:attr(data-n);position:absolute;top:-9px;right:-9px;width:18px;height:18px;border-radius:50%;background:#60a5fa;color:#03101f;font:600 11px/18px 'IBM Plex Sans';text-align:center}
+.legend{font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:50%;background:#60a5fa;color:#03101f;font:600 10px/14px 'IBM Plex Sans';text-align:center;font-style:normal;margin-right:4px}
+
+/* card start tab */
+.card{width:600px;padding:18px 22px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;gap:14px}
+.card h1{font-size:22px;margin:0}.card .sub{color:var(--muted);font-size:12.5px;margin:0}
+.tabs{display:flex;gap:16px;border-bottom:1px solid var(--divider);font-size:12.5px}
+.tabs span{padding:0 0 8px;color:var(--muted)}.tabs .on{color:var(--text);box-shadow:inset 0 -2px var(--accent)}
+.chk{display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+.chk div{display:flex;gap:8px;align-items:center}.chk svg{width:12px;height:12px;color:var(--them)}
+.go2{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.note{color:var(--muted);font-size:12px}
+
+/* wide window */
+.wide{width:1000px;height:220px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:flex;overflow:hidden}
+.side{width:150px;border-right:1px solid var(--divider);padding:12px;display:flex;flex-direction:column;gap:6px}
+.side i{display:block;height:9px;border-radius:3px;background:var(--hover)}
+.side i.on{background:var(--accent-soft)}
+.area{flex:1;position:relative}
+.colm{position:absolute;top:14px;bottom:14px;width:420px;border:1px dashed rgba(74,222,128,.5);border-radius:6px;display:grid;place-items:center;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="doc" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z M14 3v5h5M8 13h8M8 17h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="chevR" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+</defs></svg>
+
+<h1>Одна головна дія — спринт 2</h1>
+<p class="lead">Правило: <b>на кожному стані Головної рівно одна зелена кнопка</b> — те, що найімовірніше треба зробити зараз. Пріоритет: розмова триває → нагадування → щойно завершена розмова → швидкий старт. Решта кнопок — контурні. Старт скрізь називається «Почати розмову», під час дзвінка — «Повернутися до розмови». Синіми номерами позначено зміни.</p>
+
+<!-- ============ 1. Звичайний день ============ -->
+<h2 class="s">1. Звичайний день</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="win">
+      <div class="ph"><h1>Головна</h1><p>неділя, 20 грудня</p></div>
+      <div class="ready"><span><svg><use href="#check"/></svg>Розпізнавання: Deepgram</span><span><svg><use href="#check"/></svg>Мікрофон</span><span><svg><use href="#check"/></svg>Звук дзвінка</span><span><svg><use href="#check"/></svg>Відповіді: Claude Sonnet 5.5</span><span class="b link">Налаштувати</span></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p>Без картки: з поточним стилем відповіді. Оверлей з’явиться й одразу почне слухати, а це вікно сховається.</p></div><div class="go"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span><kbd>Ctrl+Alt+Shift+V</kbd></div></div>
+      <div><div class="head"><h3>Сьогодні й найближчі</h3><span class="grow"></span><span class="b link">Усі співбесіди ›</span></div>
+        <div class="item"><span class="what"><b>Acme, Технічна</b><small>Senior Rust Engineer</small></span><span class="when">сьогодні 23:30</span><span class="b primary"><svg><use href="#play"/></svg>Почати</span></div>
+        <div class="item"><span class="meet"><svg><use href="#users"/></svg></span><span class="what"><b>Sync: міграція білінгу</b><small>Зустріч · Оля, Марко, я</small></span><span class="when">сьогодні 23:50</span><span class="b"><svg><use href="#play"/></svg>Почати</span></div>
+        <div class="item"><span class="what"><b>Globex, HR-скринінг</b><small>Backend Lead</small></span><span class="when">завтра 11:30</span><span class="b quiet">Підготуватися</span></div>
+      </div>
+      <div><div class="head"><h3>Останні розмови</h3><span class="grow"></span><span class="b link">Усі розмови ›</span></div>
+        <div class="item"><b>Acme, Тренування</b><span class="muted">сьогодні 21:35 · 41 хв</span><span class="grow"></span><span class="pill">розбір готовий</span></div>
+        <div class="item"><b>Без картки</b><span class="muted">вчора 20:35 · 41 хв</span><span class="grow"></span><span class="pill">не розібрано</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="ph"><h1>Головна</h1><p>неділя, 20 грудня</p></div>
+      <div class="ready"><span><svg><use href="#check"/></svg>Розпізнавання: Deepgram</span><span><svg><use href="#check"/></svg>Мікрофон</span><span><svg><use href="#check"/></svg>Звук дзвінка</span><span><svg><use href="#check"/></svg>Відповіді: Claude Sonnet 5.5</span><span class="b link">Налаштувати</span></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p class="callout" data-n="1">Без картки, з поточним стилем відповіді. Це вікно сховається, і програма одразу почне слухати.</p></div><div class="go"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span><kbd class="callout" data-n="2">Ctrl+Alt+Shift+V</kbd></div></div>
+      <div><div class="head"><h3>Сьогодні й найближчі</h3><span class="grow"></span><span class="b link">Усі співбесіди ›</span></div>
+        <div class="item"><span class="what"><b>Acme, Технічна</b><small>Senior Rust Engineer</small></span><span class="when">сьогодні 23:30</span><span class="b callout" data-n="3"><svg><use href="#play"/></svg>Почати</span></div>
+        <div class="item"><span class="meet"><svg><use href="#users"/></svg></span><span class="what"><b>Sync: міграція білінгу</b><small>Зустріч · Оля, Марко, я</small></span><span class="when">сьогодні 23:50</span><span class="b"><svg><use href="#play"/></svg>Почати</span></div>
+        <div class="item"><span class="what"><b>Globex, HR-скринінг</b><small>Backend Lead</small></span><span class="when">завтра 11:30</span><span class="b callout" data-n="4">Підготуватися</span></div>
+      </div>
+      <div><div class="head"><h3>Останні розмови</h3><span class="grow"></span><span class="b link">Усі розмови ›</span></div>
+        <div class="item hov callout" data-n="5"><b>Acme, Тренування</b><span class="muted">сьогодні 21:35 · 41 хв</span><span class="grow"></span><span class="pill">розбір готовий</span><span class="chev"><svg><use href="#chevR"/></svg></span></div>
+        <div class="item"><b>Без картки</b><span class="muted">вчора 20:35 · 41 хв</span><span class="grow"></span><span class="pill">не розібрано</span><span class="chev"><svg><use href="#chevR"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>Без слова «оверлей»</b> у підказці швидкого старту.</li>
+    <li><b>Клавіша справжня</b>: зараз «Ctrl+Alt+Shift+V» вписано в код, і якщо ви її переназначите, Головна покаже стару.</li>
+    <li><b>«Почати» в рядках завжди контурна</b>, і для співбесіди, і для зустрічі. Зелена тут одна — «Почати розмову».</li>
+    <li><b>«Підготуватися» — теж кнопка</b>, а не голий текст, тож усі дії в рядках виглядають однаково.</li>
+    <li><b>Рядок розмови видно як клікабельний</b>: стрілка «›» і підсвічування при наведенні (показано на першому).</li>
+  </ol>
+</div>
+
+<!-- ============ 2. Нагадування ============ -->
+<h2 class="s">2. Є нагадування (за 10 хв до дзвінка)</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="win">
+      <div class="remind"><svg><use href="#cal"/></svg><div class="grow"><b>Через 10 хв: Acme, Технічна</b><small>15:00 · https://meet.google.com/abc-defg-hij</small></div><span class="b"><svg><use href="#link"/></svg>Відкрити дзвінок</span><span class="b primary"><svg><use href="#play"/></svg>Почати</span><span class="b x"><svg><use href="#close"/></svg></span></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p>Без картки: з поточним стилем відповіді…</p></div><div class="go"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+      <div><div class="item"><span class="what"><b>Acme, Технічна</b><small>Senior Rust Engineer</small></span><span class="when">сьогодні 15:00</span><span class="b primary"><svg><use href="#play"/></svg>Почати</span></div></div>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="remind"><svg><use href="#cal"/></svg><div class="grow"><b>Через 10 хв: Acme, Технічна</b><small>15:00 · https://meet.google.com/abc-defg-hij</small></div><span class="b"><svg><use href="#link"/></svg>Відкрити дзвінок</span><span class="b primary callout" data-n="1"><svg><use href="#play"/></svg>Почати розмову</span><span class="b x"><svg><use href="#close"/></svg></span></div>
+      <div class="quick calm callout" data-n="2"><div class="grow"><h2>Швидкий старт</h2><p>Без картки, з поточним стилем відповіді…</p></div><div class="go"><span class="b big"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+      <div><div class="item"><span class="what"><b>Acme, Технічна</b><small>Senior Rust Engineer</small></span><span class="badge callout" data-n="3">через 10 хв</span><span class="when">сьогодні 15:00</span><span class="b"><svg><use href="#play"/></svg>Почати</span></div></div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>Зелена — лише в нагадуванні</b>, і вона каже повністю: «Почати розмову».</li>
+    <li><b>Швидкий старт стихає</b>: сірий блок і контурна кнопка, доки є нагадування чи завершена розмова.</li>
+    <li><b>Бейдж «через 10 хв» / «зараз»</b> на картці, що починається в найближчі 15 хв або вже йде (до години після початку).</li>
+  </ol>
+</div>
+
+<!-- ============ 3. Розмова завершена ============ -->
+<h2 class="s">3. Розмова щойно завершилась</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="win">
+      <div class="done"><div class="r"><svg><use href="#check"/></svg><b>Розмова завершена</b><span class="muted">Acme, Технічна · 34 хв · реплік: 52 · ≈ $0.31</span><span class="grow"></span><span class="b x"><svg><use href="#close"/></svg></span></div>
+        <p class="muted" style="margin:0;font-size:12.5px">Розмова ще в пам’яті. Збережіть її або експортуйте, поки не почали нову; «Не зберігати» стирає її одразу.</p>
+        <div class="acts"><span class="b primary"><svg><use href="#doc"/></svg>Розбір</span><span class="b"><svg><use href="#down"/></svg>Експорт у Markdown</span><span class="b quiet">Копіювати транскрипт</span><span class="grow"></span><span class="b quiet danger">Не зберігати</span></div></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p>Без картки…</p></div><div class="go"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="done"><div class="r"><svg><use href="#check"/></svg><b>Розмова завершена</b><span class="muted">Acme, Технічна · 34 хв · реплік: 52 · ≈ $0.31</span><span class="grow"></span><span class="b x"><svg><use href="#close"/></svg></span></div>
+        <p class="muted" style="margin:0;font-size:12.5px">Вона ще в пам’яті. Збережіть її з розбором або експортуйте, поки не почали нову.</p>
+        <div class="acts"><span class="b primary"><svg><use href="#doc"/></svg>Розбір і збереження</span><span class="b"><svg><use href="#down"/></svg>Експорт у Markdown</span><span class="b quiet">Копіювати транскрипт</span><span class="grow"></span><span class="b quiet danger">Не зберігати…</span></div>
+        <div class="confirm callout" data-n="1"><span class="grow">Стерти цю розмову? Транскрипт і відповіді зникнуть назавжди.</span><span class="b solid-danger">Стерти</span><span class="b quiet">Скасувати</span></div>
+      </div>
+      <div class="quick calm"><div class="grow"><h2>Швидкий старт</h2><p>Без картки…</p></div><div class="go"><span class="b big"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>«Не зберігати…» питає</b>: під кнопками з’являється рядок «Стерти цю розмову?» з червоним «Стерти» і «Скасувати». Скасування тут неможливе, тож питаємо до, а не після.</li>
+    <li>Головна кнопка — <b>«Розбір і збереження»</b>: так видно, що розмова збережеться. Швидкий старт стихає.</li>
+  </ol>
+</div>
+
+<!-- ============ 4. Під час дзвінка ============ -->
+<h2 class="s">4. Головне вікно відкрито під час дзвінка (новий стан)</h2>
+<p class="lead">Зараз, якщо відкрити головне вікно посеред дзвінка (клавішею чи з меню оверлея), Головна виглядає так, ніби дзвінка немає: «Почати розмову» зелена, а натискання почне нову.</p>
+<div class="row">
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="ph"><h1>Головна</h1><p>неділя, 20 грудня</p></div>
+      <div class="live callout" data-n="1"><span class="dot"></span><div class="grow"><b>Розмова триває: Acme, Технічна</b><small>слухає · 12:36</small></div><span class="b primary"><svg><use href="#play"/></svg>Повернутися до розмови</span><span class="b danger"><svg><use href="#stop"/></svg>Завершити</span></div>
+      <div><div class="head"><h3>Сьогодні й найближчі</h3><span class="grow"></span><span class="b link">Усі співбесіди ›</span></div>
+        <div class="item"><span class="what"><b>Acme, Технічна</b><small>Senior Rust Engineer</small></span><span class="badge soft callout" data-n="2">триває</span><span class="when">сьогодні 23:30</span></div>
+        <div class="item"><span class="meet"><svg><use href="#users"/></svg></span><span class="what"><b>Sync: міграція білінгу</b><small>Зустріч · Оля, Марко, я</small></span><span class="when">сьогодні 23:50</span><span class="b">Підготуватися</span></div>
+      </div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>Блок «Розмова триває»</b> замість швидкого старту: назва картки, стан (слухає / пауза) і час. Зелена — «Повернутися до розмови», поряд «Завершити».</li>
+    <li>У рядку поточної картки — <b>бейдж «триває»</b> замість «Почати». Інші картки в цей час можна лише відкрити й підготувати: нову розмову почати не можна, доки не завершено поточну.</li>
+    <li>Блок оновлюється сам, щойно розмова завершиться.</li>
+  </ol>
+</div>
+
+<!-- ============ 5. Картка, вкладка «Старт» ============ -->
+<h2 class="s">5. Картка співбесіди, вкладка «Старт»</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз — дзвінок іде</span>
+    <div class="card">
+      <div><h1>Acme</h1><p class="sub">Технічна, Senior Rust Engineer · сьогодні 23:30</p></div>
+      <div class="tabs"><span class="on">Старт</span><span>Про співбесіду</span><span>Питання</span><span>Шпаргалка</span><span>Розмови</span><span>Тренування</span></div>
+      <div class="chk"><div><svg><use href="#check"/></svg>Розпізнавання мовлення</div><div><svg><use href="#check"/></svg>Мікрофон</div><div><svg><use href="#check"/></svg>Звук дзвінка</div></div>
+      <div class="go2"><span class="b primary big">Показати оверлей</span><span class="note">Оверлей уже слухає</span></div>
+    </div>
+    <span class="tag" style="margin-top:12px">Зараз — дзвінка немає</span>
+    <div class="card">
+      <div class="go2"><span class="b primary big"><svg><use href="#play"/></svg>Почати співбесіду</span><span class="note">Відкриє оверлей і почне слухати</span></div>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную — дзвінок іде</span>
+    <div class="card">
+      <div><h1>Acme</h1><p class="sub">Технічна, Senior Rust Engineer · сьогодні 23:30</p></div>
+      <div class="tabs"><span class="on">Старт</span><span>Про співбесіду</span><span>Питання</span><span>Шпаргалка</span><span>Розмови</span><span>Тренування</span></div>
+      <div class="chk"><div><svg><use href="#check"/></svg>Розпізнавання мовлення</div><div><svg><use href="#check"/></svg>Мікрофон</div><div><svg><use href="#check"/></svg>Звук дзвінка</div></div>
+      <div class="go2 callout" data-n="1"><span class="b primary big"><svg><use href="#play"/></svg>Повернутися до розмови</span><span class="note">Розмова триває · слухає · 12:36</span></div>
+    </div>
+    <span class="tag new" style="margin-top:12px">Пропоную — дзвінок іде, а це інша картка</span>
+    <div class="card">
+      <div class="go2 callout" data-n="2"><span class="b primary big"><svg><use href="#play"/></svg>Повернутися до розмови</span><span class="b">Перемкнути розмову на цю картку</span><span class="note">Зараз триває: Acme, Технічна</span></div>
+    </div>
+    <span class="tag new" style="margin-top:12px">Пропоную — дзвінка немає</span>
+    <div class="card">
+      <div class="go2 callout" data-n="3"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span><span class="note">Це вікно сховається, і програма одразу почне слухати</span></div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>«Повернутися до розмови»</b> замість «Показати оверлей», а стан береться з того, чи йде дзвінок, а не з того, чи програма зараз слухає. Тож на паузі картка більше не пропонує почати нову розмову поверх поточної.</li>
+    <li><b>Інша картка</b>: можна повернутися або перемкнути поточну розмову на цю картку, як і зараз.</li>
+    <li><b>«Почати розмову»</b> і для співбесід, і для зустрічей, замість «Почати співбесіду».</li>
+  </ol>
+</div>
+
+<!-- ============ 6. Широке вікно ============ -->
+<h2 class="s">6. Широке вікно</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="wide"><div class="side"><i class="on"></i><i></i><i></i><i></i><i></i></div><div class="area"><div class="colm" style="left:22px">колонка 640 px</div></div></div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="wide"><div class="side"><i class="on"></i><i></i><i></i><i></i><i></i></div><div class="area"><div class="colm" style="left:calc(50% - 210px)">колонка 640 px</div></div></div>
+  </div>
+  <ul class="notes">
+    <li><b>Колонка по центру</b> вільного місця на всіх звичайних сторінках (Головна, налаштування). Співбесіди й Розмови, що займають усю ширину, не змінюються.</li>
+  </ul>
+</div>
+</body>
+</html>

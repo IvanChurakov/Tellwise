@@ -655,6 +655,8 @@ export interface CallSummary {
 }
 export const finishCall = () => invoke<void>('finish_call')
 export const getCall = () => invoke<boolean>('get_call')
+/** Main window → the running call: shows the overlay and closes this window. */
+export const returnToCall = () => invoke<void>('return_to_call')
 export const getLastCall = () => invoke<CallSummary | null>('get_last_call')
 export const dismissLastCall = () => invoke<void>('dismiss_last_call')
 export const discardLastCall = () => invoke<void>('discard_last_call')

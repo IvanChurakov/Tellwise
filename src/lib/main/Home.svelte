@@ -5,10 +5,18 @@
   import { currentLang, t } from '../i18n/index.svelte'
   import Icon from '../Icon.svelte'
   import PageHead from './PageHead.svelte'
+  import { hk } from '../hotkeyStore.svelte'
+  import { duration } from '../overlay/pace'
   import {
     discardLastCall,
     dismissLastCall,
     exportCurrentSession,
+    finishCall,
+    getCall,
+    getSessionState,
+    onSessionState,
+    returnToCall,
+    type SessionState,
     getInterviews,
     getLastCall,
     getReadiness,
@@ -33,6 +41,7 @@
   import { formatWhen, groupInterviews } from './interviews'
   import { localStamp } from './history'
   import { span, title } from './sessionText'
+  import { badgeFor, leadOf } from './home'
 
   let {
     onCard,
@@ -57,8 +66,24 @@
   let last = $state<CallSummary | null>(null)
   let reminder = $state<ReminderDue | null>(null)
   let busy = $state(false)
+  /** A call runs: this window was opened mid-call (it closes when one starts). */
+  let call = $state(false)
+  let session = $state<SessionState | null>(null)
+  let activeId = $state<string | null>(null)
+  /** "Don't save" asks first: what it wipes cannot be brought back. */
+  let confirmDiscard = $state(false)
 
-  const now = $derived(new Date())
+  let now = $state(new Date())
+  // Every second during a call (its timer), otherwise twice a minute (the row badges).
+  $effect(() => {
+    const id = setInterval(() => (now = new Date()), call ? 1000 : 30_000)
+    return () => clearInterval(id)
+  })
+  const lead = $derived(leadOf({ call, reminder: !!reminder, ended: !!last }))
+  const liveCard = $derived(cards.find((c) => c.id === activeId) ?? null)
+  const listened = $derived(
+    session ? duration(session.listened_ms + (session.since_ms ? Math.max(0, now.getTime() - session.since_ms) : 0)) : '',
+  )
   const words = $derived({ yesterday: t('interview.yesterday'), today: t('interview.today'), tomorrow: t('interview.tomorrow') })
   const soon = $derived(
     groupInterviews(cards, now)
@@ -112,10 +137,13 @@
   }
 
   onMount(() => {
-    Promise.all([getReadiness(), getInterviews(), listSessions(), getLastCall(), takeReminder(), listAudioDevices()])
-      .then(([r, i, s, l, due, d]) => {
+    Promise.all([getReadiness(), getInterviews(), listSessions(), getLastCall(), takeReminder(), listAudioDevices(), getCall(), getSessionState()])
+      .then(([r, i, s, l, due, d, c, st]) => {
         readiness = r
         cards = i.interviews
+        activeId = i.active_id
+        call = c
+        session = st
         sessions = s
         last = l
         reminder = due
@@ -124,9 +152,17 @@
       .catch((e) => onError(String(e)))
     const off = [
       onReadiness((r) => (readiness = r)),
-      onInterviews((i) => (cards = i.interviews)),
+      onInterviews((i) => {
+        cards = i.interviews
+        activeId = i.active_id
+      }),
       onSessions(() => refreshSessions().catch(() => {})),
-      onCallEnded((s) => (last = s)),
+      onCallEnded((s) => {
+        last = s
+        call = false
+        confirmDiscard = false
+      }),
+      onSessionState((s) => (session = s)),
       onReminder((d) => (reminder = d)),
     ]
     return () => off.forEach((p) => p.then((f) => f()))
@@ -135,6 +171,18 @@
 
 <div class="home">
   <PageHead title={t('settings.home')} lede={dateLine} />
+
+  {#if call}
+    <section class="live" role="status">
+      <span class="dot" class:paused={session && !session.listening}></span>
+      <div class="grow">
+        <b>{t('home.live', { title: liveCard ? cardName(liveCard) : t('interview.no_card') })}</b>
+        <small>{session && !session.listening ? t('statusbar.paused') : t('home.listening')} · {listened}</small>
+      </div>
+      <button class="primary" disabled={busy} onclick={() => run(returnToCall)}><Icon name="play" size={12} />{t('home.return')}</button>
+      <button class="danger" disabled={busy} onclick={() => run(finishCall)}><Icon name="stop" size={11} />{t('topbar.finish')}</button>
+    </section>
+  {/if}
 
   {#if reminder}
     <section class="remind" role="status">
@@ -146,7 +194,9 @@
       {#if reminder.link}
         <button onclick={() => run(() => openCallLink(reminder!.link!))}><Icon name="link" size={12} />{t('home.open_call')}</button>
       {/if}
-      <button class="primary" disabled={busy} onclick={() => start(reminder!.id)}><Icon name="play" size={12} />{t('home.start')}</button>
+      {#if !call}
+        <button class:primary={lead === 'reminder'} disabled={busy} onclick={() => start(reminder!.id)}><Icon name="play" size={12} />{t('home.start_call')}</button>
+      {/if}
       <button class="x" title={t('common.close')} aria-label={t('common.close')} onclick={() => (reminder = null)}><Icon name="close" size={12} /></button>
     </section>
   {/if}
@@ -166,12 +216,19 @@
       </div>
       <p class="muted">{t('home.ended_hint')}</p>
       <div class="acts">
-        <button class="primary" disabled={busy} title={t('after.debrief_tip')} onclick={() => run(keepSession)}><Icon name="doc" size={13} />{t('after.debrief')}</button>
+        <button class:primary={lead === 'ended'} disabled={busy} title={t('after.debrief_tip')} onclick={() => run(keepSession)}><Icon name="doc" size={13} />{t('home.debrief')}</button>
         <button disabled={busy} title={t('after.export_tip')} onclick={() => run(async () => onInfo(t('export.saved', { path: await exportCurrentSession() })))}><Icon name="down" size={13} />{t('home.export')}</button>
         <button class="quiet" disabled={busy} onclick={() => run(copyTranscript)}>{t('home.copy')}</button>
         <span class="grow"></span>
-        <button class="quiet danger" disabled={busy} onclick={() => run(async () => { await discardLastCall(); last = null })}>{t('home.discard')}</button>
+        <button class="quiet danger" disabled={busy} aria-expanded={confirmDiscard} onclick={() => (confirmDiscard = !confirmDiscard)}>{t('home.discard')}</button>
       </div>
+      {#if confirmDiscard}
+        <div class="confirm" role="alert">
+          <span class="grow">{t('home.discard_q')}</span>
+          <button class="solid-danger" disabled={busy} onclick={() => run(async () => { await discardLastCall(); last = null; confirmDiscard = false })}>{t('home.discard_yes')}</button>
+          <button class="quiet" onclick={() => (confirmDiscard = false)}>{t('common.cancel')}</button>
+        </div>
+      {/if}
     </section>
   {/if}
 
@@ -192,16 +249,19 @@
     </div>
   {/if}
 
-  <section class="quick">
-    <div>
-      <h2>{t('home.quick')}</h2>
-      <p class="muted">{t('home.quick_hint')}</p>
-    </div>
-    <div class="go">
-      <button class="primary big" disabled={busy || readiness?.listen_ready === false} onclick={() => start(null)}><Icon name="play" size={14} />{t('home.start_call')}</button>
-      <kbd>Ctrl+Alt+Shift+V</kbd>
-    </div>
-  </section>
+  {#if !call}
+    <!-- Quiet while something more urgent leads: one green button per state. -->
+    <section class="quick" class:calm={lead !== 'quick'}>
+      <div>
+        <h2>{t('home.quick')}</h2>
+        <p class="muted">{t('home.quick_hint')}</p>
+      </div>
+      <div class="go">
+        <button class="big" class:primary={lead === 'quick'} disabled={busy || readiness?.listen_ready === false} onclick={() => start(null)}><Icon name="play" size={14} />{t('home.start_call')}</button>
+        {#if hk('toggle_pause')}<kbd>{hk('toggle_pause')}</kbd>{/if}
+      </div>
+    </section>
+  {/if}
 
   <section>
     <div class="head">
@@ -210,17 +270,23 @@
       <button class="link" onclick={() => onSection('interviews')}>{t('home.all_interviews')}<Icon name="chevronRight" size={11} /></button>
     </div>
     {#each soon as { card, today } (card.id)}
+      {@const badge = badgeFor(card.at, now, call && card.id === activeId)}
       <div class="item">
         {#if card.kind === 'meeting'}<span class="meet"><Icon name="users" size={13} /></span>{/if}
         <button class="what" onclick={() => onCard(card.id)}>
           <b>{cardName(card)}</b>
           {#if cardLine(card)}<small>{cardLine(card)}</small>{/if}
         </button>
+        {#if badge?.kind === 'live'}<span class="badge going">{t('home.badge_live')}</span>
+        {:else if badge?.kind === 'soon'}<span class="badge">{t('home.badge_soon', { n: badge.mins })}</span>
+        {:else if badge?.kind === 'now'}<span class="badge">{t('home.badge_now')}</span>{/if}
         <span class="when">{formatWhen(card.at, now, currentLang(), words)}</span>
-        {#if today}
-          <button class:primary={card.kind !== 'meeting'} disabled={busy} onclick={() => start(card.id)}><Icon name="play" size={12} />{t('home.start')}</button>
+        {#if badge?.kind === 'live'}
+          <!-- Its call runs: the block above returns to it. -->
+        {:else if today && !call}
+          <button disabled={busy} onclick={() => start(card.id)}><Icon name="play" size={12} />{t('home.start')}</button>
         {:else}
-          <button class="quiet" onclick={() => onCard(card.id)}>{t('home.prepare')}</button>
+          <button onclick={() => onCard(card.id)}>{t('home.prepare')}</button>
         {/if}
       </div>
     {:else}
@@ -244,6 +310,7 @@
           <span class="muted">{[formatWhen(localStamp(s.started_ms), now, currentLang(), words), span(s.ended_ms - s.started_ms)].join(' · ')}</span>
           <span class="grow"></span>
           <span class="pill">{s.conclusion ? t('home.debriefed') : t('hist.not_debriefed')}</span>
+          <span class="chev"><Icon name="chevronRight" size={12} /></span>
         </button>
       {/each}
     </section>
@@ -319,6 +386,11 @@
   button.danger {
     color: var(--danger-text);
   }
+  button.solid-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: #fff;
+  }
   button.big {
     padding: 9px 18px;
     font-size: 14px;
@@ -350,6 +422,10 @@
     border: 1px solid var(--accent);
     border-radius: var(--radius);
     background: var(--accent-soft);
+  }
+  .quick.calm {
+    border-color: var(--border);
+    background: var(--raised);
   }
   .quick > div:first-child {
     flex: 1;
@@ -404,8 +480,74 @@
     font: 12px var(--font-mono);
     color: var(--muted);
   }
+  .conv {
+    width: calc(100% + 16px);
+    margin: 0 -8px;
+    padding-inline: 8px;
+    cursor: pointer;
+  }
+  .conv:hover {
+    background: var(--hover);
+  }
   .conv:hover b {
     color: var(--accent);
+  }
+  .chev {
+    display: flex;
+    color: var(--faint);
+  }
+  .badge {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--warn);
+    color: var(--on-warn);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge.going {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+  .live b {
+    display: block;
+  }
+  .live small {
+    color: var(--muted);
+    font: 12px var(--font-mono);
+  }
+  .live .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .live .dot.paused {
+    background: var(--warn);
+    box-shadow: 0 0 0 4px var(--warn-bg);
+  }
+  .confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    font-size: 12.5px;
   }
   .pill {
     padding: 2px 8px;
@@ -461,5 +603,15 @@
   }
   .remind b {
     display: block;
+  }
+  /* A long call link stays on one line. */
+  .remind .grow {
+    min-width: 0;
+  }
+  .remind small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>
