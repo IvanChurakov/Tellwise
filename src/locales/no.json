@@ -228,7 +228,7 @@
   "whisper.err_download_cut": "Nedlastingen ble avbrutt: {e}",
   "whisper.err_corrupt": "Modellfilen er ødelagt (størrelse {received}, SHA-256 {digest}). Prøv igjen",
   "whisper.err_unknown_model": "Ukjent Whisper-modell: {id}",
-  "whisper.err_not_downloaded": "Whisper-modellen er ikke lastet ned. Åpne ⚙ → Talegjenkjenning → «Last ned».",
+  "whisper.err_not_downloaded": "Whisper-modellen er ikke lastet ned. Åpne Innstillinger → Lyd → «Last ned modellen».",
   "whisper.err_load": "Kunne ikke laste inn Whisper-modellen: {e}",
   "claude.err_unauthorized": "Ugyldig {service}-nøkkel",
   "claude.err_rate_limited": "Forespørselsgrensen hos {service} er nådd",
@@ -1079,5 +1079,5 @@
   "topbar.finish": "Avslutt",
   "topbar.finish_tip": "Avslutt samtalen: overlegget skjules og hovedvinduet kommer tilbake",
   "action.finish_call": "Avslutt samtalen",
-  "call.err_link": "Denne lenken kan ikke åpnes: bare https-adresser er tillatt."
+  "call.err_link": "Denne lenken kan ikke åpnes: bare https-lenker til Google Meet, Zoom, Teams, Webex, Whereby eller Jitsi."
 }

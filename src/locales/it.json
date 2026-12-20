@@ -228,7 +228,7 @@
   "whisper.err_download_cut": "Il download si è interrotto: {e}",
   "whisper.err_corrupt": "Il file del modello è danneggiato (dimensione {received}, SHA-256 {digest}); riprova",
   "whisper.err_unknown_model": "Modello Whisper sconosciuto: {id}",
-  "whisper.err_not_downloaded": "Il modello Whisper non è scaricato. Apri ⚙ → Riconoscimento vocale → «Scarica».",
+  "whisper.err_not_downloaded": "Il modello Whisper non è scaricato. Apri Impostazioni → Audio → «Scarica il modello».",
   "whisper.err_load": "Impossibile caricare il modello Whisper: {e}",
   "claude.err_unauthorized": "Chiave {service} non valida",
   "claude.err_rate_limited": "Limite di richieste {service} superato",
@@ -1079,5 +1079,5 @@
   "topbar.finish": "Termina",
   "topbar.finish_tip": "Termina la chiamata: l’overlay si nasconde e torna la finestra principale",
   "action.finish_call": "Termina la chiamata",
-  "call.err_link": "Questo link non si può aprire: sono ammessi solo indirizzi https."
+  "call.err_link": "Questo link non si può aprire: solo link https a Google Meet, Zoom, Teams, Webex, Whereby o Jitsi."
 }

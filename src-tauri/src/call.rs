@@ -126,18 +126,45 @@ pub fn take_reminder(app: AppHandle) -> Option<Due> {
     lock(&state(&app).reminder).take()
 }
 
-/// Only a plain https address goes to the browser (the call link from a card).
-fn openable(url: &str) -> bool {
-    url.starts_with("https://") && url.len() <= 2048 && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+/// The address to hand to the browser: an https link to a known call service, rebuilt from
+/// the parsed URL. Anything else (other hosts, IP addresses, credentials, ports, characters a
+/// shell could read specially) is refused.
+fn openable(url: &str) -> Option<String> {
+    let u = tauri::Url::parse(url).ok()?;
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() || u.port().is_some() {
+        return None;
+    }
+    let host = u.domain()?.to_ascii_lowercase();
+    if !crate::ics::CALL_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) {
+        return None;
+    }
+    let s = u.as_str().to_owned();
+    let plain = !s.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\' | '^' | ',' | '`'));
+    (s.len() <= 2048 && plain).then_some(s)
 }
 
-/// Opens a card's call link in the default browser.
+/// Opens a card's call link in the default browser (ShellExecute "open", no command line).
 #[tauri::command]
 pub fn open_call_link(url: String) -> Result<(), String> {
-    if !openable(&url) {
-        return Err(crate::i18n::t("call.err_link"));
-    }
-    std::process::Command::new("explorer").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let url = openable(&url).ok_or_else(|| crate::i18n::t("call.err_link"))?;
+    open_in_browser(&url)
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &str) -> Result<(), String> {
+    use windows::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        core::{HSTRING, PCWSTR, w},
+    };
+    // SAFETY: every string is NUL-terminated and outlives the call.
+    let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    // Values above 32 mean success.
+    if done.0 as isize > 32 { Ok(()) } else { Err(format!("ShellExecute: {}", done.0 as isize)) }
+}
+
+#[cfg(not(windows))]
+fn open_in_browser(_url: &str) -> Result<(), String> {
+    Err("not supported".into())
 }
 
 #[cfg(test)]
@@ -145,12 +172,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_plain_https_links_are_opened() {
-        assert!(openable("https://meet.google.com/abc-defg-hij"));
-        assert!(!openable("http://meet.google.com/abc"));
-        assert!(!openable("file:///C:/Windows/system32/calc.exe"));
-        assert!(!openable("https://a.com/x\" & calc"));
-        assert!(!openable("https://a.com/x y"));
+    fn only_https_links_to_call_services_are_opened() {
+        assert_eq!(openable("https://meet.google.com/abc-defg-hij").as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+        assert!(openable("https://us02web.zoom.us/j/123?pwd=x").is_some());
+        assert!(openable("http://meet.google.com/abc").is_none(), "https only");
+        assert!(openable("file:///C:/Windows/system32/calc.exe").is_none());
+        assert!(openable("https://evil.com/meet.google.com").is_none(), "the host decides, not the path");
+        assert!(openable("https://meet.google.com.evil.com/x").is_none());
+        assert!(openable("https://user:pw@meet.google.com/x").is_none());
+        assert!(openable("https://meet.google.com:8443/x").is_none());
+        assert!(openable("https://1.2.3.4/x").is_none());
+        assert!(openable("https://zoom.us/j/1,2").is_none(), "no characters a shell might read");
+        let rebuilt = openable("https://meet.google.com/a b\"c").unwrap_or_default();
+        assert!(!rebuilt.contains([' ', '"']), "{rebuilt}");
     }
 
     #[test]

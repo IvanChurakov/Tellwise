@@ -228,7 +228,7 @@
   "whisper.err_download_cut": "Обрив завантаження: {e}",
   "whisper.err_corrupt": "Файл моделі пошкоджений (розмір {received}, SHA-256 {digest}); спробуйте ще раз",
   "whisper.err_unknown_model": "Невідома модель Whisper: {id}",
-  "whisper.err_not_downloaded": "Модель Whisper не завантажена. Відкрийте ⚙ → Аудіо → «Завантажити».",
+  "whisper.err_not_downloaded": "Модель Whisper не завантажена. Відкрийте Налаштування → Аудіо → «Завантажити модель».",
   "whisper.err_load": "Не вдалося завантажити модель Whisper: {e}",
   "claude.err_unauthorized": "Невірний ключ {service}",
   "claude.err_rate_limited": "Перевищено ліміт запитів {service}",
@@ -1079,5 +1079,5 @@
   "topbar.finish": "Завершити",
   "topbar.finish_tip": "Завершити розмову: оверлей сховається, повернеться головне вікно",
   "action.finish_call": "Завершити розмову",
-  "call.err_link": "Це посилання не відкривається: дозволено лише адреси https."
+  "call.err_link": "Це посилання не відкривається: лише https-посилання на Google Meet, Zoom, Teams, Webex, Whereby чи Jitsi."
 }

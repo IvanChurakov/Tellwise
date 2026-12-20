@@ -228,7 +228,7 @@
   "whisper.err_download_cut": "The download was interrupted: {e}",
   "whisper.err_corrupt": "The model file is corrupted (size {received}, SHA-256 {digest}); try again",
   "whisper.err_unknown_model": "Unknown Whisper model: {id}",
-  "whisper.err_not_downloaded": "The Whisper model isn’t downloaded. Open ⚙ → Speech recognition → “Download”.",
+  "whisper.err_not_downloaded": "The Whisper model isn’t downloaded. Open Settings → Audio → “Download model”.",
   "whisper.err_load": "Couldn’t load the Whisper model: {e}",
   "claude.err_unauthorized": "Invalid {service} key",
   "claude.err_rate_limited": "{service} rate limit exceeded",
@@ -1079,5 +1079,5 @@
   "topbar.finish": "Finish",
   "topbar.finish_tip": "Finish the call: the overlay hides and the main window comes back",
   "action.finish_call": "Finish the call",
-  "call.err_link": "This link can’t be opened: only https addresses are allowed."
+  "call.err_link": "This link can’t be opened: only https links to Google Meet, Zoom, Teams, Webex, Whereby or Jitsi."
 }
