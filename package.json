@@ -1,6 +1,10 @@
 {
   "name": "tellwise",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IvanChurakov/tellwise.git"
+  },
   "private": true,
   "version": "0.2.0",
   "type": "module",

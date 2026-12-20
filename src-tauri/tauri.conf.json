@@ -51,6 +51,7 @@
     ],
     "createUpdaterArtifacts": true,
     "publisher": "Ivan Churakov",
+    "homepage": "https://github.com/IvanChurakov/tellwise",
     "copyright": "Copyright © 2026 Ivan Churakov",
     "category": "Productivity",
     "shortDescription": "Live transcription and quiet AI answers during calls",

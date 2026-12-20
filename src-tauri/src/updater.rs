@@ -9,8 +9,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::i18n;
 
-/// "owner/name" of the public repository that only holds releases. Set before the first release.
-pub const RELEASES: &str = "OWNER/tellwise-releases";
+/// "owner/name" of the public repository whose GitHub releases hold the installers and latest.json.
+pub const RELEASES: &str = "IvanChurakov/tellwise";
 pub const EVT_PROGRESS: &str = "update://progress";
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -89,6 +89,10 @@ mod tests {
     #[test]
     fn the_endpoint_is_the_latest_release_of_a_real_repository() {
         assert_eq!(endpoint("OWNER/tellwise-releases"), None, "not set yet");
+        assert_eq!(
+            endpoint(RELEASES).unwrap().as_str(),
+            "https://github.com/IvanChurakov/tellwise/releases/latest/download/latest.json"
+        );
         assert_eq!(
             endpoint("ivan/tellwise-releases").unwrap().as_str(),
             "https://github.com/ivan/tellwise-releases/releases/latest/download/latest.json"

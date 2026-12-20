@@ -4,7 +4,8 @@ version = "0.2.0"
 description = "Tellwise — live transcription and quiet AI answers during calls"
 authors = ["Ivan Churakov"]
 license = "MIT"
-repository = ""
+repository = "https://github.com/IvanChurakov/tellwise"
+homepage = "https://github.com/IvanChurakov/tellwise"
 edition = "2024"
 rust-version = "1.92"
 
