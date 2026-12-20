@@ -32,6 +32,7 @@
   import PageHead from './PageHead.svelte'
   import Transfer from './Transfer.svelte'
   import Updates from './Updates.svelte'
+  import Licenses from './Licenses.svelte'
   import QuestionBank from './QuestionBank.svelte'
   import Practice from './Practice.svelte'
   import type { PracticePlan } from './PracticeSetup.svelte'
@@ -53,6 +54,17 @@
   const tabFor = (s: string | null) => (s === 'keys' ? 'models' : s)
   const asked = tabFor(params.get('section'))
   let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
+  /** About → the list of bundled components. */
+  let licensesOpen = $state(false)
+  let mainEl = $state<HTMLElement>()
+  $effect(() => {
+    if (tab !== 'about') licensesOpen = false
+  })
+  // The list and the page it replaces each start at the top.
+  $effect(() => {
+    void licensesOpen
+    mainEl?.scrollTo(0, 0)
+  })
   /** False while "minimise" keeps the window hidden. */
   let visible = $state(true)
   let openStory = $state<string | null>(null)
@@ -151,7 +163,7 @@
     <button class="quit" onclick={() => run(requestQuit)}>{t('menu.quit')}</button>
   </nav>
 
-  <main class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history' || tab === 'bank'}>
+  <main bind:this={mainEl} class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history' || tab === 'bank'}>
     <Toasts />
 
     {#if tab === 'interviews'}
@@ -310,13 +322,16 @@
       {/if}
       <Transfer onError={toast} />
     {:else if tab === 'about'}
-      <PageHead title={t('settings.about')} lede={version ? `Tellwise · ${t('about.version', { version })}` : 'Tellwise'} />
-      <Updates version={version || '…'} onError={toast} />
-      <section class="about">
-        <h3>{t('about.privacy_title')}</h3>
-        <p>{t('about.privacy')}</p>
-        <p>{t('about.invisible')}</p>
-      </section>
+      {#if !licensesOpen}
+        <PageHead title={t('settings.about')} lede={version ? `Tellwise · ${t('about.version', { version })}` : 'Tellwise'} />
+        <Updates version={version || '…'} onError={toast} />
+        <section class="about">
+          <h3>{t('about.privacy_title')}</h3>
+          <p>{t('about.privacy')}</p>
+          <p>{t('about.invisible')}</p>
+        </section>
+      {/if}
+      <Licenses version={version || '0.0.0'} bind:open={licensesOpen} />
     {/if}
   </main>
 </div>

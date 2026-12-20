@@ -30,6 +30,7 @@
     follow: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="m17 14 3 3-3 3"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
     shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+    scale: '<path d="M12 3v18M5 21h14M7 7h10M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5c3 0 5.5 1.5 5.5 4.5"/>',
     flash: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',

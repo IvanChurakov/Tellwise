@@ -1,9 +1,11 @@
 {
   "name": "tellwise",
+  "license": "MIT",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "notices": "node scripts/notices.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

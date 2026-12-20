@@ -3,9 +3,10 @@
   Builds a signed release and prepares the files for the releases repository on GitHub.
 
 .DESCRIPTION
-  1. Signs the update with the private key (default: %USERPROFILE%\.tauri\interview-helper.key).
-  2. Builds the NSIS installer (tauri build).
-  3. Writes publish\v<version>\: the installer under a name without spaces and latest.json
+  1. Regenerates THIRD-PARTY-NOTICES.txt from the current dependencies.
+  2. Signs the update with the private key (default: %USERPROFILE%\.tauri\interview-helper.key).
+  3. Builds the NSIS installer (tauri build).
+  4. Writes publish\v<version>\: the installer under a name without spaces and latest.json
      with its signature and download address.
   Upload both files to a GitHub release tagged v<version> in the repository named in
   src-tauri\src\updater.rs (RELEASES). Nothing is uploaded by this script.
@@ -33,6 +34,9 @@ $env:TAURI_SIGNING_PRIVATE_KEY = $Key
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
 Push-Location $root
 try {
+  # The notices ship inside the app, so they must describe exactly this build.
+  node scripts/notices.mjs
+  if ($LASTEXITCODE -ne 0) { throw "notices failed ($LASTEXITCODE)" }
   npx tauri build
   if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
 } finally {
