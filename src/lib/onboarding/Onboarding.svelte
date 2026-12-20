@@ -39,6 +39,7 @@
     type WhisperModelInfo,
   } from '../ipc'
   import WindowTitleBar from '../WindowTitleBar.svelte'
+  import Icon from '../Icon.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
 
   const STEPS = 5
@@ -187,35 +188,47 @@
     <main>
       {#if step === 1}
         <h1>{t('wiz.welcome_title')}</h1>
-        <p class="lead">{t('wiz.welcome_text')}</p>
-        {#if language}
-          <label class="field">
-            <span class="label">{t('menu.language')}</span>
+        <!-- What it gives, then what it takes: before any key field. -->
+        <ul class="gets">
+          <li><span class="ic"><Icon name="mic" size={14} /></span><div><b>{t('wiz.get_transcript')}</b><small>{t('wiz.get_transcript_text')}</small></div></li>
+          <li><span class="ic"><Icon name="spark" size={14} /></span><div><b>{t('wiz.get_answers')}</b><small>{t('wiz.get_answers_text')}</small></div></li>
+          <li><span class="ic"><Icon name="shield" size={14} /></span><div><b>{t('wiz.get_hidden')}</b><small>{t('wiz.get_hidden_text')}</small></div></li>
+        </ul>
+        <div class="need">
+          <h3>{t('wiz.need_title')}</h3>
+          <div><span>1</span><span>{t('wiz.need_stt')}</span></div>
+          <div><span>2</span><span>{t('wiz.need_answers')}</span></div>
+        </div>
+        <!-- Both follow the system until changed; a change is saved at once. -->
+        <div class="small">
+          {#if language}
+            <label>
+              <span>{t('menu.language')}</span>
+              <select
+                value={language.choice}
+                onchange={(e) => {
+                  const choice = e.currentTarget.value
+                  run(async () => (language = await setLanguage(choice)))
+                }}>
+                <option value="system">{t('language.system')}</option>
+                {#each language.available as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          <label>
+            <span>{t('menu.theme')}</span>
             <select
-              value={language.choice}
+              value={theme}
               onchange={(e) => {
-                const choice = e.currentTarget.value
-                run(async () => (language = await setLanguage(choice)))
-              }}>
-              <option value="system">{t('language.system')}</option>
-              {#each language.available as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
-            </select>
-          </label>
-        {/if}
-        <div class="field">
-          <span class="label">{t('menu.theme')}</span>
-          <div class="seg3" role="radiogroup" aria-label={t('menu.theme')}>
-            {#each ['system', 'light', 'dark'] as const as id (id)}
-              <button
-                role="radio"
-                aria-checked={theme === id}
-                class:selected={theme === id}
-                onclick={() => run(async () => {
+                const id = e.currentTarget.value as typeof theme
+                run(async () => {
                   await setTheme(id)
                   theme = id
-                })}>{t(`theme.${id}`)}</button>
-            {/each}
-          </div>
+                })
+              }}>
+              {#each ['system', 'light', 'dark'] as const as id (id)}<option value={id}>{t(`theme.${id}`)}</option>{/each}
+            </select>
+          </label>
         </div>
       {:else if step === 2}
         <h1>{t('wiz.stt_title')}</h1>
@@ -302,13 +315,18 @@
         {@render keyField('google', t('wiz.google_key'), 'aistudio.google.com/apikey')}
         <p class="hint">{t('keys.google_free')} {t('keys.google_region')}</p>
       {:else}
-        <h1>{t('wiz.done_title')}</h1>
+        <h1>{readiness?.listen_ready && readiness?.answer_model ? t('wiz.done_title') : t('wiz.almost_title')}</h1>
+        <!-- What is missing leads back to its step. -->
         <ul class="checks">
           <li class:good={readiness?.listen_ready}>
-            <span>{t('wiz.check_stt')}</span><span>{readiness?.listen_ready ? t('wiz.ok') : t('wiz.missing')}</span>
+            <span class="what">{t('wiz.check_stt')}{#if !readiness?.listen_ready}<small>{t('home.need_stt_why')}</small>{/if}</span>
+            {#if readiness?.listen_ready}<span>{t('wiz.ok')}</span>
+            {:else}<button onclick={() => (step = 2)}>{readiness?.provider === 'whisper' ? t('home.download_model') : t('home.add_key')}</button>{/if}
           </li>
           <li class:good={readiness?.answer_model}>
-            <span>{t('wiz.check_claude')}</span><span>{readiness?.answer_model ? t('wiz.ok') : t('wiz.missing')}</span>
+            <span class="what">{t('wiz.check_claude')}{#if !readiness?.answer_model}<small>{t('wiz.answers_missing')}</small>{/if}</span>
+            {#if readiness?.answer_model}<span>{t('wiz.ok')}</span>
+            {:else}<button onclick={() => (step = 4)}>{t('home.add_key')}</button>{/if}
           </li>
         </ul>
         <h2>{t('wiz.hotkeys_title')}</h2>
@@ -336,7 +354,7 @@
       <span class="spacer"></span>
       {#if step > 1}<button onclick={() => (step -= 1)}>{t('wiz.back')}</button>{/if}
       {#if step < STEPS}
-        <button class="primary" onclick={() => (step += 1)}>{t('wiz.next')}</button>
+        <button class="primary" onclick={() => (step += 1)}>{step === 1 ? t('wiz.start') : t('wiz.next')}</button>
       {:else}
         <button class="primary" onclick={finish}>{t('wiz.finish')}</button>
       {/if}
@@ -469,12 +487,81 @@
     color: var(--muted);
     text-decoration: underline;
   }
-  .seg3 {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
+  .gets {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
-  .seg3 button.selected,
+  .gets li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .gets .ic {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .gets b {
+    display: block;
+    font-weight: 600;
+  }
+  .gets small,
+  .need div {
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .need {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+  .need h3 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .need div {
+    display: flex;
+    gap: 8px;
+  }
+  .need div span:first-child {
+    flex: none;
+    color: var(--accent);
+  }
+  .small {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: auto;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .small label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .small select {
+    width: auto;
+    padding: 3px 6px;
+    font-size: 12px;
+  }
   .card.selected {
     border-color: var(--accent);
     background: var(--accent-soft);
@@ -562,6 +649,18 @@
     border-radius: var(--radius);
     background: var(--warn-bg);
     color: var(--warn);
+  }
+  .checks li {
+    align-items: center;
+    gap: 10px;
+  }
+  .checks .what {
+    display: flex;
+    flex-direction: column;
+  }
+  .checks small {
+    color: var(--muted);
+    font-size: 12px;
   }
   .checks li.good {
     background: var(--accent-soft);

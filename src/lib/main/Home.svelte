@@ -41,7 +41,7 @@
   import { formatWhen, groupInterviews } from './interviews'
   import { localStamp } from './history'
   import { span, title } from './sessionText'
-  import { badgeFor, leadOf } from './home'
+  import { badgeFor, blocks, leadOf, needsOf, type Need } from './home'
 
   let {
     onCard,
@@ -79,7 +79,21 @@
     const id = setInterval(() => (now = new Date()), call ? 1000 : 30_000)
     return () => clearInterval(id)
   })
-  const lead = $derived(leadOf({ call, reminder: !!reminder, ended: !!last }))
+  /** What is missing; only recognition stops a call from starting. */
+  const needs = $derived(readiness ? needsOf(readiness, devices) : [])
+  const blocked = $derived(needs.some(blocks))
+  /** Only the answer key is missing: a quiet line, the transcript works without it. */
+  const onlyAnswers = $derived(needs.length === 1 && needs[0] === 'answers')
+  const lead = $derived(leadOf({ call, setup: blocked, reminder: !!reminder, ended: !!last }))
+
+  const needText: Record<Need, { title: string; why: string; action: string; section: 'models' | 'audio' }> = $derived({
+    stt_deepgram: { title: t('home.need_deepgram'), why: t('home.need_stt_why'), action: t('home.add_key'), section: 'models' },
+    stt_google: { title: t('home.need_google'), why: t('home.need_stt_why'), action: t('home.add_key'), section: 'models' },
+    stt_whisper: { title: t('home.need_whisper'), why: t('home.need_stt_why'), action: t('home.download_model'), section: 'audio' },
+    mic: { title: t('home.need_mic'), why: t('home.need_mic_why'), action: t('home.check_audio'), section: 'audio' },
+    call_audio: { title: t('home.need_call'), why: t('home.need_call_why'), action: t('home.check_audio'), section: 'audio' },
+    answers: { title: t('home.need_answers'), why: t('home.need_answers_why'), action: t('home.add_key'), section: 'models' },
+  })
   const liveCard = $derived(cards.find((c) => c.id === activeId) ?? null)
   const listened = $derived(
     session ? duration(session.listened_ms + (session.since_ms ? Math.max(0, now.getTime() - session.since_ms) : 0)) : '',
@@ -169,6 +183,46 @@
   })
 </script>
 
+{#snippet ready()}
+  {#if readiness && needs.length && !onlyAnswers}
+    <!-- Only what is missing, each with a way straight to it. Recognition first: without it nothing starts. -->
+    <section class="setup">
+      <h2>{t('home.setup_title')}</h2>
+      {#each needs as n, i (n)}
+        <div class="need">
+          <Icon name={n === 'mic' || n === 'call_audio' ? 'mic' : 'key'} size={14} />
+          <div class="grow">
+            <b>{needText[n].title}</b>
+            <small>{needText[n].why}</small>
+          </div>
+          <button class:primary={i === 0 && blocked} onclick={() => onSection(needText[n].section)}>{needText[n].action}</button>
+        </div>
+      {/each}
+    </section>
+  {:else if readiness && onlyAnswers}
+    <div class="soft" role="status">
+      <Icon name="warn" size={13} />
+      <span class="grow">{t('home.no_answers_row')}</span>
+      <button onclick={() => onSection('models')}>{t('home.add_key')}</button>
+    </div>
+  {:else if readiness}
+  <div class="ready">
+    <span class:ok={readiness.listen_ready} class:bad={!readiness.listen_ready}>
+      <Icon name={readiness.listen_ready ? 'check' : 'warn'} size={12} />{t('home.ready_stt', { engine })}
+    </span>
+    {#if devices}
+      <span class:ok={devices.mic} class:bad={!devices.mic}><Icon name={devices.mic ? 'check' : 'warn'} size={12} />{t('preflight.mic')}</span>
+      <span class:ok={devices.call} class:bad={!devices.call}><Icon name={devices.call ? 'check' : 'warn'} size={12} />{t('preflight.call')}</span>
+    {/if}
+    <span class:ok={!!readiness.answer_model} class:bad={!readiness.answer_model}>
+      <Icon name={readiness.answer_model ? 'check' : 'warn'} size={12} />{readiness.answer_model ? t('home.ready_answers', { model: readiness.answer_model }) : t('home.no_answers')}
+    </span>
+    <span class="grow"></span>
+    <button class="link" onclick={() => onSection(readiness?.listen_ready && readiness.answer_model ? 'audio' : 'models')}>{t('home.setup')}</button>
+  </div>
+  {/if}
+{/snippet}
+
 <div class="home">
   <PageHead title={t('settings.home')} lede={dateLine} />
 
@@ -184,6 +238,8 @@
     </section>
   {/if}
 
+  {#if blocked}{@render ready()}{/if}
+
   {#if reminder}
     <section class="remind" role="status">
       <Icon name="cal" size={15} />
@@ -195,7 +251,7 @@
         <button onclick={() => run(() => openCallLink(reminder!.link!))}><Icon name="link" size={12} />{t('home.open_call')}</button>
       {/if}
       {#if !call}
-        <button class:primary={lead === 'reminder'} disabled={busy} onclick={() => start(reminder!.id)}><Icon name="play" size={12} />{t('home.start_call')}</button>
+        <button class:primary={lead === 'reminder'} disabled={busy || blocked} onclick={() => start(reminder!.id)}><Icon name="play" size={12} />{t('home.start_call')}</button>
       {/if}
       <button class="x" title={t('common.close')} aria-label={t('common.close')} onclick={() => (reminder = null)}><Icon name="close" size={12} /></button>
     </section>
@@ -232,29 +288,14 @@
     </section>
   {/if}
 
-  {#if readiness}
-    <div class="ready">
-      <span class:ok={readiness.listen_ready} class:bad={!readiness.listen_ready}>
-        <Icon name={readiness.listen_ready ? 'check' : 'warn'} size={12} />{t('home.ready_stt', { engine })}
-      </span>
-      {#if devices}
-        <span class:ok={devices.mic} class:bad={!devices.mic}><Icon name={devices.mic ? 'check' : 'warn'} size={12} />{t('preflight.mic')}</span>
-        <span class:ok={devices.call} class:bad={!devices.call}><Icon name={devices.call ? 'check' : 'warn'} size={12} />{t('preflight.call')}</span>
-      {/if}
-      <span class:ok={!!readiness.answer_model} class:bad={!readiness.answer_model}>
-        <Icon name={readiness.answer_model ? 'check' : 'warn'} size={12} />{readiness.answer_model ? t('home.ready_answers', { model: readiness.answer_model }) : t('home.no_answers')}
-      </span>
-      <span class="grow"></span>
-      <button class="link" onclick={() => onSection(readiness?.listen_ready && readiness.answer_model ? 'audio' : 'models')}>{t('home.setup')}</button>
-    </div>
-  {/if}
+  {#if !blocked}{@render ready()}{/if}
 
   {#if !call}
     <!-- Quiet while something more urgent leads: one green button per state. -->
     <section class="quick" class:calm={lead !== 'quick'}>
       <div>
         <h2>{t('home.quick')}</h2>
-        <p class="muted">{t('home.quick_hint')}</p>
+        <p class="muted">{blocked ? t('home.quick_blocked') : t('home.quick_hint')}</p>
       </div>
       <div class="go">
         <button class="big" class:primary={lead === 'quick'} disabled={busy || readiness?.listen_ready === false} onclick={() => start(null)}><Icon name="play" size={14} />{t('home.start_call')}</button>
@@ -588,6 +629,52 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+  .setup {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    border: 1px solid var(--warn);
+    border-radius: var(--radius);
+    background: var(--warn-bg);
+  }
+  .setup h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+  }
+  .need {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    border-top: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
+  }
+  .need:first-of-type {
+    border-top: none;
+  }
+  .need > :global(svg) {
+    flex: none;
+    color: var(--warn);
+  }
+  .need b {
+    display: block;
+  }
+  .need small {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .soft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    border-radius: var(--radius);
+    font-size: 12.5px;
+  }
+  .soft > :global(svg) {
+    flex: none;
+    color: var(--warn);
   }
   .remind {
     display: flex;

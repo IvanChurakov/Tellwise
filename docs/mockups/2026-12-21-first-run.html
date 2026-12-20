@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Tellwise: перший запуск і порожні стани (спринт 3)</title>
+<style>
+@font-face{font-family:'IBM Plex Sans';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-400-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:500;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-500-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-600-normal.woff2)}
+@font-face{font-family:'IBM Plex Sans';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2);unicode-range:U+0000-00FF}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;src:url(../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2);unicode-range:U+0000-00FF}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url(../../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2)}
+:root{
+  --page:#050706;--panel:#0b0e0c;--raised:#121613;--border:rgba(255,255,255,.11);--divider:rgba(255,255,255,.08);
+  --hover:rgba(255,255,255,.06);--field:rgba(255,255,255,.04);--text:#dde5df;--muted:#a3aea6;--faint:#7f8b83;
+  --accent:#4ade80;--accent-soft:rgba(74,222,128,.14);--on-accent:#06110a;--them:#4ade80;
+  --warn:#fbbf24;--warn-bg:rgba(251,191,36,.12);--danger-text:#f87171;
+  --mono:'IBM Plex Mono',Consolas,monospace;--r:3px;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px 64px;background:var(--page);color:var(--text);font:13px/1.55 'IBM Plex Sans','Segoe UI',sans-serif}
+h1.t{font-size:22px;margin:0 0 6px}
+h2.s{font-size:17px;margin:44px 0 6px}
+.lead{color:var(--muted);max-width:980px;margin:0 0 8px;font-size:14px}
+.row{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin-top:16px}
+.col{display:flex;flex-direction:column;gap:8px}
+.tag{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.tag.new{color:var(--accent)}
+.notes{max-width:440px;color:var(--muted);font-size:13px;margin:0;padding-left:18px}
+.notes li{margin-bottom:6px}.notes b{color:var(--text);font-weight:500}
+.grow{flex:1}.muted{color:var(--muted)}
+.b{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--hover);color:var(--text);font-size:12.5px;white-space:nowrap}
+.b.primary{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.b.link{border-color:transparent;background:none;color:var(--accent);padding:2px 4px}
+.b.big{padding:9px 18px;font-size:14px}
+.b.off{opacity:.5}
+.b svg{width:12px;height:12px}
+kbd{font:11px var(--mono);color:var(--faint)}
+.callout{position:relative}
+.callout::after{content:attr(data-n);position:absolute;top:-9px;right:-9px;width:18px;height:18px;border-radius:50%;background:#60a5fa;color:#03101f;font:600 11px/18px 'IBM Plex Sans';text-align:center}
+
+/* onboarding window */
+.wiz{width:640px;height:520px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+.wiz .bar{display:flex;align-items:center;justify-content:space-between;padding:12px 24px 0;font:11px var(--mono);color:var(--faint)}
+.dots{display:flex;gap:4px}.dots i{width:22px;height:3px;border-radius:2px;background:var(--hover)}.dots i.on{background:var(--accent)}
+.wiz main{flex:1;padding:16px 24px;display:flex;flex-direction:column;gap:14px}
+.wiz h1{font-size:20px;margin:0}
+.wiz p{margin:0;color:var(--muted)}
+.wiz footer{display:flex;align-items:center;gap:8px;padding:12px 24px;border-top:1px solid var(--divider)}
+.wiz footer .skip{color:var(--muted);text-decoration:underline;font-size:12.5px}
+.field{display:flex;flex-direction:column;gap:4px}.field .l{font-size:12px;color:var(--muted)}
+.sel{display:flex;justify-content:space-between;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--field);font-size:12.5px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.seg span{padding:6px;text-align:center;border:1px solid var(--border);border-radius:var(--r);font-size:12.5px}.seg .on{border-color:var(--accent);background:var(--accent-soft)}
+.gets{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.gets li{display:flex;gap:10px;align-items:flex-start}
+.gets .ic{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--accent-soft);color:var(--accent)}
+.gets .ic svg{width:14px;height:14px}
+.gets b{display:block;font-weight:600}.gets small{color:var(--muted);font-size:12.5px}
+.need{padding:12px 14px;border:1px solid var(--border);border-radius:var(--r);background:var(--raised);display:flex;flex-direction:column;gap:6px}
+.need h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.need div{display:flex;gap:8px;font-size:12.5px}.need div span:first-child{color:var(--accent);flex:none}
+.small{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted);margin-top:auto}
+.small .sel{padding:3px 8px;font-size:12px;gap:8px}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.checks li{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r)}
+.checks li.good{border-color:rgba(74,222,128,.35)}
+.checks li.bad{border-color:rgba(251,191,36,.45);background:var(--warn-bg)}
+.checks .st{font-size:12px}.good .st{color:var(--accent)}.bad .st{color:var(--warn)}
+
+/* home */
+.win{width:600px;padding:18px 22px 22px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:flex;flex-direction:column;gap:16px}
+.ph h1{font-size:20px;margin:0}.ph p{margin:0;color:var(--muted);font-size:12.5px}
+.ready{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);align-items:center}
+.ready span{display:inline-flex;align-items:center;gap:5px}.ready svg{width:12px;height:12px;color:var(--them)}
+.ready .w{color:var(--warn)}.ready .w svg{color:var(--warn)}
+.quick{display:flex;align-items:center;gap:20px;padding:18px 20px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent-soft)}
+.quick.calm{border-color:var(--border);background:var(--raised)}
+.quick h2{margin:0 0 4px;font-size:17px}.quick p{margin:0;font-size:12.5px;color:var(--muted)}
+.quick .go{display:flex;flex-direction:column;align-items:center;gap:6px}
+.setup{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border:1px solid var(--warn);border-radius:var(--r);background:var(--warn-bg)}
+.setup h2{margin:0 0 6px;font-size:15px}
+.setup .it{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid rgba(251,191,36,.2)}
+.setup .it:first-of-type{border-top:none}
+.setup .it svg{width:14px;height:14px;color:var(--warn);flex:none}
+.setup .it b{display:block;font-weight:600}.setup .it small{color:var(--muted);font-size:12px}
+.soft{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid rgba(251,191,36,.4);border-radius:var(--r);font-size:12.5px}
+.soft svg{width:13px;height:13px;color:var(--warn);flex:none}
+.head{display:flex;align-items:center}
+h3.h{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.empty{display:flex;align-items:center;gap:12px;padding:10px 0}
+
+/* empty page */
+.page{width:600px;height:300px;border:1px solid var(--border);border-radius:8px;background:var(--panel);display:grid;place-items:center}
+.page>div{max-width:360px;display:flex;flex-direction:column;gap:10px}
+.page h1{font-size:20px;margin:0}.page p{margin:0;color:var(--muted)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11 12l9-9M17 6l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</defs></svg>
+
+<h1 class="t">Перший запуск і порожні стани — спринт 3</h1>
+<p class="lead">Мета: новачок за 5 хвилин доходить до першої відповіді і ніде не застрягає. Порожні «Співбесіди», вимкнене збереження розмов і банер про ключ в оверлеї вже мають зрозумілу дію — їх не чіпаємо. Змінюємо перший і останній кроки онбордингу, рядок готовності на Головній і порожні «Розмови».</p>
+
+<!-- 1 -->
+<h2 class="s">1. Онбординг, крок 1</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="wiz">
+      <div class="bar"><span>Крок 1 з 5</span><span class="dots"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
+      <main><h1>Вітаємо в Tellwise</h1>
+        <p>Програма слухає ваш мікрофон і звук дзвінка, показує живий транскрипт і підказує відповіді від ШІ у невеликому вікні поверх усіх програм. Її ніде не видно: ні на панелі задач, ні в Alt+Tab, ні в треї. Налаштуймо все за кілька хвилин.</p>
+        <div class="field"><span class="l">Мова інтерфейсу</span><span class="sel">Системна <span>▾</span></span></div>
+        <div class="field"><span class="l">Тема</span><div class="seg"><span class="on">Системна</span><span>Світла</span><span>Темна</span></div></div>
+      </main>
+      <footer><span class="skip">Пропустити налаштування</span><span class="grow"></span><span class="b primary">Далі</span></footer>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="wiz">
+      <div class="bar"><span>Крок 1 з 5</span><span class="dots"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
+      <main><h1>Вітаємо в Tellwise</h1>
+        <ul class="gets callout" data-n="1">
+          <li><span class="ic"><svg><use href="#mic"/></svg></span><div><b>Живий транскрипт дзвінка</b><small>Ваш мікрофон і голос співрозмовника — текстом, поки ви говорите.</small></div></li>
+          <li><span class="ic"><svg><use href="#spark"/></svg></span><div><b>Підказки відповідей від ШІ</b><small>Щойно прозвучало питання — коротка відповідь у вікні поверх усіх програм.</small></div></li>
+          <li><span class="ic"><svg><use href="#shield"/></svg></span><div><b>Не видно на демонстрації екрана</b><small>Ні на панелі задач, ні в Alt+Tab, ні в треї.</small></div></li>
+        </ul>
+        <div class="need callout" data-n="2"><h3>Знадобиться · ≈ 5 хвилин</h3>
+          <div><span>1</span><span>Розпізнавання мовлення: ключ Deepgram чи Google — або Whisper прямо на цьому комп’ютері, без ключа.</span></div>
+          <div><span>2</span><span>Для відповідей: ключ Anthropic (Claude) або Google (Gemini). Без нього працюватиме лише транскрипт.</span></div>
+        </div>
+        <div class="small callout" data-n="3"><span>Мова</span><span class="sel">Українська (системна) ▾</span><span>Тема</span><span class="sel">Системна ▾</span></div>
+      </main>
+      <footer><span class="skip">Пропустити налаштування</span><span class="grow"></span><span class="b primary">Почнімо</span></footer>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>Що ви отримаєте</b> — три рядки замість абзацу.</li>
+    <li><b>Що знадобиться і скільки часу</b> — до того, як людина побачить поле для ключа. Обидва ключі пояснено чесно: без ключа відповідей працює лише транскрипт.</li>
+    <li><b>Мова й тема — дрібним рядком внизу.</b> За замовчуванням як у системі; вибір і далі зберігається одразу.</li>
+  </ol>
+</div>
+
+<!-- 2 -->
+<h2 class="s">2. Онбординг, останній крок, коли ключа немає</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="wiz" style="height:330px">
+      <div class="bar"><span>Крок 5 з 5</span><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></div>
+      <main><h1>Усе готово</h1>
+        <ul class="checks"><li class="good"><span class="grow">Розпізнавання мови</span><span class="st">готово</span></li><li><span class="grow">Відповіді</span><span class="st muted">не налаштовано</span></li></ul>
+        <p>Гарячі клавіші…</p>
+      </main>
+      <footer><span class="grow"></span><span class="b">Назад</span><span class="b primary">Готово</span></footer>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="wiz" style="height:330px">
+      <div class="bar"><span>Крок 5 з 5</span><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></div>
+      <main><h1 class="callout" data-n="1" style="align-self:flex-start">Майже готово</h1>
+        <ul class="checks"><li class="good"><span class="grow">Розпізнавання мови</span><span class="st">готово</span></li><li class="bad callout" data-n="2"><span class="grow">Відповіді<br><small class="muted">Без ключа буде лише транскрипт.</small></span><span class="b">Додати ключ</span></li></ul>
+        <p>Гарячі клавіші…</p>
+      </main>
+      <footer><span class="grow"></span><span class="b">Назад</span><span class="b primary">Готово</span></footer>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>«Майже готово»</b>, коли чогось бракує; «Усе готово» — лише коли все є.</li>
+    <li>Біля пункту, якого бракує, — <b>«Додати ключ»</b>: повертає на потрібний крок. Пропущене розпізнавання позначено так само.</li>
+  </ol>
+</div>
+
+<!-- 3 -->
+<h2 class="s">3. Головна, коли нема ключа розпізнавання</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="win">
+      <div class="ph"><h1>Головна</h1><p>понеділок, 21 грудня</p></div>
+      <div class="ready"><span class="w"><svg><use href="#warn"/></svg>Розпізнавання: Deepgram</span><span><svg><use href="#check"/></svg>Мікрофон</span><span><svg><use href="#check"/></svg>Звук дзвінка</span><span class="w"><svg><use href="#warn"/></svg>Відповіді: немає ключа</span><span class="b link">Налаштувати</span></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p>Без картки, з поточним стилем відповіді…</p></div><div class="go"><span class="b primary big off"><svg><use href="#play"/></svg>Почати розмову</span><kbd>Ctrl+Alt+Shift+V</kbd></div></div>
+      <div><div class="head"><h3 class="h">Сьогодні й найближчі</h3></div><div class="empty"><span class="muted">Найближчих співбесід і зустрічей немає.</span><span class="b">+ Нова співбесіда</span></div></div>
+    </div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="ph"><h1>Головна</h1><p>понеділок, 21 грудня</p></div>
+      <div class="setup callout" data-n="1"><h2>Що потрібно, щоб почати</h2>
+        <div class="it"><svg><use href="#key"/></svg><div class="grow"><b>Ключ розпізнавання Deepgram</b><small>Без нього програма не чує дзвінок.</small></div><span class="b primary">Додати ключ</span></div>
+        <div class="it"><svg><use href="#key"/></svg><div class="grow"><b>Ключ для відповідей</b><small>Anthropic або Google. Без нього — лише транскрипт.</small></div><span class="b">Додати ключ</span></div>
+      </div>
+      <div class="quick calm callout" data-n="2"><div class="grow"><h2>Швидкий старт</h2><p>Стане доступним, щойно буде ключ розпізнавання.</p></div><div class="go"><span class="b big off"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+      <div><div class="head"><h3 class="h">Сьогодні й найближчі</h3></div><div class="empty"><span class="muted">Найближчих співбесід і зустрічей немає.</span><span class="b">+ Нова співбесіда</span></div></div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li><b>Блок «Що потрібно, щоб почати»</b> замість рядка з галочками, лише з тим, чого бракує. Кожен пункт каже, навіщо він, і веде прямо до поля ключа. Зелена — перший пункт, без якого програма не працює. Так само: «Мікрофон не знайдено → Перевірити звук».</li>
+    <li><b>Швидкий старт пояснює</b>, чому його кнопка вимкнена.</li>
+  </ol>
+</div>
+
+<!-- 4 -->
+<h2 class="s">4. Головна, коли бракує лише ключа відповідей</h2>
+<div class="row">
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="win">
+      <div class="soft callout" data-n="1"><svg><use href="#warn"/></svg><span class="grow">Немає ключа для відповідей: працюватиме лише транскрипт.</span><span class="b">Додати ключ</span></div>
+      <div class="quick"><div class="grow"><h2>Швидкий старт</h2><p>Без картки, з поточним стилем відповіді…</p></div><div class="go"><span class="b primary big"><svg><use href="#play"/></svg>Почати розмову</span><kbd>Ctrl+Alt+Shift+V</kbd></div></div>
+    </div>
+  </div>
+  <ol class="notes">
+    <li>Транскрипт працює, тож почати можна: <b>один тихий рядок</b> над швидким стартом, а зелена кнопка лишається «Почати розмову». Коли все налаштовано — звичний рядок із галочками.</li>
+  </ol>
+</div>
+
+<!-- 5 -->
+<h2 class="s">5. Порожні «Розмови» (збереження увімкнено)</h2>
+<div class="row">
+  <div class="col"><span class="tag">Зараз</span>
+    <div class="page"><div><h1>Тут будуть ваші розмови</h1><p>Після першої співбесіди ви побачите транскрипт, розбір і чернетку листа-подяки.</p></div></div>
+  </div>
+  <div class="col"><span class="tag new">Пропоную</span>
+    <div class="page"><div><h1>Тут будуть ваші розмови</h1><p>Після першої розмови ви побачите транскрипт, розбір і чернетку листа-подяки. Зберігаються лише на цьому комп’ютері.</p><span class="b callout" data-n="1" style="align-self:flex-start"><svg><use href="#play"/></svg>Почати розмову</span></div></div>
+  </div>
+  <ol class="notes">
+    <li><b>Одна дія</b>: «Почати розмову» (той самий швидкий старт, що й на Головній). У тексті — «розмови», бо це й зустрічі, і що все лишається на комп’ютері.</li>
+  </ol>
+</div>
+</body>
+</html>

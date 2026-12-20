@@ -6,6 +6,7 @@
     listSessions,
     onSessions,
     searchSessions,
+    startInterview,
     type SessionHit,
     type SessionSummary,
   } from '../ipc'
@@ -97,6 +98,9 @@
     {#if saving}
       <h1>{t('hist.empty_title')}</h1>
       <p>{t('hist.empty_text')}</p>
+      <!-- The same quick start as on Home: this window hides and the overlay listens. -->
+      <button class="start" onclick={() => startInterview(null, true).catch((e) => onError(String(e)))}
+        ><Icon name="play" size={12} />{t('home.start_call')}</button>
     {:else}
       <h1>{t('hist.off_title')}</h1>
       <p>{t('hist.off_text')}</p>
@@ -317,5 +321,21 @@
   }
   .primary:hover {
     filter: brightness(1.08);
+  }
+  .start {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--hover);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .start:hover {
+    border-color: var(--accent);
   }
 </style>
