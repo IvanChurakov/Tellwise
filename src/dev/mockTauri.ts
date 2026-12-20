@@ -323,7 +323,7 @@ const responses: Record<string, unknown> = {
     ],
   },
   api_key_status: { deepgram: true, anthropic: params.has('key'), google: false },
-  'plugin:app|version': '0.2.0',
+  'plugin:app|version': '0.2.1',
   get_profile: {
     about: L('6 років бекенду: Rust, Go, PostgreSQL. Вів команду з 4 людей.', '6 years of backend: Rust, Go, PostgreSQL. Led a team of 4.'),
     job: '',

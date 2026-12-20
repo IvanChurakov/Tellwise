@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Tellwise",
   "mainBinaryName": "tellwise",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "com.tellwise.desktop",
   "build": {
     "frontendDist": "../dist",
