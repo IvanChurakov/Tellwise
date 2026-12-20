@@ -16,7 +16,7 @@
     deleteAllData,
     openOnboarding,
     onMainSection,
-    setOpenMainOnStart,
+    onAskQuit,
     setRemindMins,
     type AppFlags,
     type OverlayState,
@@ -26,6 +26,7 @@
   import SettingsSections from '../settings/SettingsSections.svelte'
   import ProfileEditor from '../settings/ProfileEditor.svelte'
   import Interviews from './Interviews.svelte'
+  import Home from './Home.svelte'
   import Stories from './Stories.svelte'
   import History from './History.svelte'
   import ModelBoard from './ModelBoard.svelte'
@@ -41,11 +42,11 @@
   import HotkeyEditor from '../settings/HotkeyEditor.svelte'
   import WindowTitleBar from '../WindowTitleBar.svelte'
   import ResizeHandles from '../overlay/ResizeHandles.svelte'
-  import QuitDialog, { requestQuit } from '../QuitDialog.svelte'
+  import QuitDialog, { requestQuit, showQuit } from '../QuitDialog.svelte'
   import Toasts, { pushInfo, pushToast } from '../Toasts.svelte'
   import { hk } from '../hotkeyStore.svelte'
 
-  const work = ['interviews', 'history', 'bank', 'profile', 'stories', 'presets'] as const
+  const work = ['home', 'interviews', 'history', 'bank', 'profile', 'stories', 'presets'] as const
   const settings = ['general', 'models', 'audio', 'answers', 'screenshots', 'hotkeys', 'privacy', 'about'] as const
   type Tab = (typeof work)[number] | (typeof settings)[number]
   const isTab = (s: string | null): s is Tab => [...work, ...settings].includes(s as Tab)
@@ -53,7 +54,7 @@
   /** Keys moved to the models board; old links to them land there. */
   const tabFor = (s: string | null) => (s === 'keys' ? 'models' : s)
   const asked = tabFor(params.get('section'))
-  let tab = $state<Tab>(isTab(asked) ? asked : 'interviews')
+  let tab = $state<Tab>(isTab(asked) ? asked : 'home')
   /** About → the list of bundled components. */
   let licensesOpen = $state(false)
   let mainEl = $state<HTMLElement>()
@@ -101,6 +102,8 @@
       onPresets((p) => (presets = p)),
       onWarning(toast),
       onNotice(pushInfo),
+      // Quitting from here with a conversation that would be lost asks here.
+      onAskQuit(showQuit),
       onMainSection((asked, session) => {
         const s = tabFor(asked)
         if (!isTab(s)) return
@@ -166,7 +169,20 @@
   <main bind:this={mainEl} class:roomy={tab === 'models'} class:wide={tab === 'interviews' || tab === 'stories' || tab === 'history' || tab === 'bank'}>
     <Toasts />
 
-    {#if tab === 'interviews'}
+    {#if tab === 'home'}
+      <Home
+        onCard={(id) => {
+          openCard = { id, tab: 'start' }
+          tab = 'interviews'
+        }}
+        onSession={(id) => {
+          openSession = id
+          tab = 'history'
+        }}
+        onSection={(s) => (tab = s)}
+        onError={toast}
+        onInfo={pushInfo} />
+    {:else if tab === 'interviews'}
       <Interviews {overlay} {presets} {visible} {openCard} onError={toast} onSection={(s) => (tab = s)}
         onStory={(id) => {
           openStory = id
@@ -218,19 +234,6 @@
                 })
               }} />
             <span>{t('settings.tray')}</span>
-          </label>
-          <label class="row">
-            <input
-              type="checkbox"
-              checked={flags.open_main_on_start}
-              onchange={(e) => {
-                const on = e.currentTarget.checked
-                run(async () => {
-                  await setOpenMainOnStart(on)
-                  flags!.open_main_on_start = on
-                })
-              }} />
-            <span>{t('settings.open_main')}</span>
           </label>
           <label class="row">
             <input

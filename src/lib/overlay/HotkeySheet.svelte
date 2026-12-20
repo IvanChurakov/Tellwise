@@ -12,6 +12,7 @@
     'toggle_visibility',
     'open_main',
     'toggle_pause',
+    'finish_call',
     'answer_now',
     'stop_generation',
     'prev_answer',

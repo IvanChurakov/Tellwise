@@ -68,9 +68,9 @@ Many interviews, exams and certification tests forbid outside help, including AI
 2. Run it. It installs for your user only, without administrator rights, and adds a Start menu shortcut.
 3. **Windows may warn you.** The installer is not signed with a code-signing certificate yet, so SmartScreen says “Windows protected your PC”. Click **More info**, then **Run anyway**.
    If **Smart App Control** is on, Windows blocks unsigned apps without offering a way around it. Signed builds are planned.
-4. On the first start, a short setup asks for your speech recognition, keys and audio devices.
+4. On the first start, a short setup asks for your speech recognition, keys and audio devices. After that Tellwise always opens on **Home**: a quick start, today’s interviews and meetings, and recent conversations.
 
-The window does not appear on the taskbar, in Alt+Tab or in the tray. Bring it back with **Ctrl+Alt+H**, or start Tellwise again from the Start menu. Its process in Task Manager is honestly named `tellwise.exe`.
+The window does not appear on the taskbar, in Alt+Tab or in the tray. Bring it back with **Ctrl+Alt+J**, or start Tellwise again from the Start menu. Its process in Task Manager is honestly named `tellwise.exe`.
 
 ## Keys and costs
 
@@ -89,12 +89,13 @@ The price on each model card in **Models & voice** is an estimate per hour of co
 
 ## Everyday use
 
-Press **▶** or **Ctrl+Alt+Shift+V** to start listening. Listening is always paused after start.
+Press **Start a call** on Home, **Start** next to an interview, or **Ctrl+Alt+Shift+V**. The main window hides, and the small window appears on top of your call and starts listening right away. **Finish** (or **Ctrl+Alt+Shift+End**) ends the call: the small window goes, and the main window comes back with a debrief, an export, or “Don’t save”. Closing the main window quits Tellwise.
 
 | Action | Default hotkey |
 |---|---|
-| Show or hide the window | Ctrl+Alt+H |
-| Listen / pause | Ctrl+Alt+Shift+V |
+| Start a call / pause and resume | Ctrl+Alt+Shift+V |
+| Finish the call | Ctrl+Alt+Shift+End |
+| Show or hide the window during a call | Ctrl+Alt+H |
 | Answer now (or answer the highlighted text) | Ctrl+Alt+Enter |
 | Stop the answer | Ctrl+Alt+Backspace |
 | Screenshot / screenshot of an area | Ctrl+Alt+Shift+F / Ctrl+Alt+Shift+R |

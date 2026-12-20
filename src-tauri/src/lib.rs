@@ -38,6 +38,7 @@ mod settings;
 mod stories;
 mod stt;
 mod transcript;
+mod call;
 #[cfg(windows)]
 mod win32;
 
@@ -79,6 +80,7 @@ pub fn run() {
         .manage(stories::StoryStore::load())
         .manage(bank::BankStore::load())
         .manage(updater::Pending::default())
+        .manage(call::CallState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(cost::CostTracker::default())
         .manage(screenshot::ScreenshotManager::default())
@@ -111,10 +113,17 @@ pub fn run() {
             practice::count_fillers,
             hotkeys::hotkey_clashes,
             overlay::show_overlay,
-            overlay::set_open_main_on_start,
             overlay::quit_app,
             overlay::get_theme,
             readiness::get_readiness,
+            call::finish_call,
+            call::get_call,
+            call::get_last_call,
+            call::dismiss_last_call,
+            call::discard_last_call,
+            call::take_reminder,
+            call::open_call_link,
+            export::export_current_session,
             order::get_order,
             order::set_order,
             order::set_effort,
@@ -165,7 +174,6 @@ pub fn run() {
             backup::read_backup,
             backup::import_backup,
             ics::read_invite,
-            reminder::open_check,
             debrief::summarise_meeting,
             bank::get_bank,
             updater::check_update,

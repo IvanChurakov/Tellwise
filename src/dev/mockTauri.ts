@@ -451,6 +451,14 @@ const answer =
       return null
     }
     if (cmd === 'read_backup') return { cards: 5, cards_here: 2, questions: 86, stories: 7, profile: true, styles: 4, settings: true, sessions: 0, parts: { cards: true, me: true, styles: true, history: false } }
+    // ?ended: a call has just ended; ?reminder: a card is due (Home).
+    if (cmd === 'get_call') return false
+    if (cmd === 'get_last_call')
+      return params.has('ended') ? { card: { id: 'a', kind: 'interview', company: 'Acme', role: 'Senior Rust Engineer', stage: 'technical' }, started_ms: now - 34 * 60_000, ended_ms: now, lines: 52, usd: 0.31 } : null
+    if (cmd === 'take_reminder')
+      return params.has('reminder') ? { id: 'a', title: L('Acme, Технічна', 'Acme, Technical'), time: '15:00', link: 'https://meet.google.com/abc-defg-hij', minutes: 10 } : null
+    if (cmd === 'export_current_session') return 'C:\\Users\\you\\Documents\\Tellwise\\2026-12-20_14-02.md'
+    if (['finish_call', 'dismiss_last_call', 'discard_last_call', 'open_call_link', 'start_interview'].includes(cmd)) return null
     if (cmd === 'export_backup') return 'C:\\Users\\you\\Documents\\Tellwise\\tellwise-2026-12-19.twbackup'
     if (cmd === 'summarise_meeting' || cmd === 'meeting_markdown_of') return cmd === 'summarise_meeting' ? 0.01 : '# Sync'
     if (cmd === 'save_meeting_summary') return 'C:\\Users\\you\\Documents\\meeting.md'

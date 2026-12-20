@@ -49,6 +49,7 @@ export type HotkeyAction =
   | 'scroll_down'
   | 'scroll_up'
   | 'camera_line'
+  | 'finish_call'
 
 export const getOverlayState = () => invoke<OverlayState>('get_overlay_state')
 export const takePendingWarnings = () => invoke<string[]>('take_pending_warnings')
@@ -374,7 +375,8 @@ export type HotkeyMap = Record<
   | 'toggle_sheet'
   | 'scroll_down'
   | 'scroll_up'
-  | 'camera_line',
+  | 'camera_line'
+  | 'finish_call',
   string
 >
 
@@ -422,7 +424,6 @@ export const openMain = (section: 'general' | 'hotkeys' | 'keys' | 'audio' | 'mo
 export const onMainSection = (cb: (section: string, session: string | null) => void) =>
   listen<{ section: string; session: string | null }>('main://section', (e) => cb(e.payload.section, e.payload.session))
 export const showOverlay = () => invoke<void>('show_overlay')
-export const setOpenMainOnStart = (enabled: boolean) => invoke<void>('set_open_main_on_start', { enabled })
 export interface Unfinished {
   listening: boolean
   unsaved: boolean
@@ -644,8 +645,24 @@ export interface ReminderDue {
   link: string | null
   minutes: number
 }
+/** The call that just ended, for the «Розмова завершена» card. */
+export interface CallSummary {
+  card: SessionCard | null
+  started_ms: number
+  ended_ms: number
+  lines: number
+  usd: number
+}
+export const finishCall = () => invoke<void>('finish_call')
+export const getCall = () => invoke<boolean>('get_call')
+export const getLastCall = () => invoke<CallSummary | null>('get_last_call')
+export const dismissLastCall = () => invoke<void>('dismiss_last_call')
+export const discardLastCall = () => invoke<void>('discard_last_call')
+export const takeReminder = () => invoke<ReminderDue | null>('take_reminder')
+export const exportCurrentSession = () => invoke<string>('export_current_session')
+export const openCallLink = (url: string) => invoke<void>('open_call_link', { url })
+export const onCallEnded = (cb: (s: CallSummary | null) => void) => listen<CallSummary | null>('call://ended', (e) => cb(e.payload))
 export const onReminder = (cb: (d: ReminderDue) => void) => listen<ReminderDue>('reminder://due', (e) => cb(e.payload))
-export const openCheck = (id: string) => invoke<void>('open_check', { id })
 /** Saves the form; questions and the cheat sheet have their own commands below. */
 export const saveInterview = (interview: Interview) => invoke<void>('save_interview', { interview })
 export const deleteInterview = (id: string) => invoke<void>('delete_interview', { id })

@@ -67,6 +67,13 @@ pub fn export_session(app: AppHandle, answers: Vec<ExportAnswer>) -> Result<Stri
     write(&app, Local::now(), &lines, &answers)
 }
 
+/// The conversation in memory, answers included, from the main window after a call.
+#[tauri::command]
+pub fn export_current_session(app: AppHandle) -> Result<String, String> {
+    let answers: Vec<ExportAnswer> = crate::history::current_answers(&app).into_iter().map(Into::into).collect();
+    export_session(app, answers)
+}
+
 /// The same export for a conversation from the history.
 #[tauri::command]
 pub fn export_saved_session(app: AppHandle, id: String) -> Result<String, String> {

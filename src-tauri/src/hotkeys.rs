@@ -40,6 +40,8 @@ pub enum HotkeyAction {
     ScrollDown,
     ScrollUp,
     CameraLine,
+    /// Ends the call: the overlay goes, the main window comes back.
+    FinishCall,
 }
 
 impl HotkeyAction {
@@ -72,6 +74,7 @@ impl HotkeyAction {
             Self::ScrollDown => "action.scroll_down",
             Self::ScrollUp => "action.scroll_up",
             Self::CameraLine => "action.camera_line",
+            Self::FinishCall => "action.finish_call",
         }
     }
 
@@ -244,7 +247,8 @@ mod tests {
         let plan = plan_registration(&HotkeyMap::default());
         assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
         assert_eq!(plan.bindings.len(), bound_by_default());
-        assert_eq!(bound_by_default(), 22, "text size, snap and the previous style are unbound by default");
+        assert_eq!(bound_by_default(), 23, "text size, snap and the previous style are unbound by default");
+        assert!(parse("Ctrl+Alt+Shift+End").is_some(), "finishing a call");
     }
 
     #[test]

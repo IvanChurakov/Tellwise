@@ -50,6 +50,8 @@ pub struct HotkeyMap {
     pub scroll_up: String,
     /// Moves the overlay into a strip under the webcam and back.
     pub camera_line: String,
+    /// Ends the call (not a pause): overlay hidden, main window back.
+    pub finish_call: String,
 }
 
 impl Default for HotkeyMap {
@@ -81,6 +83,7 @@ impl Default for HotkeyMap {
             open_main: "Ctrl+Alt+J".into(),
             toggle_sheet: "Ctrl+Alt+Shift+G".into(),
             camera_line: "Ctrl+Alt+Shift+H".into(),
+            finish_call: "Ctrl+Alt+Shift+End".into(),
             scroll_down: "Ctrl+Alt+PageDown".into(),
             scroll_up: "Ctrl+Alt+PageUp".into(),
         }
@@ -155,6 +158,7 @@ impl HotkeyMap {
             (ScrollDown, self.scroll_down.as_str()),
             (ScrollUp, self.scroll_up.as_str()),
             (CameraLine, self.camera_line.as_str()),
+            (FinishCall, self.finish_call.as_str()),
         ]
         .into_iter()
     }

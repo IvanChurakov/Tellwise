@@ -40,9 +40,7 @@
   import Transcript from './lib/overlay/Transcript.svelte'
   import Answer from './lib/overlay/Answer.svelte'
   import PresetEditor from './lib/overlay/PresetEditor.svelte'
-  import AfterCall from './lib/overlay/AfterCall.svelte'
   import ReadinessBanner from './lib/overlay/ReadinessBanner.svelte'
-  import ReminderBanner from './lib/overlay/ReminderBanner.svelte'
   import Toasts, { pushInfo, pushToast } from './lib/Toasts.svelte'
   import Icon from './lib/Icon.svelte'
   import QuitDialog, { showQuit } from './lib/QuitDialog.svelte'
@@ -110,12 +108,6 @@
   let editingPresets = $state(false)
   let transcript: Transcript | undefined = $state()
   let answerView: Answer | undefined = $state()
-  /** The after-call bar was closed; it comes back after the next listening stretch. */
-  let afterDismissed = $state(false)
-  const hasTranscript = $derived(segments.some((s) => (s.final_text + s.interim_text).trim()))
-  $effect(() => {
-    if (session.listening) afterDismissed = false
-  })
   const toast = (text: string, action?: string) => pushToast(text, action)
 
   // ---- pace: how long the user has been talking ----
@@ -210,7 +202,6 @@
   {#if !overlay.camera_line}
   <TopBar {overlay} {session} listenReady={readiness?.listen_ready ?? true} onError={toast} />
   <ReadinessBanner {readiness} onError={toast} />
-  <ReminderBanner onError={toast} />
   {/if}
 
   {#if !overlay.camera_line}<Toasts />{/if}
@@ -268,14 +259,6 @@
     aria-label={t('answer.title')}
     style:flex={overlay.camera_line || overlay.layout.answer_only || tight ? '1 1 0' : `${1 - share} 1 0`}
     style:font-size="{overlay.answer_scale}em">
-    {#if !overlay.camera_line && !session.listening && hasTranscript && !afterDismissed}
-      <AfterCall
-        {segments}
-        answers={() => answerView?.exportable() ?? []}
-        onError={toast}
-        onInfo={pushInfo}
-        onDismiss={() => (afterDismissed = true)} />
-    {/if}
     <Answer
       bind:this={answerView}
       {presets}

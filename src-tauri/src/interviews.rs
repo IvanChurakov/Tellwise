@@ -384,6 +384,8 @@ pub async fn start_interview(app: AppHandle, id: Option<String>, fresh: bool) ->
     }
     crate::overlay::show(&app);
     crate::session::start(&app).await?;
+    // Before closing: the main window closes for good only when no call runs.
+    crate::call::begin(&app);
     crate::overlay::close_main_window(&app);
     Ok(())
 }

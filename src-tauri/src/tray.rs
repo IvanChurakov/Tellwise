@@ -28,7 +28,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "toggle" => crate::overlay::toggle_visibility(app),
+            "toggle" => crate::overlay::toggle_or_open(app),
             "settings" => crate::overlay::open_main_window(app, None, None),
             "quit" => crate::overlay::ask_quit(app),
             _ => {}
@@ -37,7 +37,7 @@ pub fn apply(app: &AppHandle, show: bool) -> Result<(), String> {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } =
                 event
             {
-                crate::overlay::toggle_visibility(tray.app_handle());
+                crate::overlay::toggle_or_open(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {

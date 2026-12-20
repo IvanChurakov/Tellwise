@@ -5,7 +5,7 @@ use std::{collections::HashSet, time::Duration};
 
 use chrono::{Local, NaiveDateTime};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::{
     i18n,
@@ -66,10 +66,7 @@ pub fn start(app: &AppHandle) {
             for d in due(&cards, Local::now().naive_local(), before) {
                 let at = cards.iter().find(|c| c.id == d.id).and_then(|c| c.at.clone()).unwrap_or_default();
                 if sent.insert((d.id.clone(), at)) {
-                    crate::overlay::show_for_reminder(&app);
-                    if let Err(e) = app.emit(EVT_REMINDER, d) {
-                        log::warn!("reminder: {e}");
-                    }
+                    crate::call::remind(&app, d);
                 }
             }
             std::thread::sleep(EVERY);
@@ -78,12 +75,6 @@ pub fn start(app: &AppHandle) {
     if let Err(e) = spawned {
         log::warn!("reminders: {e}");
     }
-}
-
-/// "Check everything": the main window on the card's pre-call check.
-#[tauri::command]
-pub fn open_check(app: AppHandle, id: String) {
-    crate::overlay::open_main_window(&app, Some("interviews"), Some(&id));
 }
 
 #[cfg(test)]

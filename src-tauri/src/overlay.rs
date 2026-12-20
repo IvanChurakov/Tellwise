@@ -173,10 +173,12 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     apply_theme(app, loaded.theme);
+    // The overlay waits hidden for a call; the app opens on the main window (Windows' sign-in
+    // start opens nothing and only keeps reminders).
     if !loaded.onboarded {
         open_onboarding_window(app);
-    } else if loaded.open_main_on_start && !crate::autostart::started_by_windows() {
-        open_main_window(app, None, None);
+    } else if !crate::autostart::started_by_windows() {
+        open_main_window(app, Some("home"), None);
     }
     if loaded.show_tray
         && let Err(e) = crate::tray::apply(app, true)
@@ -194,7 +196,6 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         lock(&app.state::<AppState>().pending_warnings).push(crate::i18n::t("hotkeys.moved"));
     }
 
-    window.show()?;
     Ok(())
 }
 
@@ -317,13 +318,28 @@ fn restore_geometry(window: &WebviewWindow, saved: Option<WindowGeometry>) {
 
 /// Debounced save of the overlay's position and size.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == SETTINGS_LABEL {
+        // With no call the main window is the app: closing it quits (asking first if a
+        // conversation would be lost). During a call it only closes.
+        if let WindowEvent::CloseRequested { api, .. } = event
+            && !crate::call::is_active(window.app_handle())
+        {
+            api.prevent_close();
+            ask_quit(window.app_handle());
+        }
+        return;
+    }
     if window.label() != OVERLAY_LABEL {
         return;
     }
     if let WindowEvent::CloseRequested { api, .. } = event {
-        // Alt+F4: without the overlay the app would run on unseen.
+        // Alt+F4 ends the call; the overlay itself stays for the next one.
         api.prevent_close();
-        ask_quit(window.app_handle());
+        if crate::call::is_active(window.app_handle()) {
+            crate::call::finish(window.app_handle());
+        } else {
+            hide(window.app_handle());
+        }
         return;
     }
     if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
@@ -558,12 +574,31 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-/// The app was launched again: bring back the overlay and, if it opens at start, the main window.
+/// The app was launched again: the overlay during a call, the main window otherwise.
 pub fn relaunched(app: &AppHandle) {
-    show(app);
-    let open_main = lock(&app.state::<AppState>().settings).open_main_on_start;
-    if open_main {
-        open_main_window(app, None, None);
+    if crate::call::is_active(app) {
+        show(app);
+    } else {
+        open_main_window(app, Some("home"), None);
+    }
+}
+
+/// Hides the overlay (the call, if any, goes on).
+pub fn hide(app: &AppHandle) {
+    if let Some(w) = overlay_window(app)
+        && let Err(e) = w.hide()
+    {
+        log::warn!("overlay hide: {e}");
+    }
+}
+
+/// The overlay's show/hide during a call; with no call there is nothing to show, so the main
+/// window comes up instead.
+pub fn toggle_or_open(app: &AppHandle) {
+    if crate::call::is_active(app) {
+        toggle_visibility(app);
+    } else {
+        open_main_window(app, Some("home"), None);
     }
 }
 
@@ -607,7 +642,8 @@ pub fn apply_capture_protection(app: &AppHandle, enabled: bool) -> Result<(), St
 /// Dispatches a global hotkey. Actions owned by later stages are forwarded to the UI.
 pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
-        HotkeyAction::ToggleVisibility => toggle_visibility(app),
+        HotkeyAction::ToggleVisibility => toggle_or_open(app),
+        HotkeyAction::FinishCall => crate::call::finish(app),
         HotkeyAction::ToggleClickThrough => {
             let current = *lock(&app.state::<AppState>().click_through);
             if let Err(e) = apply_click_through(app, !current) {
@@ -628,7 +664,16 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::SnapCorner => snap_overlay(app),
         HotkeyAction::CameraLine => toggle_camera_line(app.clone()),
         HotkeyAction::OpenMain => open_main_window(app, None, None),
-        HotkeyAction::TogglePause => crate::session::toggle(app),
+        HotkeyAction::TogglePause if crate::call::is_active(app) => crate::session::toggle(app),
+        // With no call, «Слухати» starts one without a card.
+        HotkeyAction::TogglePause => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = crate::interviews::start_interview(app.clone(), None, true).await {
+                    warn(&app, e);
+                }
+            });
+        }
         HotkeyAction::ClearSession => crate::session::clear(app),
         HotkeyAction::StopGeneration => crate::answer::stop(app),
         HotkeyAction::Screenshot => {
@@ -810,23 +855,6 @@ pub fn set_remind_mins(app: AppHandle, minutes: u32) {
     persist(&app);
 }
 
-/// A reminder is due: the overlay comes up (without taking the keyboard) to show it.
-pub fn show_for_reminder(app: &AppHandle) {
-    let Some(window) = overlay_window(app) else { return };
-    if !window.is_visible().unwrap_or(true) {
-        ensure_on_screen(&window);
-        if let Err(e) = show_without_stealing_focus(app, &window) {
-            log::warn!("reminder: {e}");
-        }
-    }
-}
-
-#[tauri::command]
-pub fn set_open_main_on_start(app: AppHandle, enabled: bool) {
-    lock(&app.state::<AppState>().settings).open_main_on_start = enabled;
-    persist(&app);
-}
-
 #[tauri::command]
 pub fn set_show_tray(app: AppHandle, enabled: bool) -> Result<(), String> {
     crate::tray::apply(&app, enabled)?;
@@ -914,9 +942,14 @@ pub fn quit_app(app: AppHandle, how: Option<Leaving>) -> Result<Option<Unfinishe
 /// The same from where nothing can be asked (tray, Alt+F4): the overlay asks.
 pub fn ask_quit(app: &AppHandle) {
     match unfinished(app) {
-        Some(u) => {
+        // The question goes where the user is: the overlay during a call, else the main window.
+        Some(u) if crate::call::is_active(app) => {
             show(app);
             let _ = app.emit_to(OVERLAY_LABEL, EVT_ASK_QUIT, u);
+        }
+        Some(u) => {
+            open_main_window(app, None, None);
+            let _ = app.emit_to(SETTINGS_LABEL, EVT_ASK_QUIT, u);
         }
         None => quit(app),
     }

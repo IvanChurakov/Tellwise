@@ -4,13 +4,13 @@
   import {
     clearTranscript,
     hideOverlay,
+    finishCall,
     setCaptureProtection,
     startListening,
     stopListening,
     type OverlayState,
     type SessionState,
   } from '../ipc'
-  import { requestQuit } from '../QuitDialog.svelte'
   import { duration } from './pace'
   import Icon from '../Icon.svelte'
   import QuickMenu from './QuickMenu.svelte'
@@ -90,8 +90,9 @@
     <button class="icon" title={hk('toggle_visibility') ? t('topbar.hide_tip', { key: hk('toggle_visibility') }) : t('topbar.hide_tip_relaunch')} aria-label={t('topbar.hide')} onclick={() => run(hideOverlay)}>
       <Icon name="minus" />
     </button>
-    <button class="icon close" title={t('topbar.quit')} aria-label={t('topbar.quit')} onclick={() => run(requestQuit)}>
-      <Icon name="close" />
+    <!-- Ends the call (not a pause): the overlay goes and the main window comes back. -->
+    <button class="finish" title={withKey(t('topbar.finish_tip'), 'finish_call')} aria-label={t('topbar.finish')} onclick={() => run(finishCall)}>
+      <Icon name="stop" size={11} />{t('topbar.finish')}
     </button>
   </div>
 
@@ -249,7 +250,23 @@
       width: 27px;
     }
   }
-  .icon.close:hover {
+  .finish {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    margin-left: 4px;
+    padding: 3px 9px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger-text);
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .finish:hover {
     background: var(--danger);
     color: #fff;
   }

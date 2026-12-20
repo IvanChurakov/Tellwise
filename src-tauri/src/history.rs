@@ -430,6 +430,16 @@ fn current_lines(app: &AppHandle) -> Vec<Line> {
         .collect()
 }
 
+/// How many lines the conversation in memory has.
+pub fn current_line_count(app: &AppHandle) -> usize {
+    current_lines(app).len()
+}
+
+/// The answers given during the conversation in memory.
+pub fn current_answers(app: &AppHandle) -> Vec<SavedAnswer> {
+    recorder(app).lock().session.answers.clone()
+}
+
 /// Takes in the latest transcript and saves the conversation if it should be saved.
 pub fn record(app: &AppHandle) {
     let card = app.state::<InterviewStore>().active().as_ref().map(SessionCard::from);
