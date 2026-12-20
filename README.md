@@ -81,7 +81,9 @@ Tellwise has no account and no subscription. You use your own API keys and pay t
 | Anthropic (Claude) | Answers, preparation, debriefs | [console.anthropic.com](https://console.anthropic.com/) | Pay per use, billed separately from a claude.ai subscription |
 | Google (Gemini) | Answers and speech recognition | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Free tier with daily limits, then pay per use |
 | Deepgram | Speech recognition with the lowest delay | [console.deepgram.com](https://console.deepgram.com/) | Pay per minute of audio; new accounts get starter credit |
-| Whisper | Speech recognition on your computer | No key | Free; downloads a 0.6–1.6 GB model once |
+| Whisper | Speech recognition on your computer | No key: [set-up guide](docs/WHISPER.md) | Free; downloads a 0.6–1.6 GB model once |
+
+**Want it free and fully offline?** Follow the [Whisper guide](docs/WHISPER.md): download a model once, put Whisper first, and speech recognition runs on your graphics card.
 
 The price on each model card in **Models & voice** is an estimate per hour of conversation. Cards run in the order you set: when one runs out of quota or loses its connection, the next one takes over.
 
@@ -131,7 +133,7 @@ Windows **Settings → Apps → Installed apps → Tellwise → Uninstall**. Uni
 
 **Which call apps does it work with?** Any app that plays sound on your computer: Zoom, Google Meet, Microsoft Teams, Webex, Slack, Discord or a browser tab. Tellwise captures the system audio, so no plugin or bot joins your call.
 
-**Does my audio leave my computer?** With Whisper, never. With Deepgram or Gemini, audio goes only to that provider for speech recognition. Tellwise itself has no server.
+**Does my audio leave my computer?** With Whisper, never ([how to set it up](docs/WHISPER.md)). With Deepgram or Gemini, audio goes only to that provider for speech recognition. Tellwise itself has no server.
 
 **Which languages does it understand?** English, Ukrainian, Norwegian and Italian, for speech recognition, answers and the interface. You can set the language of each side, or let it detect the language among the ones you tick.
 
