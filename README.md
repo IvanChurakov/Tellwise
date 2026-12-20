@@ -10,6 +10,7 @@ Live transcription and quiet AI answers during calls, in a small window on Windo
 <p align="center"><b>English</b> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
+  <a href="https://github.com/IvanChurakov/tellwise/releases/latest"><img src="https://img.shields.io/github/v/release/IvanChurakov/tellwise?color=4ade80" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white" alt="Windows 11">
   <img src="https://img.shields.io/badge/license-MIT-4ade80" alt="MIT License">
   <img src="https://img.shields.io/badge/telemetry-none-4ade80" alt="No telemetry">
