@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/license-MIT-4ade80" alt="Ліцензія MIT">
   <img src="https://img.shields.io/badge/telemetry-none-4ade80" alt="Без телеметрії">
   <img src="https://img.shields.io/badge/AI-Claude%20%C2%B7%20Gemini-fbbf24" alt="Claude і Gemini">
+  <a href="https://ko-fi.com/ivanchurakov"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Підтримати на Ko-fi"></a>
 </p>
 
 <p align="center"><img src="docs/screenshots/uk/hero.png" alt="Tellwise: картка співбесіди з перевіркою перед стартом і оверлей з транскриптом та відповіддю ШІ" width="900"></p>
@@ -24,6 +25,8 @@
 Вона для розмов, у яких важливо не помилитися: співбесіди на роботу, зустрічі з клієнтами, тренування другою мовою.
 
 **Почати — три кроки:** [завантажте інсталятор](../../releases/latest), додайте ключ API (у Gemini є безкоштовний тариф у багатьох країнах), натисніть **Ctrl+Alt+Shift+V**, коли почнеться дзвінок.
+
+<p align="center"><img src="docs/screenshots/uk/demo.gif" alt="Співрозмовник ставить питання; за секунду з'являється перше речення, а потім уся відповідь" width="460"></p>
 
 ## Що вміє
 
@@ -134,6 +137,14 @@ Tellwise ніколи не оновлюється сам. **Налаштуван
 ## Збірка з вихідного коду
 
 Див. [посібник для розробника](docs/DEVELOPMENT.md): вимоги, режим розробки, підписані випуски, додавання мови інтерфейсу й тести.
+
+## Підтримати Tellwise
+
+Tellwise безкоштовна: без реклами, облікових записів і платних функцій. Якщо програма вам допомагає, можна підтримати її розвиток:
+
+<a href="https://ko-fi.com/ivanchurakov"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Підтримати Tellwise на Ko-fi"></a>
+
+Зірка на GitHub, повідомлення про помилку чи розповідь друзям теж допомагають.
 
 ## Ліцензія
 

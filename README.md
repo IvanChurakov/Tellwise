@@ -15,6 +15,7 @@ Live transcription and quiet AI answers during calls, in a small window on Windo
   <img src="https://img.shields.io/badge/license-MIT-4ade80" alt="MIT License">
   <img src="https://img.shields.io/badge/telemetry-none-4ade80" alt="No telemetry">
   <img src="https://img.shields.io/badge/AI-Claude%20%C2%B7%20Gemini-fbbf24" alt="Claude and Gemini">
+  <a href="https://ko-fi.com/ivanchurakov"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
 <p align="center"><img src="docs/screenshots/hero.png" alt="Tellwise: interview card with a pre-call check, and the overlay with a live transcript and an AI answer" width="900"></p>
@@ -24,6 +25,8 @@ Live transcription and quiet AI answers during calls, in a small window on Windo
 It is built for calls you want to get right: job interviews, client meetings, practice sessions in a second language.
 
 **Get started in three steps:** [download the installer](../../releases/latest), add an API key (Gemini has a free tier in many countries), press **Ctrl+Alt+Shift+V** when the call starts.
+
+<p align="center"><img src="docs/screenshots/demo.gif" alt="The other person asks a question; a first sentence appears in a second, then the full answer streams in" width="460"></p>
 
 ## What it does
 
@@ -134,6 +137,14 @@ Windows **Settings → Apps → Installed apps → Tellwise → Uninstall**. Uni
 ## Build from source
 
 See the [developer guide](docs/DEVELOPMENT.md) (in Ukrainian): requirements, development mode, signed releases, adding an interface language and tests.
+
+## Support Tellwise
+
+Tellwise is free and has no ads, accounts or paid features. If it helps you, you can support its development:
+
+<a href="https://ko-fi.com/ivanchurakov"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Tellwise on Ko-fi"></a>
+
+A star on GitHub, a bug report or telling a friend helps too.
 
 ## License
 

@@ -304,7 +304,8 @@ const responses: Record<string, unknown> = {
   ] : [
     { id: 1, speaker: 'them', final_text: L('Добре, наступне питання. Як би ви спроєктували rate limiter для публічного API?', 'Okay, next question. How would you design a rate limiter for a public API?'), interim_text: '', closed: true, at_ms: now - 21000 },
     { id: 2, speaker: 'me', final_text: L('Почав би з вимог: скільки запитів на клієнта і чи потрібні сплески.', 'I’d start with the requirements: requests per client and whether bursts are allowed.'), interim_text: '', closed: true, at_ms: now - 9000 },
-    { id: 3, speaker: 'them', final_text: '', interim_text: L('А якщо інстансів сервісу кілька…', 'And if there are several service instances…'), closed: false, at_ms: now },
+    // ?demo: the question is still being spoken; the timeline below finishes it.
+    { id: 3, speaker: 'them', final_text: '', interim_text: params.has('demo') ? L('А якщо', 'And if') : L('А якщо інстансів сервісу кілька…', 'And if there are several service instances…'), closed: false, at_ms: now },
   ],
   get_presets: presets,
   get_interviews: interviews,
@@ -562,8 +563,39 @@ let bank = [
 // For trying events by hand from the console: __emit('answer://start', {...}).
 ;(window as unknown as Record<string, unknown>).__emit = emit
 
+// ?demo (for the README animation): the other side finishes the question, a first sentence
+// arrives, then the answer streams in word by word.
+function playDemo() {
+  const q = L('А якщо інстансів сервісу кілька?', 'And if there are several service instances?')
+  const words = q.split(' ')
+  const line = (text: string, closed: boolean) =>
+    emit('transcript://update', { id: 3, speaker: 'them', final_text: closed ? text : '', interim_text: closed ? '' : text, closed, at_ms: Date.now() })
+  let t = 300
+  for (let i = 2; i <= words.length; i++) {
+    const text = words.slice(0, i).join(' ')
+    setTimeout(() => line(i === words.length ? text : `${text}…`, i === words.length), t)
+    t += 260
+  }
+  t += 300
+  const start = t
+  setTimeout(() => emit('answer://start', { id: 1, trigger: 'auto', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Claude Sonnet 5.5', question: q, prepared: false }), start)
+  setTimeout(() => emit('answer://opener', { id: 1, model: 'Claude Haiku 5.5', text: L('Один лічильник на всіх: тримаю його в Redis, тож ліміт спільний для кожного інстансу.', 'One counter for all: I keep it in Redis, so the limit is shared by every instance.') }), start + 700)
+  const chunks = answer.match(/\S+\s*/g) ?? []
+  t = start + 1500
+  for (const c of chunks) {
+    setTimeout(() => emit('answer://delta', { id: 1, text: c }), t)
+    t += 45
+  }
+  setTimeout(() => emit('answer://done', { id: 1, stop_reason: 'end_turn', stopped: false, usage: {} }), t + 100)
+  setInterval(() => {
+    emit('audio://level', { speaker: 'me', level: 0.05 + Math.random() * 0.1 })
+    emit('audio://level', { speaker: 'them', level: 0.4 + Math.random() * 0.4 })
+  }, 200)
+}
+
 // Stream a sample answer once the UI has subscribed.
-setTimeout(() => {
+if (params.has('demo')) setTimeout(playDemo, 400)
+else setTimeout(() => {
   emit('answer://start', { id: 1, trigger: 'auto', preset: L('Технічна співбесіда', 'Technical interview'), model: 'Claude Sonnet 5.5', question: null, prepared: false })
   // ?opener: a fast model's first sentence came before the answer.
   if (params.has('opener')) emit('answer://opener', { id: 1, model: 'Claude Haiku 5.5', text: L('Я б почав із token bucket у Redis, бо він дає і рівний ліміт, і запас на сплески.', 'I’d start with a token bucket in Redis: it gives an even limit and room for bursts.') })
